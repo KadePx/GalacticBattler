@@ -96,6 +96,26 @@ export class Ground {
     }
   }
 
+  /** dev: treat a lone diagonal step as the corner's majority terrain (?smooth=1) */
+  smooth = new URLSearchParams(location.search).get('smooth') === '1';
+
+  /** A vertex with three corners of one terrain and one of another, where that one is a step in a diagonal edge
+   * (two of its sides, not opposite, touch the majority terrain): draw it as the majority. */
+  private smoothCorner(cl: string[], idx: number[], covered: Uint8Array): void {
+    const c = this.c;
+    for (let k = 0; k < 4; k++) {
+      const other = cl.filter((q, j) => j !== k);
+      if (other[0] === cl[k] || other.some((q) => q !== other[0])) continue;
+      const maj = other[0];
+      const i = idx[k];
+      const x = i % c.w, y = (i - x) / c.w;
+      const is = (xx: number, yy: number): boolean => xx >= 0 && yy >= 0 && xx < c.w && yy < c.h && this.cls(yy * c.w + xx, covered) === maj;
+      const n = is(x, y - 1), sth = is(x, y + 1), w = is(x - 1, y), e = is(x + 1, y);
+      if ((n || sth) && (w || e)) cl[k] = maj;
+      return;
+    }
+  }
+
   /** What kind of ground a tile is, for the corner tiles. */
   private cls(i: number, covered: Uint8Array): string {
     const c = this.c;
@@ -141,6 +161,7 @@ export class Ground {
       cl[1] = this.cls(at(vx, vy - 1), covered);
       cl[2] = this.cls(at(vx - 1, vy), covered);
       cl[3] = this.cls(at(vx, vy), covered);
+      if (this.smooth) this.smoothCorner(cl, [at(vx - 1, vy - 1), at(vx, vy - 1), at(vx - 1, vy), at(vx, vy)], covered);
       const [set, mask] = cornerTile(cl);
       let p = art.key('ground', `${set}:${mask}`);
       // now and then a meadow corner with flowers or clover
