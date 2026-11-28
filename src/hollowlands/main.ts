@@ -131,7 +131,7 @@ function myDead(): Dead | null {
   return null;
 }
 
-const creator = new Creator({ send: (spec) => join(spec) });
+const creator = new Creator({ send: (spec) => join(spec), colony: () => c ?? null });
 
 /** Send a colonist in: they walk in off the road on the tick given (the next one by default). */
 function join(spec: PawnSpec, at = c.tick + 1, remember = true): void {

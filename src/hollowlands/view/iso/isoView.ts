@@ -50,9 +50,9 @@ const SKY: number[][] = [
 const WX: number[][] = [[1, 1, 1, 0, 0], [0.93, 0.94, 0.96, 0.03, 0.02], [0.82, 0.86, 0.92, 0.1, 0.06], [0.64, 0.68, 0.78, 0.28, 0.1], [0.95, 0.97, 1, 0.03, 0.1], [0.92, 0.94, 0.95, 0.06, 0.28]];
 
 /** Trades that share a figure. */
-const FIG_OF: Record<string, string> = { baker: 'baker-cook', cook: 'baker-cook', builder: 'carpenter-builder', carpenter: 'carpenter-builder', miner: 'miner-mason', mason: 'miner-mason' };
+export const FIG_OF: Record<string, string> = { baker: 'baker-cook', cook: 'baker-cook', builder: 'carpenter-builder', carpenter: 'carpenter-builder', miner: 'miner-mason', mason: 'miner-mason' };
 /** The work loop of each figure (by 'figure:trade' where one body has two). */
-const WORK_VERB: Record<string, string> = {
+export const WORK_VERB: Record<string, string> = {
   'baker-cook:baker': 'work-kneading', 'baker-cook:cook': 'work-stirring', 'carpenter-builder:builder': 'work-hammering', 'carpenter-builder:carpenter': 'work-sawing',
   'baker-cook': 'work-kneading', 'carpenter-builder': 'work-hammering', 'miner-mason': 'work-mining',
   bard: 'work-playing', brewer: 'work-brewing', butcher: 'work-chopping', dyer: 'work-stirring', farmer: 'work-hoeing', fisher: 'work-fishing', glazier: 'work-blowing',

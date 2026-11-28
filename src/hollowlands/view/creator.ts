@@ -10,11 +10,15 @@ import { TRAITS, TRAIT_LIST, traitsClash, type TraitDef } from '../sim/data/trai
 import { FAITHS } from '../sim/faith';
 import { familyName, givenName } from '../sim/names';
 import { Rand } from '../sim/rng';
-import { SKILLS, SKILL_NAMES, type RaceK } from '../sim/types';
+import { SKILLS, SKILL_NAMES, type Colony, type RaceK } from '../sim/types';
 import { SKILL_INFO, SKILL_LEVELS } from '../sim/data/skills';
 import { EYES, GARB, HAIR, SKIN, css } from './look';
 import { bustSvg } from './portrait';
 import { esc } from './words';
+import { CreatorPreview, figureFor, likelyTrade, pixelStyle, skillOf, tradeName } from './iso/creatorIso';
+
+/** The pixel view's creator (the default); ?look=classic keeps the old one as it was. */
+const PX = new URLSearchParams(location.search).get('look') !== 'classic';
 
 // The viewer's own dice: nothing here is part of the deterministic sim.
 const rnd = new Rand(Math.floor(Math.random() * 2 ** 31), Date.now() % 2 ** 31);
@@ -152,6 +156,8 @@ function costTag(pts: number): string {
 export interface CreatorHooks {
   /** The player pressed "Send them in" with a spec that passes checkSpec. */
   send(spec: PawnSpec): void;
+  /** The colony they would join (for the trade they are likely to get), if there is one yet. */
+  colony?(): Colony | null;
 }
 
 export class Creator {
@@ -165,6 +171,8 @@ export class Creator {
   /** a line about room in the colony (HTML), and whether it is full */
   private room = '';
   private full = false;
+  /** the pixel figure among townsfolk (pixel view only) */
+  private preview: CreatorPreview | null = null;
 
   constructor(private hooks: CreatorHooks) {
     const el = (this.el = document.createElement('div'));
@@ -177,6 +185,12 @@ export class Creator {
     document.body.appendChild(el);
     el.addEventListener('click', (e) => this.click(e));
     el.addEventListener('input', (e) => this.input(e));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.close(); } });
+    if (PX) {
+      el.classList.add('px');
+      pixelStyle();
+      this.preview = new CreatorPreview();
+    }
   }
 
   get isOpen(): boolean {
@@ -196,10 +210,13 @@ export class Creator {
     }
     this.el.classList.remove('hidden');
     this.draw(true);
+    this.preview?.start();
+    (this.el.querySelector('.crrail button.on') as HTMLElement | null)?.focus({ preventScroll: true });
   }
 
   close(): void {
     this.el.classList.add('hidden');
+    this.preview?.stop();
   }
 
   private part(cls: string): HTMLElement {
@@ -366,6 +383,23 @@ export class Creator {
     h += `<div class="chips">${traits.map((k) => `<span class="chip">${esc(TRAITS[k]?.name ?? k)}</span>`).join('')}</div>`;
     h += `<button class="state ${chk.ok ? 'ok' : 'bad'}" data-cr="step" data-v="${STEPS.length - 1}">${chk.ok ? 'Ready to send' : `${chk.errors.length} ${chk.errors.length === 1 ? 'thing' : 'things'} to fix`}</button>`;
     this.part('crsum').innerHTML = h;
+    if (this.preview) {
+      this.part('crsum').querySelector('.who')?.after(this.preview.el);
+      this.drawFigure();
+    }
+  }
+
+  /** Which pixel figure they will be in town, the way the view will pick it, and why. */
+  private drawFigure(): void {
+    const s = this.spec;
+    const g = likelyTrade(this.hooks.colony?.() ?? null, s);
+    const why = (k: string): string => { const i = skillOf(k); return `${esc(tradeName(k))} (${SKILL_NAMES[i]} ${baseSkills(s)[i] + s.sk[i]})`; };
+    let cap: string;
+    if (!this.hooks.colony?.()) cap = '<b>Unskilled</b> until the colony gives them a trade.';
+    else if (g.prof && g.soon) cap = `Will work as a <b>${esc(tradeName(g.prof))}</b> from their first day.<small>Trades go to whoever is best at them; a place is open that they fit.</small>`;
+    else if (g.prof) cap = `Likely trade: <b>${esc(tradeName(g.prof))}</b>, from the weekly re-sort in ${g.days} ${g.days === 1 ? 'day' : 'days'}.<small>${g.first ? `Probably a ${esc(tradeName(g.first).toLowerCase())} until then` : 'Until then, any open place they fit, or unskilled'}. Trades go to whoever is best at them.</small>`;
+    else cap = `<b>Unskilled</b> at first: every trade here has someone better.${g.best ? `<small>Best suited to ${why(g.best)}. Trades are re-sorted every week.</small>` : ''}`;
+    this.preview?.set(figureFor(s.sex, g.prof), g.prof, cap);
   }
 
   private ageLine(): string {
@@ -397,7 +431,8 @@ export class Creator {
     const stepper = (k: string, label: string): string => `<div class="stepper"><button class="icon" data-cr="look" data-k="${k}" data-v="-" aria-label="Previous">&lsaquo;</button><span>${esc(label)}</span><button class="icon" data-cr="look" data-k="${k}" data-v="+" aria-label="Next">&rsaquo;</button></div>`;
     const row = (label: string, control: string): string => `<div class="field"><span class="l">${label}</span>${control}</div>`;
     const grey = s.age >= RACES[s.race].old * 0.85;
-    let h = '<h2>How do they look?</h2><p class="lead">Every choice shows in the portrait and on the map. <button class="btn sm" data-cr="randlook">Randomise</button></p>';
+    let h = `<h2>How do they look?</h2><p class="lead">Every choice shows in ${PX ? 'their portrait and on their card' : 'the portrait and on the map'}. <button class="btn sm" data-cr="randlook">Randomise</button></p>`;
+    if (PX) h += `<div class="crpxnote">Your colonist's pixel look comes from their trade for now. After they arrive you can describe how they look from their card.</div>`;
     h += row('Skin', swatches('skin', SKIN[s.race] ?? SKIN.human));
     h += row('Hair', stepper('hair', HAIR_NAMES[L.hair] ?? `Style ${L.hair + 1}`));
     h += row('Hair colour', swatches('hairCol', HAIR) + (grey ? '<div class="hint">At this age their hair has already gone grey.</div>' : ''));
