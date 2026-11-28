@@ -1,14 +1,13 @@
 // The creator's pixel side: which animated figure a new colonist will be once they are in town
 // (picked the way the iso view picks it), and a small live scene of real ground tiles where that
 // figure walks its rounds and does its work among a couple of townsfolk, at a whole-number zoom.
-// Nothing here touches the colony: trades are worked out on a shallow copy.
+// Nothing here touches the colony: trades come from the planner's pure profPlan on a shallow copy.
 
-import { dayOf } from '../../config';
+import { TICKS_PER_DAY, dayOf } from '../../config';
 import { pawnFromSpec, type PawnSpec } from '../../sim/create';
 import { BACKS } from '../../sim/data/backstories';
 import { PROFS, PROF_LIST } from '../../sim/data/professions';
-import { STAGE, stage } from '../../sim/pawn';
-import { assignProfs, tradeSlots } from '../../sim/planner';
+import { profPlan } from '../../sim/planner';
 import type { Colony, Pawn } from '../../sim/types';
 import { HH, HW, hash } from './art';
 import { cornerTile } from './ground';
@@ -32,51 +31,28 @@ export interface TradeGuess {
 const refuses = (p: Pick<Pawn, 'bc' | 'ba'>, w: string): boolean => !!BACKS[p.bc]?.no?.includes(w as never) || !!BACKS[p.ba]?.no?.includes(w as never);
 
 /**
- * The trade a colonist made from this spec would get in this colony. The weekly re-sort is the sim's own
- * assignProfs run on a shallow copy of the colony with them added (only `prof` is written, and only on the
- * copies). The first-day answer mirrors assignProfs' daily branch: open places go, trade by trade, to the best
- * fit among those without a trade.
+ * The trade a colonist made from this spec would get in this colony, from the sim's own profPlan (pure) on a
+ * copy of the colony with them added: what the next midnight's planning gives them (a weekly re-sort, one a
+ * player's wish forces, or the fill of open places), and what the next full re-sort gives them.
  */
 export function likelyTrade(c: Colony | null, spec: PawnSpec): TradeGuess {
-  const none: TradeGuess = { prof: '', soon: false, first: '', days: 7, best: '' };
-  if (!c) return none;
-  const cc: Colony = { ...c, pawns: c.pawns.map((p) => ({ ...p })) };
+  if (!c) return { prof: '', soon: false, first: '', days: 7, best: '' };
+  const cc: Colony = { ...c, pawns: c.pawns.slice() };
   const me = pawnFromSpec(cc, spec, 'me');
   cc.pawns.push(me);
-  // (fit as planner.ts has it; the owner's edge included)
-  const fit = (p: Pawn, k: string, cur: string): number => {
-    const def = PROFS[k];
-    if (refuses(p, def.work)) return -99;
-    let f = p.sk[def.skill] + p.pas[def.skill] * 3 - (stage(cc, p) === STAGE.ELDER ? 2 : 0);
-    if (cur === k) f += 2;
-    if (p.owner) f += p.wantProf === k ? 100 : 1.5;
-    return f;
-  };
+  // the trade they suit best, place or no place (as the planner scores them, without the owner's edge)
   let best = '';
   let bf = 0.999;
-  for (const def of PROF_LIST) { const f = fit(me, def.k, ''); if (f > bf) { bf = f; best = def.k; } }
-  // the daily fill of open places (others keep theirs)
-  const adults = cc.pawns.filter((p) => stage(cc, p) >= STAGE.ADULT && !p.gone);
-  const want = tradeSlots(cc);
-  const left: Record<string, number> = { ...want };
-  const taken = new Set<Pawn>();
-  for (const p of adults) if (p !== me && p.prof && (left[p.prof] ?? 0) > 0) { taken.add(p); left[p.prof]--; }
-  let first = '';
   for (const def of PROF_LIST) {
-    while ((left[def.k] ?? 0) > 0) {
-      let who: Pawn | undefined;
-      let score = 0.999;
-      for (const p of adults) { if (taken.has(p)) continue; const f = fit(p, def.k, p.prof); if (f > score) { score = f; who = p; } }
-      if (!who) break;
-      taken.add(who);
-      left[def.k]--;
-      if (who === me) first = def.k;
-    }
-    if (first) break;
+    if (refuses(me, def.work)) continue;
+    const f = me.sk[def.skill] + me.pas[def.skill] * 3;
+    if (f > bf) { bf = f; best = def.k; }
   }
-  // the weekly re-sort: the sim's own code
-  assignProfs(cc, true);
-  const weekly = me.prof;
+  // they walk in on the next tick; the planning runs at the next midnight
+  const day = dayOf(c.tick) + 1;
+  cc.tick = day * TICKS_PER_DAY;
+  const first = profPlan(cc, false).next.get(me) ?? '';
+  const weekly = profPlan(cc, true).next.get(me) ?? '';
   const days = 7 - (dayOf(c.tick) % 7);
   return { prof: weekly, soon: !!first && first === weekly, first, days, best };
 }
@@ -134,7 +110,21 @@ const FOLK = ['guard', 'farmer', 'unskilled-woman', 'herder', 'woodcutter', 'uns
 const screenDir = (dx: number, dy: number): string =>
   dy > 0 || (dy === 0 && dx > 0) ? (dx >= 0 ? 'south-east' : 'south-west') : dx >= 0 ? 'north-east' : 'north-west';
 
-interface Put { X: number; Y: number; key: string; flip: boolean; mine?: boolean }
+/** The legs of the round, worked out once: where each starts, which way it goes, how long it takes. */
+const LEGS = ROUND.map((a, i) => {
+  const b = ROUND[(i + 1) % ROUND.length];
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const d = screenDir(dx - dy, dx + dy);
+  const len = Math.abs(dx) + Math.abs(dy);
+  return { x: a[0], y: a[1], bx: b[0], by: b[1], dx, dy, len, tw: len / WALK, work: b[2], se: d === 'south-east' || d === 'south-west', flip: d === 'south-west' || d === 'north-west' };
+});
+const ROUND_S = LEGS.reduce((sum, l) => sum + l.tw + (l.work ? WORK_S : 0), 0);
+
+/** A figure's frames, looked up once when the figure is chosen. */
+interface Frames { face: Spr | undefined; se: (Spr | undefined)[]; ne: (Spr | undefined)[]; work: (Spr | undefined)[] }
+/** One thing to draw this frame (the same few objects are reused every frame). */
+interface Put { X: number; Y: number; e: Spr | undefined; flip: boolean; mine: boolean }
+const byDepth = (a: Put, b: Put): number => a.X + a.Y - (b.X + b.Y);
 
 export class CreatorPreview {
   readonly el: HTMLElement;
@@ -145,7 +135,12 @@ export class CreatorPreview {
   private fig = '';
   private prof = '';
   private folk: [string, string] = ['guard', 'farmer'];
+  private fr: [Frames, Frames, Frames] | null = null;
+  private puts: Put[] = [0, 1, 2, 3, 4].map(() => ({ X: 0, Y: 0, e: undefined, flip: false, mine: false }));
+  private order: Put[] = this.puts.slice();
   private raf = 0;
+  /** open and wanting frames (start() until stop()) */
+  private active = false;
   private t0 = performance.now();
   private size = { lw: 0, lh: 0, Z: 0 };
   private still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -156,33 +151,52 @@ export class CreatorPreview {
     this.el.className = 'crpx';
     this.el.innerHTML = '<div class="crpxwin"><canvas aria-hidden="true"></canvas></div><div class="crpxcap"></div>';
     this.cv = this.el.querySelector('canvas') as HTMLCanvasElement;
-    void loadSheet().then((s) => { this.sheet = s; this.ground = null; }).catch(() => { this.failed = true; this.el.classList.add('noart'); });
+    void loadSheet().then((s) => { this.sheet = s; this.ground = null; this.fr = null; this.kick(); }).catch(() => { this.failed = true; this.el.classList.add('noart'); });
+    // a new size (a turned phone, a resized window) needs the window fitted again and, when still, a fresh picture
+    window.addEventListener('resize', () => this.kick());
   }
 
   /** Who to show: the figure and the trade it works at, plus the line under the picture (HTML). */
   set(fig: string, prof: string, cap: string): void {
+    (this.el.querySelector('.crpxcap') as HTMLElement).innerHTML = cap;
+    this.el.dataset.fig = fig;
+    if (fig === this.fig && prof === this.prof && this.fr) return;
     this.fig = fig;
     this.prof = prof;
-    this.el.dataset.fig = fig;
     const pool = FOLK.filter((f) => f !== fig);
     const h = Math.floor(hash(fig.length * 31 + fig.charCodeAt(0), 7) * pool.length);
     this.folk = [pool[h % pool.length], pool[(h + 3) % pool.length]];
-    (this.el.querySelector('.crpxcap') as HTMLElement).innerHTML = cap;
+    this.fr = null;
+    this.kick();
   }
 
   start(): void {
-    if (!this.raf) this.raf = requestAnimationFrame((t) => this.frame(t));
+    this.active = true;
+    this.kick();
   }
 
   stop(): void {
+    this.active = false;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
   }
 
-  private has(key: string): boolean { return !!this.sheet?.by.has(key); }
+  /** Ask for a frame (the loop keeps going while animated; a still picture is drawn once per change). */
+  private kick(): void {
+    if (this.active && !this.raf) this.raf = requestAnimationFrame((t) => this.frame(t));
+  }
+
   private spr(key: string, n = 0): Spr | undefined {
     const l = this.sheet?.by.get(key);
     return l?.length ? l[((n % l.length) + l.length) % l.length] : undefined;
+  }
+
+  /** A figure's frames for the poses the scene uses: walks, its work loop (at `prof`'s work), standing. */
+  private frames(fig: string, prof: string): Frames {
+    const face = this.spr(`person:${fig}/face/south`);
+    const verb = verbOf(fig, prof);
+    const eight = (pose: string): (Spr | undefined)[] => [0, 1, 2, 3, 4, 5, 6, 7].map((n) => this.spr(`person:${fig}/${pose}/${n}`) ?? face);
+    return { face, se: eight('walk-se'), ne: eight('walk-ne'), work: verb ? eight(verb) : eight('face-none') };
   }
 
   /** Fit the window to the space it has: a whole number of device pixels per art pixel. */
@@ -239,73 +253,72 @@ export class CreatorPreview {
     return cv;
   }
 
-  /** Where the colonist is on their round at time t (seconds), and what they are doing. */
-  private onRound(t: number): Put & { pose: string; n: number } {
-    const legs = ROUND.map((a, i) => { const b = ROUND[(i + 1) % ROUND.length]; return { a, b, len: Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]) }; });
-    const total = legs.reduce((s, l) => s + l.len / WALK + (l.b[2] ? WORK_S : 0), 0);
-    let u = this.still ? legs[0].len / WALK + 1 : t % total;
+  /** Put the colonist where they are on their round at time t (seconds), in the frame they show. */
+  private onRound(t: number, f: Frames, out: Put): void {
+    let u = this.still ? LEGS[0].tw + 1 : t % ROUND_S;
     let walked = 0;
-    for (const l of legs) {
-      const tw = l.len / WALK;
-      if (u < tw) {
-        const f = u / tw;
-        const dx = l.b[0] - l.a[0], dy = l.b[1] - l.a[1];
-        const d = screenDir(dx - dy, dx + dy);
-        const along = walked + f * l.len;
-        const se = d === 'south-east' || d === 'south-west';
-        return { X: l.a[0] + dx * f, Y: l.a[1] + dy * f, key: '', flip: d === 'south-west' || d === 'north-west', pose: se ? 'walk-se' : 'walk-ne', n: Math.floor(along * 4) % 8 };
+    for (const l of LEGS) {
+      if (u < l.tw) {
+        const k = u / l.tw;
+        out.X = l.x + l.dx * k;
+        out.Y = l.y + l.dy * k;
+        out.flip = l.flip;
+        out.e = (l.se ? f.se : f.ne)[Math.floor((walked + k * l.len) * 4) % 8];
+        return;
       }
-      u -= tw;
+      u -= l.tw;
       walked += l.len;
-      if (l.b[2]) {
-        if (u < WORK_S) return { X: l.b[0], Y: l.b[1], key: '', flip: false, pose: 'work', n: this.still ? 2 : Math.floor(u * 8) % 8 };
+      if (l.work) {
+        if (u < WORK_S) { out.X = l.bx; out.Y = l.by; out.flip = false; out.e = f.work[this.still ? 2 : Math.floor(u * 8) % 8]; return; }
         u -= WORK_S;
       }
     }
-    return { X: ROUND[0][0], Y: ROUND[0][1], key: '', flip: false, pose: 'face', n: 0 };
-  }
-
-  /** The frame key for a figure in a pose, falling back to standing facing the viewer. */
-  private frameKey(fig: string, pose: string, n: number, verb: string): string {
-    const k = pose === 'work' ? `person:${fig}/${verb}/${n}` : pose === 'face' ? `person:${fig}/face/south` : `person:${fig}/${pose}/${n}`;
-    return this.has(k) ? k : `person:${fig}/face/south`;
+    out.X = LEGS[0].x; out.Y = LEGS[0].y; out.flip = false; out.e = f.face;
   }
 
   private frame(now: number): void {
     this.raf = 0;
-    if (!this.el.isConnected || this.failed) return;
-    if (this.sheet && this.fit()) this.draw((now - this.t0) / 1000);
-    if (!this.still || !this.sheet) this.raf = requestAnimationFrame((t) => this.frame(t));
+    if (!this.active || this.failed) return;
+    let drew = false;
+    if (this.sheet && this.el.isConnected && this.fit()) { this.draw((now - this.t0) / 1000); drew = true; }
+    // (still: one picture per change; until it can be drawn, e.g. the art loading or no width yet, keep asking)
+    if (!this.still || !drew) this.kick();
   }
 
   private draw(t: number): void {
     const sh = this.sheet as Sheet;
     if (!this.ground) this.ground = this.paintGround();
+    if (!this.fr) {
+      const fig = this.spr(`person:${this.fig}/face/south`) ? this.fig : 'unskilled-man';
+      this.fr = [this.frames(fig, this.prof), this.frames(this.folk[0], ''), this.frames(this.folk[1], this.folk[1])];
+    }
+    const [fm, fa, fb] = this.fr;
     const g = this.scene.getContext('2d') as CanvasRenderingContext2D;
     g.imageSmoothingEnabled = false;
     g.drawImage(this.ground, 0, 0);
     const ox = this.ox();
     const oy = this.oy();
-    const puts: Put[] = [];
+    const [bush, lamp, me, walker, worker] = this.puts;
     // props at the edges of the round
-    puts.push({ X: -0.9, Y: 1.6, key: 'prop:bush', flip: false }, { X: 5.4, Y: -0.6, key: 'prop:lamp', flip: false });
+    bush.X = -0.9; bush.Y = 1.6; bush.e = this.spr('prop:bush'); bush.flip = false; bush.mine = false;
+    lamp.X = 5.4; lamp.Y = -0.6; lamp.e = this.spr('prop:lamp'); lamp.flip = false; lamp.mine = false;
     // the colonist
-    const fig = this.has(`person:${this.fig}/face/south`) ? this.fig : 'unskilled-man';
-    const me = this.onRound(t);
-    puts.push({ ...me, key: this.frameKey(fig, me.pose, me.n, verbOf(fig, this.prof)), mine: true });
+    this.onRound(t, fm, me);
+    me.mine = true;
     // a townsperson walking the lane across the round, there and back
-    const [fa, fb] = this.folk;
+    // (down the lane is south-west on screen: the south-east walk mirrored; back up is north-east)
     const span = 6;
     const ph = this.still ? 1 : (t * WALK * 0.8) % (span * 2);
     const back = ph >= span;
-    const yy = -1.5 + (back ? span * 2 - ph : ph);
-    // (down the lane is south-west on screen: the south-east walk mirrored; back up is north-east)
-    puts.push({ X: 2.5, Y: yy, key: this.frameKey(fa, back ? 'walk-ne' : 'walk-se', Math.floor(ph * 4) % 8, ''), flip: !back });
+    walker.X = 2.5; walker.Y = -1.5 + (back ? span * 2 - ph : ph);
+    walker.e = (back ? fa.ne : fa.se)[Math.floor(ph * 4) % 8];
+    walker.flip = !back; walker.mine = false;
     // and one at their own work by the lamp
-    puts.push({ X: 5.9, Y: 1.2, key: this.frameKey(fb, 'work', this.still ? 0 : Math.floor(t * 7 + 3) % 8, verbOf(fb, fb)), flip: false });
-    puts.sort((a, b) => a.X + a.Y - (b.X + b.Y));
-    for (const p of puts) {
-      const e = this.spr(p.key);
+    worker.X = 5.9; worker.Y = 1.2; worker.e = fb.work[this.still ? 0 : Math.floor(t * 7 + 3) % 8]; worker.flip = false; worker.mine = false;
+    const order = this.order;
+    order.sort(byDepth);
+    for (const p of order) {
+      const e = p.e;
       if (!e) continue;
       const sx = Math.round(ox + (p.X - p.Y) * HW);
       const sy = Math.round(oy + (p.X + p.Y) * HH);

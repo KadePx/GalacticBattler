@@ -689,6 +689,27 @@ export function tradeSlots(c: Colony): Record<string, number> {
  * re-sorted once a week (or when a player asks); on other days only empty places are filled.
  */
 export function assignProfs(c: Colony, quiet: boolean): void {
+  const { adults, next } = profPlan(c, quiet);
+  for (const p of adults) {
+    const k = next.get(p) ?? '';
+    if (k === p.prof) continue;
+    const had = p.prof;
+    p.prof = k;
+    if (quiet) continue;
+    if (k) {
+      think(c, p, 'newtrade');
+      log(c, 'trade', p.id, undefined, k);
+      note(c, p, 'trade', undefined, k);
+    } else if (had) think(c, p, 'losttrade');
+  }
+}
+
+/**
+ * Who would hold which trade after this planning (assignProfs applies it): the whole re-sort when `quiet`,
+ * on every seventh day or when a player's wish forces one, else only the open places filled. Pure: it reads
+ * the colony and changes nothing, so the creator can ask it what a newcomer would get.
+ */
+export function profPlan(c: Colony, quiet: boolean): { adults: Pawn[]; next: Map<Pawn, string>; replan: boolean } {
   const adults = c.pawns.filter((p) => stage(c, p) >= STAGE.ADULT && !p.gone);
   const kids = c.pawns.length - adults.length;
   const want = slots(c, adults.length, kids);
@@ -701,9 +722,7 @@ export function assignProfs(c: Colony, quiet: boolean): void {
     if (p.owner) f += p.wantProf === k ? 100 : 1.5;
     return f;
   };
-  // a trade with no place left (the smithy burned, the colony shrank) is given up
-  const held: Record<string, number> = {};
-  for (const p of adults) if (p.prof) held[p.prof] = (held[p.prof] ?? 0) + 1;
+  // (a trade with no place left, the smithy burned or the colony shrank, is given up: it gets no place below)
   const replan = quiet || dayOf(c.tick) % 7 === 0 || adults.some((p) => p.owner && p.wantProf && p.wantProf !== p.prof && (want[p.wantProf] ?? 0) > 0);
   const next = new Map<Pawn, string>();
   if (replan) {
@@ -732,19 +751,7 @@ export function assignProfs(c: Colony, quiet: boolean): void {
       }
     }
   }
-  for (const p of adults) {
-    const k = next.get(p) ?? '';
-    if (k === p.prof) continue;
-    const had = p.prof;
-    p.prof = k;
-    if (quiet) continue;
-    if (k) {
-      think(c, p, 'newtrade');
-      log(c, 'trade', p.id, undefined, k);
-      note(c, p, 'trade', undefined, k);
-    } else if (had) think(c, p, 'losttrade');
-  }
-  void held;
+  return { adults, next, replan };
 }
 
 /** Once a day: beds, trades, and the next thing worth building. */

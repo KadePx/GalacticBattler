@@ -173,6 +173,8 @@ export class Creator {
   private full = false;
   /** the pixel figure among townsfolk (pixel view only) */
   private preview: CreatorPreview | null = null;
+  /** what had focus before the creator opened, given it back on close */
+  private back: HTMLElement | null = null;
 
   constructor(private hooks: CreatorHooks) {
     const el = (this.el = document.createElement('div'));
@@ -185,7 +187,16 @@ export class Creator {
     document.body.appendChild(el);
     el.addEventListener('click', (e) => this.click(e));
     el.addEventListener('input', (e) => this.input(e));
-    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.close(); } });
+    // keys typed here are the creator's: Escape closes, Tab stays inside, and the game's shortcuts never see them
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); this.close(); }
+      else if (e.key === 'Tab') this.trap(e);
+      e.stopPropagation();
+    });
+    // focus that wanders out while it is open (a click on the page behind, focus left on the body) is brought back
+    document.addEventListener('focusin', (e) => {
+      if (this.isOpen && !this.el.contains(e.target as Node)) this.focusables()[0]?.focus({ preventScroll: true });
+    });
     if (PX) {
       el.classList.add('px');
       pixelStyle();
@@ -199,6 +210,7 @@ export class Creator {
 
   /** Show the creator. After a colonist has been sent, the next visit starts from a new stranger. */
   open(colonyName?: string, room = '', full = false): void {
+    if (!this.isOpen) this.back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (colonyName) this.colonyName = colonyName;
     this.room = room;
     this.full = full;
@@ -215,8 +227,31 @@ export class Creator {
   }
 
   close(): void {
+    if (!this.isOpen) return;
     this.el.classList.add('hidden');
     this.preview?.stop();
+    // focus goes back where it was before the creator opened
+    const b = this.back;
+    this.back = null;
+    if (b?.isConnected) b.focus({ preventScroll: true });
+  }
+
+  /** What Tab can reach inside the creator, in order. */
+  private focusables(): HTMLElement[] {
+    return Array.from(this.el.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]')).filter(
+      (x) => !(x as HTMLButtonElement).disabled && x.tabIndex >= 0 && x.getClientRects().length > 0,
+    );
+  }
+
+  /** Keep Tab and Shift+Tab going round inside the creator. */
+  private trap(e: KeyboardEvent): void {
+    const list = this.focusables();
+    if (!list.length) { e.preventDefault(); return; }
+    const first = list[0];
+    const last = list[list.length - 1];
+    const at = document.activeElement;
+    if (e.shiftKey && (at === first || !this.el.contains(at))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (at === last || !this.el.contains(at))) { e.preventDefault(); first.focus(); }
   }
 
   private part(cls: string): HTMLElement {
