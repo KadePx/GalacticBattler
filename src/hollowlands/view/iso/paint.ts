@@ -221,7 +221,20 @@ export function paintSmall(kind: string, n = 0): Pic {
   else if (kind === 'stump') box(0.35, 5, '#b2756b', PAL.wood, PAL.plum);
   else if (kind === 'log') { poly([[-0.9, -0.3, 0], [-0.1, -0.3, 0], [-0.1, -0.3, 4], [-0.9, -0.3, 4]], PAL.wood, PAL.ink); poly([[-0.1, -0.3, 0], [-0.1, -0.6, 0], [-0.1, -0.6, 4], [-0.1, -0.3, 4]], '#b2756b'); }
   else if (kind === 'ruin') { box(0.8, 10 + (n % 3) * 3, PAL.stone, PAL.stoneD, PAL.stoneDD); }
-  else if (kind === 'relic') { box(0.4, 6, PAL.light, PAL.stoneD, PAL.stoneDD); poly([[-0.3, -0.2, 6], [-0.1, -0.2, 6], [-0.1, -0.2, 12], [-0.3, -0.2, 12]], PAL.gold, PAL.ink); }
+  else if (kind === 'pump') {
+    // a village pump: a stone trough, a post with a spout and a handle
+    poly([[-0.85, -0.25, 0], [-0.15, -0.25, 0], [-0.15, -0.25, 4], [-0.85, -0.25, 4]], PAL.stoneD, PAL.ink);
+    poly([[-0.8, -0.65, 4], [-0.2, -0.65, 4], [-0.2, -0.3, 4], [-0.8, -0.3, 4]], '#6cc0d0');
+    poly([[-0.55, -0.75, 0], [-0.4, -0.75, 0], [-0.4, -0.75, 15], [-0.55, -0.75, 15]], PAL.wood, PAL.ink);
+    poly([[-0.4, -0.75, 13], [-0.15, -0.75, 15], [-0.15, -0.75, 16], [-0.4, -0.75, 14]], PAL.ink);
+  } else if (kind === 'fountain') {
+    // a round stone basin with a column and water
+    g.fillStyle = PAL.ink; g.beginPath(); g.ellipse(ax, ay + 1, 11, 6, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = PAL.stone; g.beginPath(); g.ellipse(ax, ay, 10, 5, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#6cc0d0'; g.beginPath(); g.ellipse(ax, ay - 1, 8, 3.5, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = PAL.stoneD; g.fillRect(ax - 1, ay - 12, 3, 11);
+    g.fillStyle = '#9fdde0'; g.fillRect(ax - 3, ay - 13, 7, 2); g.fillRect(ax - 4, ay - 11, 1, 6); g.fillRect(ax + 4, ay - 11, 1, 6);
+  } else if (kind === 'relic') { box(0.4, 6, PAL.light, PAL.stoneD, PAL.stoneDD); poly([[-0.3, -0.2, 6], [-0.1, -0.2, 6], [-0.1, -0.2, 12], [-0.3, -0.2, 12]], PAL.gold, PAL.ink); }
   else {
     // a machine of the trades: a box with its own top colour
     const tops = ['#d7d7bd', '#b5463c', '#8c6764', '#9fd3de', '#5d6a87', '#6fa07a', '#e9c45a', '#9e919a'];
