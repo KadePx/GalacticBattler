@@ -22,6 +22,7 @@ import { callParty } from './sim/exped';
 import { WEIGHT, dateText, evText } from './text';
 import { Creator, randomSpec } from './view/creator';
 import { MapView } from './view/map';
+import { IsoView } from './view/iso/isoView';
 import { Panels, type Sel } from './view/panels';
 import { causeText, esc } from './view/words';
 
@@ -56,7 +57,8 @@ let sel: Sel = null;
 let follow: Id = 0;
 let ui: Panels | null = null;
 
-const map = new MapView();
+// the isometric pixel view is the look; the old top-down view is kept for ourselves behind ?look=classic
+const map: MapView | IsoView = q.get('look') === 'classic' ? new MapView() : new IsoView();
 const loading = document.getElementById('loading');
 const loadMsg = document.getElementById('loadmsg');
 

@@ -1,0 +1,1450 @@
+// The colony in isometric pixel art (the default look; ?look=classic gives the old top-down view).
+// One tile is a 24x12 diamond. Ground is painted per 16x16 patch; everything standing (buildings,
+// trees, walls, props, people, animals) is a sprite in one depth-sorted layer. Buildings are cut
+// into one-tile-wide slices, each sorted by the footprint tile at its front edge, so a long building
+// and a person standing behind part of it come out in the right order. A clicked or followed
+// building, and the one your own colonist is in, lifts its roof to show the room the sim really has.
+// Art comes from the manifest (npm run hl:art); anything without art is painted as a placeholder
+// in the art's palette. The view only ever reads the colony: everything here comes from state and
+// tick, so two browsers show the same town.
+
+import { Application, Container, Graphics, Matrix, Sprite, Text, Texture } from 'pixi.js';
+import { TICKS_PER_DAY, TICKS_PER_HOUR } from '../../config';
+import { cells, CROPS, HOMES, shapeOf, TPL } from '../../sim/data/buildings';
+import { TOOL_FOR } from '../../sim/jobs';
+import { marketOpen, cartSlots, stallSlots, WARES } from '../../sim/market';
+import { NB_INFO } from '../../sim/neigh';
+import { STAGE, stage } from '../../sim/pawn';
+import { B, F, type Bld, type Colony, type Id, type Pawn, type Visitor } from '../../sim/types';
+import { VIS_INFO, VIS_SAY } from '../../sim/visit';
+import { BLD_ICON, SWINGING, SWINGS, TECH_HELD, WORK_HELD, activityKey, drawActivity, drawBeast, drawBubble, drawFoe, drawHeld, drawMark } from '../figures';
+import { Fx, type FxPawn } from '../fx';
+import { Life } from '../life';
+import type { Pick } from '../map';
+import { NatureView } from '../nature';
+import { Street } from '../street';
+import { drawSails, drawWheel } from '../techart';
+import { TS, lightOf, paletteAt } from '../tiles';
+import { actText } from '../words';
+import { Art, HH, HW, hash, opaque, stripsOf, type Pic } from './art';
+import { drawCamp, drawJoust, drawLists } from './flat';
+import { Ground } from './ground';
+import { PAL, doorOf, paintBlock, paintFigure, paintInside, paintSmall, paintWallTile, seedOf } from './paint';
+
+const CS = 16;
+const OPEN_AIR = new Set(['well', 'field', 'graveyard', 'pen']);
+const isWall = (s: number): boolean => s === B.PALISADE || s === B.FENCE || s === B.LOWWALL;
+const isHeavy = (s: number): boolean => s === B.CWALL || s === B.CTOWER || s === B.WALL_STONE || s === B.GATE || s === B.RUBBLE || s === B.WALL_WOOD;
+const FONT = 'Inter, system-ui, sans-serif';
+
+// Sky colour through the day: [hour, r, g, b, darkness] (as the classic view)
+const SKY: number[][] = [
+  [0, 0.42, 0.48, 0.8, 1], [4.6, 0.42, 0.48, 0.8, 1], [5.6, 0.62, 0.58, 0.78, 0.7], [6.5, 1, 0.84, 0.74, 0.25], [7.5, 1, 1, 1, 0],
+  [17.5, 1, 1, 1, 0], [18.6, 1, 0.86, 0.7, 0.15], [19.6, 0.86, 0.62, 0.66, 0.5], [21, 0.42, 0.48, 0.8, 1], [24, 0.42, 0.48, 0.8, 1],
+];
+const WX: number[][] = [[1, 1, 1, 0, 0], [0.93, 0.94, 0.96, 0.03, 0.02], [0.82, 0.86, 0.92, 0.1, 0.06], [0.64, 0.68, 0.78, 0.28, 0.1], [0.95, 0.97, 1, 0.03, 0.1], [0.92, 0.94, 0.95, 0.06, 0.28]];
+
+/** Who a visitor is drawn as, by kind. */
+const GUEST_FOLK: Record<string, string> = {
+  merchant: 'quartermaster', minstrel: 'bard', pilgrim: 'monk', refugee: 'traveller', wizard: 'wizard', taxman: 'crier', hunter: 'crossbowman', guard: 'guard',
+  mule: 'herd:mule', trader: 'traveller', envoy: 'noble/m', herald: 'crier', carter: 'farmer/m', knight: 'knight', escort: 'guard', bride: 'noble/f', groom: 'noble/m',
+};
+
+/** Something in the sorted layer that a click can land on. */
+interface Obj { spr: Sprite; pic: Pic; ox: number; tile: number; bld?: number; grave?: number; pawn?: Id; guest?: number }
+
+interface Facade { b: Bld; key: string; pic: Pic; strips: Obj[]; top: number; cx: number; rect: [number, number, number, number] }
+interface Inside { key: string; pic: Pic; objs: Obj[] }
+
+interface PawnV {
+  root: Container; spr: Sprite; held: Graphics; heldKey: string; over: Container; bubble: Graphics; bubbleKey: string; mark: Graphics; markKey: string;
+  act: Graphics; actKey: string; pin: Graphics; label: Text; picKey: string; pic: Pic; obj: Obj; stamp: number; X: number; Y: number; hidden: boolean; asleep: boolean; moving: boolean;
+}
+interface GuestV { root: Container; spr: Sprite; obj: Obj; pic: Pic; label: Text; talk: Text; key: string; sayKey: string; stamp: number; X: number; Y: number; face: number }
+interface CritV { root: Container; spr?: Sprite; g?: Graphics; stamp: number; face: number; hp?: number; flash?: number }
+
+export class IsoView {
+  app = new Application();
+  cam = new Container();
+  inset = { left: 0, right: 0, top: 0, bottom: 0 };
+  onPick: (hit: Pick) => void = () => {};
+  onUserMove: () => void = () => {};
+  selected: Id = 0;
+  followId: Id = 0;
+  mineId: Id = 0;
+  selectedGuest = 0;
+
+  private art = new Art();
+  private c!: Colony;
+  private ground = new Ground();
+  /** classic vector drawings laid flat on the ground (scenes without art yet) */
+  private flatLow = new Container();
+  private flatTop = new Container();
+  private flatLit = new Container();
+  private world = new Container();
+  private night = new Graphics();
+  private lightLayer = new Container();
+  private overLayer = new Container();
+  private labelLayer = new Container();
+  private wxLayer = new Container();
+  private selG = new Graphics();
+  private ring = new Graphics();
+  private mineMark = new Graphics();
+  private fog = new Graphics();
+  private flashG = new Graphics();
+  private objs = new Map<Container, Obj>();
+
+  private covered = new Uint8Array(0);
+  private statics: { sig: number; objs: Obj[]; on: boolean }[] = [];
+  private facades = new Map<number, Facade>();
+  private insides = new Map<number, Inside>();
+  private openAmt = new Map<number, number>();
+  private bldSig = '';
+  private blds = new Map<number, Bld>();
+  private pawns = new Map<Id, PawnV>();
+  private guests = new Map<number, GuestV>();
+  private foes = new Map<number, CritV>();
+  private beasts = new Map<number, CritV>();
+  private herd = new Map<number, CritV>();
+  private extras: Obj[] = [];
+  private extraKey = '';
+  private signs: { g: Graphics; label: Text; X: number; Y: number; lift: number; field: boolean; big?: boolean }[] = [];
+  private signKey = '';
+  private sails: { g: Graphics; mill: boolean }[] = [];
+  private sailKey = '';
+  private camp = new Graphics();
+  private campKey = '';
+  private lists = new Graphics();
+  private listsKey = '';
+  private joust = new Graphics();
+
+  private fx = new Fx();
+  private fxWork = new Graphics();
+  private fxSky = new Graphics();
+  private fxPawns: FxPawn[] = [];
+  private nat = new NatureView();
+  private natGround = new Graphics();
+  private natSky = new Graphics();
+  private natGlow = new Graphics();
+  private natScreen = new Graphics();
+  private life = new Life();
+  private lifeFloor = new Graphics();
+  private lifeLit = new Graphics();
+  private lifeLayer = new Container();
+  private street = new Street();
+  private streetGround = new Graphics();
+  private streetLow = new Graphics();
+  private streetTop = new Graphics();
+  private streetLit = new Graphics();
+  private streetScene: unknown = null;
+  private busy = new Set<number>();
+  private homeIn = new Set<number>();
+
+  private fires: { X: number; Y: number; r: number; lamp: number }[] = [];
+  private lights: Sprite[] = [];
+  private glowTex!: Texture;
+  private drops: { s: Sprite; x: number; y: number; v: number }[] = [];
+  private rainTex!: Texture;
+  private snowTex!: Texture;
+  private wxKind = -1;
+  private sky = [1, 1, 1, 0, 0];
+  private flash = 0;
+  private time = 0;
+  private stamp = 0;
+  private lastCheck = -1e9;
+  private lastTick = -1;
+  private season = -1;
+  private selBld = 0;
+  private res = 1;
+  /** zoom: css pixels per art pixel, from a list of steps that are whole device pixels */
+  private zooms: number[] = [];
+  private zi = 0;
+  private anim: { x: number; y: number; fx: number; fy: number; t: number } | null = null;
+  private viewT = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  private viewP = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  private posTmp = { x: 0, y: 0, moving: false };
+  /** time spent drawing the last frames (ms), for measuring */
+  perf = { n: 0, ms: 0 };
+
+  async init(parent: HTMLElement): Promise<void> {
+    this.res = Math.min(2, window.devicePixelRatio || 1);
+    await this.app.init({ resizeTo: parent, antialias: false, background: '#243b3a', resolution: this.res, autoDensity: true, roundPixels: true });
+    parent.appendChild(this.app.canvas);
+    this.app.canvas.style.imageRendering = 'pixelated';
+    await this.art.load();
+    this.zooms = [1, 2, 3, 4, 6, 8, 10, 12].map((k) => k / this.res).filter((z) => z >= 0.5 && z <= 8);
+    this.zi = Math.max(0, this.zooms.findIndex((z) => z >= 2));
+    this.glowTex = Texture.from(glowCanvas());
+    this.rainTex = Texture.from(rainCanvas());
+    this.snowTex = Texture.from(glowCanvas(12, 0.9));
+    this.world.sortableChildren = true;
+    this.lifeLayer.sortableChildren = true;
+    // classic drawings (in top-down world pixels) laid onto the diamond grid
+    const flat = new Matrix(HW / TS, HH / TS, -HW / TS, HH / TS, 0, 0);
+    for (const f of [this.flatLow, this.flatTop, this.flatLit]) f.setFromMatrix(flat);
+    this.flatLow.addChild(this.natGround, this.lifeFloor, this.streetGround, this.streetLow, this.camp, this.lists, this.lifeLayer);
+    this.flatTop.addChild(this.joust, this.streetTop, this.fxWork, this.fxSky, this.natSky);
+    this.flatLit.addChild(this.lifeLit, this.streetLit, this.natGlow);
+    this.night.blendMode = 'multiply';
+    this.lightLayer.blendMode = 'add';
+    this.ring.ellipse(0, 0, 9, 4.5).stroke({ width: 1, color: 0x7c8cff });
+    this.ring.ellipse(0, 0, 12, 6).stroke({ width: 1, color: 0x7c8cff, alpha: 0.45 });
+    this.ring.visible = false;
+    this.mineMark.poly([-4, -6, 4, -6, 0, 0]).fill(0x7c8cff).stroke({ width: 1, color: 0xffffff });
+    this.mineMark.visible = false;
+    this.natScreen.blendMode = 'add';
+    this.fog.visible = false;
+    this.wxLayer.addChild(this.natScreen, this.fog, this.flashG);
+    this.cam.addChild(this.ground.layer, this.selG, this.flatLow, this.world, this.flatTop, this.night, this.lightLayer, this.flatLit, this.overLayer);
+    this.overLayer.addChild(this.ring, this.mineMark);
+    this.app.stage.addChild(this.cam, this.wxLayer, this.labelLayer);
+    this.bindInput();
+    new ResizeObserver(() => { this.sizeOverlays(); if (this.c) this.clamp(); }).observe(parent);
+  }
+
+  setColony(c: Colony): void {
+    this.c = c;
+    for (const v of this.pawns.values()) this.dropPawn(v);
+    this.pawns.clear();
+    for (const g of this.guests.values()) this.dropGuest(g);
+    this.guests.clear();
+    for (const m of [this.foes, this.beasts, this.herd]) { for (const v of m.values()) v.root.destroy({ children: true }); m.clear(); }
+    for (const st of this.statics) for (const o of st.objs) this.dropObj(o);
+    this.statics = [];
+    for (const f of this.facades.values()) for (const o of f.strips) this.dropObj(o);
+    this.facades.clear();
+    for (const id of [...this.insides.keys()]) this.dropInside(id);
+    for (const o of this.extras) this.dropObj(o);
+    this.extras = [];
+    this.extraKey = '';
+    for (const s of this.signs) { s.g.destroy(); s.label.destroy(); }
+    this.signs = [];
+    this.signKey = '';
+    for (const s of this.sails) s.g.destroy();
+    this.sails = [];
+    this.sailKey = '';
+    this.campKey = '';
+    this.listsKey = '';
+    this.bldSig = '';
+    this.openAmt.clear();
+    this.ground.setColony(c);
+    this.covered = new Uint8Array(c.w * c.h);
+    for (let cy = 0; cy < c.h; cy += CS) for (let cx = 0; cx < c.w; cx += CS) this.statics.push({ sig: -1, objs: [], on: false });
+    // night covers the whole map and the sky above its tallest things
+    this.night.clear().rect(-c.h * HW - 200, -400, (c.w + c.h) * HW + 400, (c.w + c.h) * HH + 600).fill(0xffffff);
+    this.nat.reset(this.natGround);
+    this.life.reset();
+    this.street.reset();
+    this.streetGround.clear();
+    this.streetScene = null;
+    this.season = -1;
+    this.refreshStatic(true);
+    this.selectBld(this.selBld);
+    this.sizeOverlays();
+    this.home();
+  }
+
+  refresh(): void {
+    if (this.c) this.refreshStatic(true);
+  }
+
+  // ---------- projection ----------
+
+  /** Screen (world-pixel) x and y of a point in tile coordinates (tile corners at whole numbers). */
+  private sx(X: number, Y: number): number { return (X - Y) * HW; }
+  private sy(X: number, Y: number): number { return (X + Y) * HH; }
+
+  private addObj(pic: Pic, left: number, top: number, z: number, meta: Omit<Obj, 'spr' | 'pic' | 'ox'>, ox = 0, tex?: Texture, w?: number): Obj {
+    const spr = new Sprite(tex ?? pic.tex);
+    spr.position.set(Math.round(left), Math.round(top));
+    spr.zIndex = z;
+    if (w !== undefined) spr.width = w;
+    this.world.addChild(spr);
+    const o: Obj = { spr, pic, ox, ...meta };
+    this.objs.set(spr, o);
+    return o;
+  }
+
+  private dropObj(o: Obj): void {
+    this.objs.delete(o.spr);
+    o.spr.destroy();
+  }
+
+  /** A picture standing with its anchor on tile centre (X, Y) (tile coords, centres at +0.5). */
+  private stand(pic: Pic, X: number, Y: number, z: number, meta: Omit<Obj, 'spr' | 'pic' | 'ox'>): Obj {
+    return this.addObj(pic, this.sx(X, Y) - pic.ax, this.sy(X, Y) - pic.ay, z, meta);
+  }
+
+  /**
+   * A building-sized picture cut into tile-wide slices. `front` slices sort by the footprint tile at
+   * their front edge (a closed building); otherwise by the tile at the back edge (an open room, whose
+   * floor and far walls must go behind the people in it but in front of those behind it).
+   */
+  private slices(pic: Pic, b: { x: number; y: number; w: number; h: number }, front: boolean, meta: Omit<Obj, 'spr' | 'pic' | 'ox'>): Obj[] {
+    const x1 = b.x + b.w;
+    const y1 = b.y + b.h;
+    const fx = this.sx(x1, y1);
+    const fy = this.sy(x1, y1);
+    const out: Obj[] = [];
+    for (const s of stripsOf(pic)) {
+      let d: number;
+      if (front) {
+        const k = Math.max(-b.w, Math.min(b.h - 1, s.k));
+        d = k < 0 ? x1 + y1 + k : x1 + y1 - 1 - k;
+      } else {
+        const k = Math.max(-b.w, Math.min(b.h - 1, s.k));
+        d = k >= b.h - b.w ? k + x1 + y1 - 2 * b.h + 1 : x1 + y1 - 2 * b.w - k;
+      }
+      out.push(this.addObj(pic, fx - pic.ax + s.x0, fy - pic.ay, d + 0.4, meta, s.x0, s.tex));
+    }
+    return out;
+  }
+
+  // ---------- what stands on the map ----------
+
+  private refreshStatic(force: boolean): void {
+    const c = this.c;
+    if (!force && (c.tick === this.lastTick || this.time - this.lastCheck < 250)) return;
+    this.lastTick = c.tick;
+    this.lastCheck = this.time;
+    const season = Math.floor(paletteAt(c.tick).key / 2);
+    const seasonChanged = season !== this.season;
+    this.season = season;
+    this.syncBuildings(force);
+    this.ground.refresh(this.covered, season, force || seasonChanged);
+    const W = c.w;
+    const gates = c.walls?.shut ? 1 : 0;
+    let n = 0;
+    let fireDirty = force;
+    for (let cy = 0; cy < c.h; cy += CS) for (let cx = 0; cx < c.w; cx += CS) {
+      const st = this.statics[n++];
+      let s = 2166136261 ^ gates ^ (season << 3);
+      for (let y = Math.max(0, cy - 1); y < Math.min(c.h, cy + CS + 1); y++) for (let x = Math.max(0, cx - 1); x < Math.min(c.w, cx + CS + 1); x++) {
+        const i = y * W + x;
+        s = Math.imul(s ^ (c.st[i] | (c.feat[i] << 8) | (this.covered[i] << 13) | (Math.min(3, c.fg[i] >> 5) << 14)), 16777619);
+      }
+      if (!force && s === st.sig) continue;
+      st.sig = s;
+      fireDirty = true;
+      for (const o of st.objs) this.dropObj(o);
+      st.objs = [];
+      this.buildChunk(cx, cy, st.objs);
+    }
+    if (fireDirty) {
+      this.fires = [];
+      for (let i = 0; i < c.st.length; i++) {
+        const r = lightOf(c.st[i]);
+        if (r) this.fires.push({ X: (i % W) + 0.5, Y: Math.floor(i / W) + 0.5, r, lamp: c.st[i] === B.LAMPPOST ? i : -1 });
+      }
+    }
+  }
+
+  private buildChunk(cx: number, cy: number, out: Obj[]): void {
+    const c = this.c;
+    const W = c.w;
+    const art = this.art;
+    for (let y = cy; y < Math.min(c.h, cy + CS); y++) for (let x = cx; x < Math.min(c.w, cx + CS); x++) {
+      const i = y * W + x;
+      const X = x + 0.5;
+      const Y = y + 0.5;
+      const z = x + y + 1;
+      const meta = { tile: i };
+      const f = c.feat[i];
+      if (f && !this.covered[i]) {
+        const n = Math.floor(hash(i, 3) * 97);
+        if (f === F.TREE || f === F.PINE || f === F.BUSH || f === F.SAPLING) {
+          const pic = art.feat(f, n);
+          if (pic) out.push(this.stand(hash(i, 4) < 0.5 ? pic : art.mirror(pic), X, Y, z, meta));
+        } else if (f === F.BOULDER || f === F.ORE) out.push(this.stand(art.paint(`small:${f === F.ORE ? 'ore' : 'boulder'}`, () => paintSmall(f === F.ORE ? 'ore' : 'boulder')), X, Y, z, meta));
+        else if (f === F.STUMP || f === F.LOG) out.push(this.stand(art.paint(`small:${f === F.LOG ? 'log' : 'stump'}`, () => paintSmall(f === F.LOG ? 'log' : 'stump')), X, Y, z, meta));
+        else if (f === F.RUIN) { const k = n % 3; out.push(this.stand(art.paint(`small:ruin:${k}`, () => paintSmall('ruin', k)), X, Y, z, meta)); }
+      }
+      if (this.covered[i]) continue;
+      const s = c.st[i];
+      if (!s || s === B.TILLED || s === B.PAVING || s === B.GARDEN || s === B.FLOOR_WOOD || s === B.FLOOR_STONE || s === B.FLOOR_BARE || s === B.FLOOR_FINE || s === B.SAILS || s === B.WHEEL) continue;
+      if (isWall(s)) {
+        const alongX = isWall(c.st[i - 1] ?? 0) || isWall(c.st[i + 1] ?? 0);
+        const n2 = alongX ? x : y;
+        const end = alongX ? !isWall(c.st[i + 1] ?? 0) : !isWall(c.st[i + W] ?? 0);
+        if (n2 % 2 === 0 || end) {
+          const pic = art.tile(s) ?? art.paint(`wall:${s}`, () => paintWallTile(B.LOWWALL, false, false));
+          out.push(this.stand(alongX ? pic : art.mirror(pic), X, Y, z, meta));
+        }
+      } else if (isHeavy(s)) {
+        const stone = s !== B.WALL_WOOD;
+        const shut = s === B.GATE && !!c.walls?.shut;
+        out.push(this.stand(art.paint(`wall:${s}:${shut ? 1 : 0}:${stone ? 1 : 0}`, () => paintWallTile(s, shut, stone)), X, Y, z, { tile: i, bld: c.sb[i] || undefined }));
+      } else if (s === B.GRAVE) out.push(this.stand(art.paint('small:grave', () => paintSmall('grave')), X, Y, z, { tile: i, grave: i }));
+      else if (s === B.RELIC) out.push(this.stand(art.paint('small:relic', () => paintSmall('relic')), X, Y, z, { tile: i, bld: c.sb[i] || undefined }));
+      else {
+        const pic = art.tile(s, i) ?? art.furniture(s, i) ?? (s >= B.MILLSTONE && s <= B.PRESS ? art.paint(`small:tech:${s}`, () => paintSmall('tech', s)) : undefined);
+        if (pic) out.push(this.stand(pic, X, Y, z + 0.05, { tile: i, bld: c.sb[i] || undefined }));
+      }
+    }
+  }
+
+  /** Closed buildings, building sites and their outlines; marks the tiles they cover. */
+  private syncBuildings(force: boolean): void {
+    const c = this.c;
+    let sig = '';
+    for (const b of c.blds) sig += `${b.id},${b.k},${b.x},${b.y},${b.w},${b.h},${b.built ? 1 : 0},${b.built ? 0 : Math.floor(b.prog * 6)},${b.mat},${b.s ?? ''};`;
+    this.blds.clear();
+    for (const b of c.blds) this.blds.set(b.id, b);
+    if (!force && sig === this.bldSig) return;
+    this.bldSig = sig;
+    for (const f of this.facades.values()) for (const o of f.strips) this.dropObj(o);
+    this.facades.clear();
+    this.covered.fill(0);
+    const W = c.w;
+    for (const b of c.blds) {
+      if (b.k === 'field' || OPEN_AIR.has(b.k) || b.w > 14 || b.h > 14) continue;
+      const rows = TPL[shapeOf(b)]?.rows ?? [];
+      if (!rows.some((r) => r.includes('#'))) continue;
+      if (!b.built) {
+        // a site: shown by its room-in-progress (see syncInsides), covering its tiles
+        for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (c.sb[y * W + x] === b.id || true) this.covered[y * W + x] = 1;
+        continue;
+      }
+      let walls = 0;
+      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
+        const i = y * W + x;
+        if (c.sb[i] === b.id && (c.st[i] === B.WALL_WOOD || c.st[i] === B.WALL_STONE)) walls++;
+      }
+      if (walls < 4) continue;
+      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) this.covered[y * W + x] = 1;
+      const n = Math.floor(hash(b.id, 11) * 64);
+      const real = this.art.building(b.k, b.w, b.h, n);
+      let pic: Pic;
+      let key: string;
+      if (real) { pic = real.pic; key = pic.id; }
+      else {
+        const door = doorOf(c, b);
+        const home = HOMES.includes(b.k);
+        key = `block:${b.k}:${b.w}x${b.h}:${b.mat}:${door.face}${door.at}:${seedOf(b) % 2}`;
+        pic = this.art.paint(key, () => paintBlock(b.k, b.w, b.h, b.mat === 1, door, home, seedOf(b)));
+      }
+      const strips = this.slices(pic, b, true, { tile: b.y * W + b.x, bld: b.id });
+      const fx = this.sx(b.x + b.w, b.y + b.h);
+      const fy = this.sy(b.x + b.w, b.y + b.h);
+      const left = fx - pic.ax;
+      const top = fy - pic.ay;
+      this.facades.set(b.id, { b, key, pic, strips, top, cx: this.sx(b.x + b.w / 2, b.y + b.h / 2), rect: [left, top, left + pic.w, top + pic.h] });
+    }
+  }
+
+  private dropInside(id: number): void {
+    const s = this.insides.get(id);
+    if (!s) return;
+    for (const o of s.objs) this.dropObj(o);
+    s.pic.tex.destroy(true);
+    this.insides.delete(id);
+  }
+
+  /** Rooms with the roof off (and building sites): floor and walls from the sim's tiles, furniture from the art. */
+  private syncInsides(want: Set<number>): void {
+    const c = this.c;
+    const W = c.w;
+    const keep = new Set<number>();
+    for (const b of c.blds) {
+      const site = !b.built && this.covered[b.y * W + b.x] === 1 && !this.facades.has(b.id);
+      const open = this.openAmt.get(b.id) ?? 0;
+      if (!site && (open <= 0 || !this.facades.has(b.id))) continue;
+      keep.add(b.id);
+      let key = site ? `s${Math.floor(b.prog * 12)}` : 'o';
+      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) key += String.fromCharCode(48 + (c.st[y * W + x] & 127));
+      const have = this.insides.get(b.id);
+      if (!have || have.key !== key) {
+        this.dropInside(b.id);
+        const pic = paintInside(c, b, site);
+        const objs = this.slices(pic, b, false, { tile: b.y * W + b.x, bld: b.id });
+        for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
+          const i = y * W + x;
+          if (c.sb[i] !== b.id) continue;
+          const s = c.st[i];
+          const fp = this.art.furniture(s, i) ?? (s >= B.MILLSTONE && s <= B.PRESS && s !== B.SAILS && s !== B.WHEEL ? this.art.paint(`small:tech:${s}`, () => paintSmall('tech', s)) : s === B.RELIC ? this.art.paint('small:relic', () => paintSmall('relic')) : undefined);
+          if (fp) objs.push(this.stand(fp, x + 0.5, y + 0.5, x + y + 1.1, { tile: i, bld: b.id }));
+        }
+        this.insides.set(b.id, { key, pic, objs });
+      }
+      const ins = this.insides.get(b.id)!;
+      const a = site ? 1 : open;
+      for (const o of ins.objs) o.spr.alpha = a;
+    }
+    for (const id of [...this.insides.keys()]) if (!keep.has(id)) this.dropInside(id);
+    void want;
+  }
+
+  // ---------- per frame ----------
+
+  render(c: Colony, tf: number, dt: number): void {
+    const t0 = performance.now();
+    if (c !== this.c) this.setColony(c);
+    this.time += dt;
+    this.refreshStatic(false);
+    this.stepCamera(dt);
+    this.viewBounds();
+    this.syncPawns(tf, dt);
+    this.syncOpen(dt);
+    this.syncGuests(tf);
+    this.syncCritters(tf, 'foes', this.foes);
+    this.syncCritters(tf, 'beasts', this.beasts);
+    this.syncCritters(tf, 'herd', this.herd);
+    this.syncExtras(c);
+    this.syncSigns(c);
+    this.syncSails(c, dt);
+    this.syncCamp(c, tf);
+    this.cull();
+    // the classic helpers, drawn in top-down world pixels and laid flat
+    const list = this.fxPawns;
+    const vb = this.viewT;
+    const z = this.cam.scale.x;
+    this.fx.draw(this.fxWork, this.fxSky, c, list, this.time, tf, vb, z, this.busy, this.homeIn);
+    this.lighting(tf, dt);
+    this.life.draw(this.lifeFloor, this.lifeLit, c, list, this.busy, this.homeIn, this.time, tf, vb, z, this.sky[3], this.lifeLayer);
+    this.street.draw(this.streetGround, this.streetLow, this.streetTop, this.streetLit, c, list, tf, this.time, vb, z, this.sky[3]);
+    if (this.street.scene !== this.streetScene) {
+      this.streetScene = this.street.scene;
+      this.life.reaped = this.street.scene ? this.street.scene.reaped.map((f) => f.b) : [];
+    }
+    this.weather(dt, tf);
+    const [shx, shy] = this.nat.draw(this.natGround, this.natSky, this.natGlow, this.natScreen, c, tf, this.time, dt, vb, z, this.app.screen.width, this.app.screen.height, this.sky[3]);
+    if (shx !== this.app.stage.x || shy !== this.app.stage.y) this.app.stage.position.set(shx, shy);
+    this.world.sortChildren();
+    this.placeLabels();
+    this.perf.n++;
+    this.perf.ms += performance.now() - t0;
+  }
+
+  /** What part of the map is on screen, in world pixels and in tiles. */
+  private viewBounds(): void {
+    const s = this.cam.scale.x;
+    const sw = this.app.screen.width;
+    const sh = this.app.screen.height;
+    const p = this.viewP;
+    p.x0 = -this.cam.x / s;
+    p.y0 = -this.cam.y / s;
+    p.x1 = p.x0 + sw / s;
+    p.y1 = p.y0 + sh / s;
+    // tiles: the four screen corners taken back onto the ground
+    const tx = (x: number, y: number): number => (x / HW + y / HH) / 2;
+    const ty = (x: number, y: number): number => (y / HH - x / HW) / 2;
+    const t = this.viewT;
+    t.x0 = Math.min(tx(p.x0, p.y0), tx(p.x0, p.y1)) - 2;
+    t.x1 = Math.max(tx(p.x1, p.y0), tx(p.x1, p.y1)) + 2;
+    t.y0 = Math.min(ty(p.x1, p.y0), ty(p.x1, p.y1)) - 2;
+    t.y1 = Math.max(ty(p.x0, p.y1), ty(p.x0, p.y0)) + 6;
+  }
+
+  private cull(): void {
+    const p = this.viewP;
+    const m = 60;
+    this.ground.cull(p.x0 - m, p.y0 - m, p.x1 + m, p.y1 + m);
+    const c = this.c;
+    let n = 0;
+    for (let cy = 0; cy < c.h; cy += CS) for (let cx = 0; cx < c.w; cx += CS) {
+      const st = this.statics[n++];
+      // a patch's diamond, with room above for tall things
+      const left = (cx - cy - CS) * HW;
+      const right = (cx - cy + CS) * HW;
+      const top = (cx + cy) * HH - 80;
+      const bot = (cx + cy + 2 * CS) * HH + 10;
+      const on = right > p.x0 - m && left < p.x1 + m && bot > p.y0 && top < p.y1 + m;
+      if (on !== st.on) { st.on = on; for (const o of st.objs) o.spr.visible = on; }
+    }
+    for (const f of this.facades.values()) {
+      const on = f.rect[2] > p.x0 && f.rect[0] < p.x1 && f.rect[3] > p.y0 && f.rect[1] < p.y1;
+      for (const o of f.strips) o.spr.visible = on && o.spr.alpha > 0.01;
+    }
+  }
+
+  /** Lift the roof of the clicked building, the followed or selected colonist's, and your own colonist's. */
+  private syncOpen(dt: number): void {
+    const c = this.c;
+    const want = new Set<number>();
+    if (this.selBld && this.facades.has(this.selBld)) want.add(this.selBld);
+    for (const id of [this.followId, this.selected, this.mineId]) {
+      const v = id ? this.pawns.get(id) : undefined;
+      if (!v) continue;
+      const i = Math.floor(v.Y) * c.w + Math.floor(v.X);
+      const b = c.sb[i];
+      if (b && this.facades.has(b)) want.add(b);
+    }
+    const rects: { id: number; a: number; d: number; r: [number, number, number, number] }[] = [];
+    for (const [id, f] of this.facades) {
+      const a = this.openAmt.get(id) ?? 0;
+      const t = want.has(id) ? 1 : 0;
+      const na = a === t ? a : Math.max(0, Math.min(1, a + (t > a ? 1 : -1) * dt * 0.004));
+      if (na !== a) this.openAmt.set(id, na);
+      if (na > 0) rects.push({ id, a: na, d: f.b.x + f.b.w / 2 + f.b.y + f.b.h / 2, r: [this.sx(f.b.x, f.b.y + f.b.h), this.sy(f.b.x, f.b.y) - 30, this.sx(f.b.x + f.b.w, f.b.y), this.sy(f.b.x + f.b.w, f.b.y + f.b.h)] });
+    }
+    for (const [id, f] of this.facades) {
+      const open = this.openAmt.get(id) ?? 0;
+      // a building standing in front of an open one goes thin, so it never hides the room being looked at
+      let ghost = 0;
+      const d = f.b.x + f.b.w / 2 + f.b.y + f.b.h / 2;
+      const [l, t, r, bt] = f.rect;
+      const w = r - l;
+      for (const o of rects) if (o.id !== id && d > o.d && l + w * 0.2 < o.r[2] && r - w * 0.2 > o.r[0] && t < o.r[3] && bt > o.r[1]) ghost = Math.max(ghost, o.a);
+      const alpha = (1 - open) * (1 - 0.65 * ghost);
+      for (const o of f.strips) o.spr.alpha = alpha;
+    }
+    this.syncInsides(want);
+  }
+
+  /** Where a colonist is at fractional tick tf (tile coords, centres at +0.5), and how far along their walk. */
+  private place(p: Pawn, tf: number): { X: number; Y: number; moving: boolean; f: number; dx: number } {
+    const a = p.act;
+    const W = this.c.w;
+    if (a.path && a.path.length > 1 && tf < a.ta && a.ta > a.t0) {
+      const f = Math.max(0, (tf - a.t0) / (a.ta - a.t0)) * (a.path.length - 1);
+      const i = Math.min(a.path.length - 2, Math.floor(f));
+      const u = f - i;
+      const x0 = a.path[i] % W, y0 = (a.path[i] - x0) / W, x1 = a.path[i + 1] % W, y1 = (a.path[i + 1] - x1) / W;
+      return { X: x0 + (x1 - x0) * u + 0.5, Y: y0 + (y1 - y0) * u + 0.5, moving: true, f, dx: x1 - x0 - (y1 - y0) };
+    }
+    return { X: a.tx + 0.5, Y: a.ty + 0.5, moving: false, f: 0, dx: 0 };
+  }
+
+  /** The picture for a colonist: their trade's, or their age's, or a plain one; babies are carried. */
+  private folkPic(c: Colony, p: Pawn): { pic: Pic; key: string } | null {
+    const st = stage(c, p);
+    if (st === STAGE.BABY) return null;
+    const sx = p.sex ? 'm' : 'f';
+    const keys: string[] = [];
+    if (st <= STAGE.TEEN) keys.push(`child/${sx}`);
+    else {
+      if (c.gov?.ruler === p.id) keys.push(`ruler/${sx}`);
+      if (p.prof) keys.push(`${p.prof}/${sx}`, p.prof);
+      if (st === STAGE.ELDER) keys.push(`elder/${sx}`);
+      keys.push(`adult/${sx}`);
+    }
+    const n = Math.floor(hash(p.id, 3) * 64);
+    for (const k of keys) {
+      const pic = this.art.key('folk', k, n);
+      if (pic) return { pic, key: `${k}:${n}` };
+    }
+    return { pic: this.art.paint(`fig:${p.prof}`, () => paintFigure('#6b7fa8', p.id)), key: 'fig' };
+  }
+
+  private makePawn(p: Pawn): PawnV {
+    const root = new Container();
+    const spr = new Sprite();
+    const held = new Graphics();
+    held.visible = false;
+    root.addChild(spr, held);
+    this.world.addChild(root);
+    const over = new Container();
+    const bubble = new Graphics();
+    const mark = new Graphics();
+    const act = new Graphics();
+    const pin = new Graphics().circle(0, 0, 3).fill(0x120c08).circle(0, 0, 2).fill(0xf4efe4);
+    bubble.visible = mark.visible = act.visible = pin.visible = false;
+    over.addChild(pin, act, mark, bubble);
+    this.overLayer.addChild(over);
+    const label = new Text({ text: p.first, resolution: 2, style: { fontFamily: FONT, fontSize: 11, fontWeight: '600', fill: 0xeef1f7, stroke: { color: 0x0a0d14, width: 3, join: 'round' } } });
+    label.anchor.set(0.5, 0);
+    this.labelLayer.addChild(label);
+    const pic = this.art.paint('fig:x', () => paintFigure('#6b7fa8', 0));
+    const obj: Obj = { spr, pic, ox: 0, tile: 0, pawn: p.id };
+    this.objs.set(root, obj);
+    const v: PawnV = { root, spr, held, heldKey: '', over, bubble, bubbleKey: '', mark, markKey: '', act, actKey: '', pin, label, picKey: '', pic, obj, stamp: 0, X: 0, Y: 0, hidden: false, asleep: false, moving: false };
+    this.pawns.set(p.id, v);
+    return v;
+  }
+
+  private dropPawn(v: PawnV): void {
+    this.objs.delete(v.root);
+    v.root.destroy({ children: true });
+    v.over.destroy({ children: true });
+    v.label.destroy();
+  }
+
+  private syncPawns(tf: number, dt: number): void {
+    const c = this.c;
+    const stamp = ++this.stamp;
+    const z = this.cam.scale.x;
+    const overScale = Math.max(0.45, Math.min(1.4, 1.3 / z));
+    const showNames = z >= 2;
+    const list = this.fxPawns;
+    list.length = 0;
+    this.busy.clear();
+    this.homeIn.clear();
+    let sel: PawnV | undefined;
+    let mine: PawnV | undefined;
+    const W = c.w;
+    for (const p of c.pawns) {
+      const v = this.pawns.get(p.id) ?? this.makePawn(p);
+      v.stamp = stamp;
+      const at = this.place(p, tf);
+      // the street scenes move a few people off where the colony has them (a warden on the wall, a procession)
+      const pos = this.posTmp;
+      pos.x = at.X * TS;
+      pos.y = at.Y * TS;
+      pos.moving = at.moving;
+      if (p.act.k !== 'sleep') this.street.shift(c, p, tf, this.time, pos);
+      const moving = pos.moving;
+      const asleep = !moving && p.act.k === 'sleep';
+      // people sharing a tile stand a little apart
+      const X = pos.x / TS + (asleep ? 0 : (((p.id * 37) % 7) - 3) * 0.06);
+      const Y = pos.y / TS + (asleep ? 0 : (((p.id * 53) % 7) - 3) * 0.06);
+      v.X = X;
+      v.Y = Y;
+      v.moving = moving;
+      v.asleep = asleep;
+      const tile = Math.floor(Y) * W + Math.floor(X);
+      v.obj.tile = tile;
+      const inB = this.covered[tile] ? c.sb[tile] : 0;
+      v.hidden = !!inB && this.facades.has(inB) && (this.openAmt.get(inB) ?? 0) < 0.5;
+      list.push({ id: p.id, x: X * TS, y: Y * TS, size: 1, moving, k: p.act.k, w: p.act.w, ta: p.act.ta, tx: p.act.tx, ty: p.act.ty, d: p.act.d, b: p.act.b, kid: p.act.k === 'play' && stage(c, p) === STAGE.CHILD, why: p.act.why });
+      if (!moving && p.act.k === 'work' && p.act.b && tf >= p.act.ta) this.busy.add(p.act.b);
+      if (c.sb[tile] && !asleep) this.homeIn.add(c.sb[tile]);
+      // the picture (fixed per trade), facing the way they walk
+      if (v.picKey === '' || c.tick % 20 === p.id % 20) {
+        const fp = this.folkPic(c, p);
+        if (!fp) { v.root.visible = false; v.label.visible = false; v.over.visible = false; continue; }
+        if (fp.key !== v.picKey) { v.picKey = fp.key; v.pic = fp.pic; }
+      }
+      const face = at.dx < 0 ? -1 : at.dx > 0 ? 1 : ((p.id >> 1) & 1 ? 1 : -1);
+      const pic = face < 0 ? this.art.mirror(v.pic) : v.pic;
+      v.obj.pic = pic;
+      if (v.spr.texture !== pic.tex) v.spr.texture = pic.tex;
+      // a two-frame hop while walking, in step with the walk itself
+      const hop = moving && Math.floor(at.f * 2) % 2 === 1 ? 1 : 0;
+      const dance = !moving && ((p.act.k === 'attend' && c.gath?.k === 'festival') || (p.act.k === 'play' && stage(c, p) === STAGE.CHILD)) && tf >= p.act.ta && Math.floor(tf * 3 + p.id) % 2 === 0 ? 1 : 0;
+      v.spr.position.set(-pic.ax, -pic.ay - hop - dance);
+      v.spr.rotation = 0;
+      if (asleep) { v.spr.rotation = -Math.PI / 2; v.spr.position.set(-pic.ay + 2, pic.ax - 6); }
+      const px = Math.round(this.sx(X, Y));
+      const py = Math.round(this.sy(X, Y));
+      v.root.position.set(px, py);
+      v.root.zIndex = X + Y + 0.02;
+      v.root.visible = !v.hidden;
+      v.over.visible = !v.hidden;
+      // in hand: the tool for the work, a weapon in a fight, a guard's spear
+      const hk = v.hidden || asleep || stage(c, p) <= 1 || p.brk?.k === 'seized' ? '' : p.act.k === 'trek' ? trekHeld(c, p) : heldFor(p, this.blds);
+      if (hk !== v.heldKey) { v.heldKey = hk; drawHeld(v.held, hk); }
+      v.held.visible = !!hk;
+      if (hk) {
+        v.held.scale.set(0.5);
+        v.held.position.set(5 * face, -9 - hop);
+        const working = !moving && p.act.k === 'work' && c.tick >= p.act.ta;
+        v.held.rotation = working && SWINGING.has(hk) ? -0.2 + Math.sin(this.time * 0.012 + p.id) * 0.7 : p.act.k === 'fight' && !moving ? Math.sin(this.time * 0.02 + p.id) * 0.6 : 0.18;
+      }
+      // over their head: marks, words, what they are doing
+      const markKey = asleep ? 'z' : p.brk ? 'break' : p.insp && p.insp[1] > c.tick ? 'star' : '';
+      if (markKey !== v.markKey) { v.markKey = markKey; v.mark.visible = !!markKey; if (markKey) drawMark(v.mark, markKey); }
+      v.mark.position.set(markKey === 'z' ? 6 : 0, markKey === 'z' ? -3 + Math.sin(this.time * 0.003 + p.id) * 1.6 : -5);
+      const say = p.say;
+      const age = say ? tf - say[2] : 99;
+      const filed = p.act.why === 'procession' && !(c.gath?.k === 'wedding' && (p.id === c.gath.a || p.id === c.gath.o));
+      const talking = !!say && age > -1.5 && age < TICKS_PER_HOUR && p.act.why !== 'procession';
+      if (talking && say) {
+        const bk = say[0] + say[3];
+        if (bk !== v.bubbleKey) { v.bubbleKey = bk; drawBubble(v.bubble, say[0], !!say[3]); }
+        v.bubble.alpha = age > TICKS_PER_HOUR - 2 ? Math.max(0, (TICKS_PER_HOUR - age) / 2) : 1;
+        v.bubble.position.set(0, markKey && markKey !== 'z' ? -12 : 0);
+      }
+      v.bubble.visible = talking;
+      const ak = asleep || p.brk?.k === 'seized' || p.act.why === 'procession' ? '' : activityKey(p.act.k, p.act.w);
+      if (ak !== v.actKey) { v.actKey = ak; drawActivity(v.act, ak); }
+      v.act.visible = !!ak && z >= 1.5;
+      if (v.act.visible) {
+        v.act.alpha = moving ? 0.55 : 1;
+        v.act.position.set(11, talking ? 5 : 2);
+        v.act.scale.set(1.3);
+        v.act.rotation = moving ? 0 : SWINGS.has(ak) ? Math.sin(this.time * 0.012 + p.id) * 0.45 : 0;
+      }
+      v.over.position.set(px, py - (asleep ? 8 : 24));
+      v.over.scale.set(overScale);
+      v.pin.visible = z < 1 && !talking;
+      if (v.pin.visible) v.pin.tint = p.id === this.mineId ? 0xa5b0ff : p.id === this.selected ? 0xffffff : p.owner ? 0xffd36a : p.brk ? 0xf87171 : 0xb9c0cc;
+      const isSel = p.id === this.selected;
+      if (isSel) sel = v;
+      if (p.id === this.mineId) mine = v;
+      v.label.visible = !v.hidden && ((showNames && !filed) || isSel || p.id === this.followId || p.id === this.mineId || (!!p.owner && z >= 1.5));
+      const name = p.owner ? `◆ ${p.first}` : p.first;
+      const wantText = isSel || p.id === this.followId ? `${name} · ${actText(c, p).toLowerCase()}` : name;
+      if (v.label.text !== wantText) v.label.text = wantText;
+      const ink = p.id === this.mineId ? 0xc3caff : p.owner ? 0xffd36a : 0xeef1f7;
+      const lab = v.label as unknown as { ink?: number };
+      if (lab.ink !== ink) { lab.ink = ink; v.label.style.fill = ink; }
+    }
+    for (const [id, v] of this.pawns) if (v.stamp !== stamp) { this.dropPawn(v); this.pawns.delete(id); }
+    this.mineMark.visible = !!mine && !mine.hidden;
+    if (mine) {
+      this.mineMark.position.set(this.sx(mine.X, mine.Y), this.sy(mine.X, mine.Y) - 28 - Math.abs(Math.sin(this.time * 0.004)) * 2 - (mine.bubble.visible ? 18 * overScale : 0));
+      this.mineMark.scale.set(Math.max(0.8, overScale));
+    }
+    this.ring.visible = !!sel && !sel.hidden;
+    if (sel) this.ring.position.set(Math.round(this.sx(sel.X, sel.Y)), Math.round(this.sy(sel.X, sel.Y)));
+    void dt;
+  }
+
+  private dropGuest(g: GuestV): void {
+    this.objs.delete(g.root);
+    g.root.destroy({ children: true });
+    g.label.destroy();
+    g.talk.destroy();
+  }
+
+  /** Visitors: drawn as the folk their kind is nearest, named in their own colour, with a few words now and then. */
+  private syncGuests(tf: number): void {
+    const list = (this.c as { vis?: { l: Visitor[] } }).vis?.l;
+    if (!list?.length && !this.guests.size) return;
+    const c = this.c;
+    const W = c.w;
+    const stamp = this.stamp;
+    const z = this.cam.scale.x;
+    let sel: GuestV | undefined;
+    for (const v of list ?? []) {
+      let g = this.guests.get(v.id);
+      if (!g) {
+        const root = new Container();
+        const spr = new Sprite();
+        root.addChild(spr);
+        this.world.addChild(root);
+        const style = { fontFamily: FONT, fontSize: 12, fontWeight: '700' as const, fill: 0x8fe3cf, stroke: { color: 0x0a0d14, width: 3, join: 'round' as const } };
+        const label = new Text({ text: '', resolution: 2, style });
+        label.anchor.set(0.5, 0);
+        const talk = new Text({ text: '', resolution: 2, style: { ...style, fontSize: 11, fill: 0xfff4d6, fontStyle: 'italic' as const } });
+        talk.anchor.set(0.5, 1);
+        this.labelLayer.addChild(label, talk);
+        const n = Math.floor(hash(v.id, 7) * 64);
+        const fk = GUEST_FOLK[v.k] ?? (v.sex ? 'adult/m' : 'adult/f');
+        const pic = v.k === 'cart' ? this.art.key('prop', 'cart') : fk.startsWith('herd:') ? this.art.key('folk', fk) : this.art.key('folk', fk, n) ?? this.art.key('folk', v.sex ? 'adult/m' : 'adult/f', n);
+        const p2 = pic ?? this.art.paint('fig:guest', () => paintFigure('#4f9a86', 1));
+        const obj: Obj = { spr, pic: p2, ox: 0, tile: 0, guest: v.id };
+        this.objs.set(root, obj);
+        g = { root, spr, obj, pic: p2, label, talk, key: v.k, sayKey: '', stamp, X: 0, Y: 0, face: 1 };
+        const info = VIS_INFO[v.k] ?? NB_INFO[v.k];
+        g.label.text = v.k === 'mule' || v.k === 'cart' ? '' : v.k === 'guard' ? 'King\'s guard' : NB_INFO[v.k] ? (v.k === 'trader' || v.k === 'carter' ? `✦ ${v.first} · ${NB_INFO[v.k].name.toLowerCase()}` : `✦ ${v.first} · ${v.k} of ${v.f}`) : `✦ ${v.first} · ${(info?.name ?? v.k).toLowerCase().replace('travelling ', '').replace('wandering ', '')}`;
+        this.guests.set(v.id, g);
+      }
+      g.stamp = stamp;
+      let X: number;
+      let Y: number;
+      let moving = false;
+      let f = 0;
+      const p = v.path;
+      const lag = v.g !== v.id && NB_INFO[v.k] && p && p.length > 1 && v.ta > v.t0 ? ((v.id - v.g) * (v.k === 'cart' ? 2.6 : 1.5) * (v.ta - v.t0)) / (p.length - 1) : 0;
+      if (p && p.length > 1 && tf < v.ta + lag && v.ta > v.t0) {
+        f = Math.max(0, Math.min(1, (tf - lag - v.t0) / (v.ta - v.t0))) * (p.length - 1);
+        const i = Math.min(p.length - 2, Math.floor(f));
+        const u = f - i;
+        const x0 = p[i] % W, y0 = (p[i] - x0) / W, x1 = p[i + 1] % W, y1 = (p[i + 1] - x1) / W;
+        X = x0 + (x1 - x0) * u + 0.5;
+        Y = y0 + (y1 - y0) * u + 0.5;
+        const d = x1 - x0 - (y1 - y0);
+        if (d) g.face = d > 0 ? 1 : -1;
+        moving = true;
+      } else { X = v.x + 0.5; Y = v.y + 0.5; }
+      X += ((v.id * 37) % 7 - 3) * 0.05;
+      Y += ((v.id * 53) % 5 - 2) * 0.05;
+      g.X = X;
+      g.Y = Y;
+      const pic = g.face < 0 ? this.art.mirror(g.pic) : g.pic;
+      g.obj.pic = pic;
+      g.obj.tile = Math.floor(Y) * W + Math.floor(X);
+      if (g.spr.texture !== pic.tex) g.spr.texture = pic.tex;
+      const hop = moving && Math.floor(f * 2) % 2 === 1 ? 1 : 0;
+      g.spr.position.set(-pic.ax, -pic.ay - hop);
+      g.root.position.set(Math.round(this.sx(X, Y)), Math.round(this.sy(X, Y)));
+      g.root.zIndex = X + Y + 0.02;
+      if (v.id === this.selectedGuest) sel = g;
+      g.label.visible = !!g.label.text && v.g === v.id && (z >= 1.5 || v.id === this.selectedGuest);
+      const say = v.say && tf - v.say[1] < TICKS_PER_HOUR * 1.5 && tf >= v.say[1] - 1 ? v.say[0] : '';
+      if (say !== g.sayKey) { g.sayKey = say; g.talk.text = VIS_SAY[say] ?? ''; }
+      g.talk.visible = !!say && z >= 1;
+    }
+    for (const [id, g] of this.guests) if (g.stamp !== stamp) { this.dropGuest(g); this.guests.delete(id); }
+    if (sel) {
+      this.ring.visible = true;
+      this.ring.position.set(Math.round(this.sx(sel.X, sel.Y)), Math.round(this.sy(sel.X, sel.Y)));
+    }
+  }
+
+  /** Foes, wild beasts and the colony's own animals: art where there is some, the classic drawing otherwise. */
+  private syncCritters(tf: number, field: 'foes' | 'beasts' | 'herd', views: Map<number, CritV>): void {
+    const list = (this.c as unknown as Record<string, { id: number; k: string; x: number; y: number; px: number; py: number; hp?: number }[] | undefined>)[field];
+    if (!list?.length && !views.size) return;
+    const stamp = this.stamp;
+    const u = Math.max(0, Math.min(1, tf - Math.floor(tf)));
+    for (const b of list ?? []) {
+      let v = views.get(b.id);
+      if (!v) {
+        const root = new Container();
+        v = { root, stamp, face: 1 };
+        const pic = this.art.key('folk', `${field === 'foes' ? 'foe' : 'herd'}:${b.k}`);
+        if (pic) { v.spr = new Sprite(pic.tex); root.addChild(v.spr); }
+        else {
+          // no art yet: the classic drawing, stood upright
+          v.g = new Graphics();
+          if (field === 'foes') drawFoe(v.g, b.k);
+          else drawBeast(v.g, b.k);
+          v.g.scale.set(0.8);
+          root.addChild(v.g);
+        }
+        this.world.addChild(root);
+        views.set(b.id, v);
+      }
+      v.stamp = stamp;
+      if (b.x !== b.px) v.face = b.x - b.y > b.px - b.py ? 1 : -1;
+      if (v.hp !== undefined && b.hp !== undefined && b.hp < v.hp) v.flash = 1;
+      v.hp = b.hp;
+      v.flash = Math.max(0, (v.flash ?? 0) - 0.06);
+      const X = b.px + (b.x - b.px) * u + 0.5;
+      const Y = b.py + (b.y - b.py) * u + 0.5;
+      const hop = b.x !== b.px || b.y !== b.py ? (u > 0.5 ? 1 : 0) : 0;
+      if (v.spr) {
+        const pic0 = this.art.key('folk', `${field === 'foes' ? 'foe' : 'herd'}:${b.k}`)!;
+        const pic = v.face < 0 ? this.art.mirror(pic0) : pic0;
+        if (v.spr.texture !== pic.tex) v.spr.texture = pic.tex;
+        v.spr.position.set(-pic.ax, -pic.ay - hop);
+        v.spr.tint = v.flash > 0 ? 0xff7a7a : 0xffffff;
+      } else if (v.g) {
+        v.g.scale.set(0.8 * v.face, 0.8);
+        v.g.position.set(0, -6 - hop);
+        v.g.tint = v.flash > 0 ? 0xff7a7a : 0xffffff;
+      }
+      v.root.position.set(Math.round(this.sx(X, Y)), Math.round(this.sy(X, Y)));
+      v.root.zIndex = X + Y + 0.01;
+    }
+    for (const [id, v] of views) if (v.stamp !== stamp) { v.root.destroy({ children: true }); views.delete(id); }
+  }
+
+  /** The market's stalls and carts, and the stores piled by the storehouse: props from the art. */
+  private syncExtras(c: Colony): void {
+    const m = c.mkt;
+    const open = !!m && marketOpen(c);
+    let key = open ? m!.st.filter((s) => s.o).map((s) => `${s.k}${s.x},${s.y}`).join('|') + m!.carts.join(',') : m && m.n > 0 ? 'closed' : '';
+    const s = c.stock;
+    const n = (v: number, per: number, max: number): number => Math.max(0, Math.min(max, Math.ceil(v / per)));
+    const piles: [string, number][] = [['wood', n(s.wood, 30, 3)], ['stone', n(s.stone, 15, 3)], ['sacks', n(s.grain + s.veg + s.mushrooms, 90, 3)], ['ale', n(s.ale, 12, 3)]];
+    const store = c.blds.find((b) => b.k === 'store' && b.built) ?? c.blds.find((b) => b.k === 'hall' && b.built);
+    key += `#${store?.id ?? 0}|${piles.map((p) => p[1]).join(',')}|${c.blds.length}`;
+    if (key === this.extraKey) return;
+    this.extraKey = key;
+    for (const o of this.extras) this.dropObj(o);
+    this.extras = [];
+    const put = (pic: Pic | undefined, x: number, y: number, bias = 0.05): void => { if (pic) this.extras.push(this.stand(pic, x + 0.5, y + 0.5, x + y + 1 + bias, { tile: y * c.w + x })); };
+    if (open) {
+      for (const st of m!.st) if (st.o) put(this.art.key('prop', 'stall'), st.x + st.dx, st.y + st.dy);
+      const cs = cartSlots(c);
+      m!.carts.forEach((_, i) => { const at = cs[i]; if (at) put(this.art.key('prop', 'cart'), at.x, at.y); });
+    } else if (m && m.n > 0) {
+      // between market days: the bare trestles stand in the square (crates for now)
+      for (const sl of stallSlots(c)) { const i = sl.y * c.w + sl.x; if (!c.st[i] && !c.sb[i]) put(this.art.key('prop', 'crates'), sl.x + sl.dx, sl.y + sl.dy); }
+    }
+    void WARES;
+    if (store) {
+      const spots: [number, number][] = [];
+      const free = (x: number, y: number): boolean => x > 0 && y > 0 && x < c.w - 1 && y < c.h - 1 && !c.st[y * c.w + x] && !c.sb[y * c.w + x] && !c.feat[y * c.w + x] && c.ter[y * c.w + x] !== 5 && c.ter[y * c.w + x] !== 6;
+      for (let y = store.y; y < store.y + store.h; y++) if (free(store.x + store.w, y)) spots.push([store.x + store.w, y]);
+      for (let x = store.x; x < store.x + store.w; x++) if (free(x, store.y + store.h)) spots.push([x, store.y + store.h]);
+      let k = 0;
+      for (const [what, cnt] of piles) for (let j = 0; j < cnt; j++) {
+        const sp = spots[k++];
+        if (!sp) break;
+        const pic = what === 'wood' ? this.art.furniture(B.CRATE) && this.art.key('furniture', 'f48') : what === 'stone' ? this.art.paint('small:boulder', () => paintSmall('boulder')) : what === 'sacks' ? this.art.key('prop', 'hay') && this.art.key('furniture', 'f39') : this.art.key('prop', 'barrel');
+        put(pic, sp[0], sp[1]);
+      }
+    }
+  }
+
+  /** A board with the building's picture over each building that has a purpose, and its name. */
+  private syncSigns(c: Colony): void {
+    let key = '';
+    const unsigned = (b: Bld): boolean => HOMES.includes(b.k) || b.k === 'well' || b.k === 'graveyard' || b.k === 'palisade' || b.k === 'curtain' || b.k === 'twall' || b.k === 'wtower' || b.s === 'tgate~p';
+    for (const b of c.blds) if (!unsigned(b)) key += `${b.id}${b.built ? 'b' : 'p'}${b.mat}${b.crop ?? ''}${this.facades.get(b.id)?.top ?? ''},`;
+    const sg = c.siege && c.siege.phase < 2 ? c.siege : undefined;
+    if (sg) key += `camp${sg.band}`;
+    const mkt = marketOpen(c);
+    if (mkt) key += 'mkt';
+    const tn = c.nb?.tn && c.nb.tn.x >= 0 ? c.nb.tn : undefined;
+    if (tn) key += `tn${tn.day}${tn.st}`;
+    if (key === this.signKey) return;
+    this.signKey = key;
+    for (const s of this.signs) { s.g.destroy(); s.label.destroy(); }
+    this.signs = [];
+    const big = (text: string, X: number, Y: number, fill: number): void => {
+      const label = new Text({ text, resolution: 2, style: { fontFamily: FONT, fontSize: 13, fontWeight: '700', fill, stroke: { color: 0x0a0d14, width: 3, join: 'round' } } });
+      label.anchor.set(0.5, 1);
+      this.labelLayer.addChild(label);
+      this.signs.push({ g: new Graphics(), label, X, Y, lift: 30, field: false, big: true });
+    };
+    if (sg) big(`${sg.name}'s camp`, sg.x + 0.5, sg.y + 0.5, 0xffb4a0);
+    if (tn) big(tn.st === 2 ? 'The lists' : 'Tournament', tn.x + 0.5, tn.y + 0.5, 0xffe08a);
+    if (mkt) big('Market day', c.cx + 0.5, c.cy + 0.5, 0xffe08a);
+    for (const b of c.blds) {
+      if (unsigned(b)) continue;
+      const field = b.k === 'field';
+      const name = field ? (b.built && b.crop ? CROPS[b.crop]?.name ?? 'Field' : 'New field') : (b.name ?? TPL[b.k]?.name ?? b.k) + (b.built ? (b.br ? ' (breached)' : '') : ' (being built)');
+      const f = this.facades.get(b.id);
+      const X = b.x + b.w / 2;
+      const Y = b.y + b.h / 2;
+      // over the roof of a closed building, at the middle of anything else
+      const lift = f ? this.sy(X, Y) - f.top + 6 : field ? 0 : 20;
+      const g = new Graphics();
+      if (!field) {
+        g.moveTo(-4, -7).lineTo(-4, -3).moveTo(4, -7).lineTo(4, -3).stroke({ width: 1, color: 0x2a1d12 });
+        g.rect(-9, -3, 18, 13).fill(0x8a6440).stroke({ width: 1, color: 0x2a1d12 });
+        const icon = new Graphics();
+        drawActivity(icon, BLD_ICON[b.k] ?? '');
+        icon.position.set(0, 3.5);
+        icon.scale.set(0.85);
+        g.addChild(icon);
+        g.position.set(Math.round(this.sx(X, Y)), Math.round(this.sy(X, Y) - lift - 10));
+        g.alpha = b.built ? 1 : 0.55;
+        this.overLayer.addChild(g);
+      }
+      const label = new Text({ text: name, resolution: 2, style: { fontFamily: FONT, fontSize: field ? 10 : 11, fontWeight: field ? '500' : '700', fill: field ? 0xdfe8c8 : 0xf6e7c4, stroke: { color: 0x0a0d14, width: 3, join: 'round' }, fontStyle: b.built ? 'normal' : 'italic' } });
+      label.anchor.set(0.5, 0);
+      this.labelLayer.addChild(label);
+      this.signs.push({ g, label, X, Y, lift: field ? 0 : lift - 4, field });
+    }
+  }
+
+  /** Windmill sails and water wheels, turning over their buildings. */
+  private syncSails(c: Colony, dt: number): void {
+    let key = '';
+    for (const b of c.blds) if ((b.k === 'windmill' || b.k === 'watermill') && b.built) key += `${b.id}${this.facades.get(b.id)?.top ?? ''},`;
+    if (key !== this.sailKey) {
+      this.sailKey = key;
+      for (const s of this.sails) s.g.destroy();
+      this.sails = [];
+      for (const b of c.blds) {
+        if ((b.k !== 'windmill' && b.k !== 'watermill') || !b.built) continue;
+        const mill = b.k === 'watermill';
+        const cell = cells(shapeOf(b)).find((q) => q.ch === (mill ? 'U' : 'G'));
+        if (!cell) continue;
+        const g = new Graphics();
+        if (mill) drawWheel(g); else drawSails(g);
+        const X = b.x + cell.dx + 0.5;
+        const Y = b.y + cell.dy + 0.5;
+        const f = this.facades.get(b.id);
+        g.position.set(Math.round(this.sx(X, Y)), Math.round(mill ? this.sy(X, Y) - 6 : f ? f.top + 14 : this.sy(X, Y) - 40));
+        g.scale.set(mill ? 0.7 : 0.9, mill ? 0.7 : 0.9);
+        g.zIndex = mill ? X + Y + 0.3 : b.x + b.w + b.y + b.h + 1;
+        g.rotation = (b.id % 7) * 0.4;
+        this.world.addChild(g);
+        this.sails.push({ g, mill });
+      }
+    }
+    const wind = c.weather === 3 ? 3 : c.weather === 2 || c.weather === 1 ? 1.5 : c.weather === 5 ? 0.4 : 1;
+    for (const s of this.sails) s.g.rotation += dt * (s.mill ? 0.0012 : 0.0006 * wind);
+  }
+
+  /** A besieging host's camp and the tournament lists: classic drawings laid flat for now. */
+  private syncCamp(c: Colony, tf: number): void {
+    const sg = c.siege && c.siege.phase < 2 ? c.siege : undefined;
+    const ck = sg ? `${sg.band}|${sg.x},${sg.y}|${sg.ladders}|${sg.ram}|${sg.phase}` : '';
+    if (ck !== this.campKey) { this.campKey = ck; if (sg) drawCamp(this.camp, sg); else this.camp.clear(); }
+    const tn = c.nb?.tn;
+    const on = tn && tn.x >= 0 ? tn : undefined;
+    const lk = on ? `${on.day}|${on.x},${on.y},${on.h}|${on.kn.length}` : '';
+    if (lk !== this.listsKey) { this.listsKey = lk; if (on) drawLists(this.lists, on); else this.lists.clear(); }
+    if (on) drawJoust(this.joust, on, tf, this.time); else this.joust.clear();
+  }
+
+  private placeLabels(): void {
+    const s = this.cam.scale.x;
+    const cx = this.cam.x + this.app.stage.x * 0;
+    const cy = this.cam.y;
+    for (const sg of this.signs) {
+      sg.label.visible = !!sg.big || s >= (sg.field ? 2 : 1.5);
+      if (sg.label.visible) sg.label.position.set(Math.round(cx + this.sx(sg.X, sg.Y) * s), Math.round(cy + (this.sy(sg.X, sg.Y) - sg.lift) * s + 1));
+      sg.g.visible = s >= 1;
+    }
+    for (const v of this.pawns.values()) if (v.label.visible) v.label.position.set(Math.round(cx + this.sx(v.X, v.Y) * s), Math.round(cy + (this.sy(v.X, v.Y) + 2) * s + 1));
+    for (const g of this.guests.values()) {
+      if (g.label.visible) g.label.position.set(Math.round(cx + this.sx(g.X, g.Y) * s), Math.round(cy + (this.sy(g.X, g.Y) + 2) * s + 1));
+      if (g.talk.visible) g.talk.position.set(Math.round(cx + this.sx(g.X, g.Y) * s), Math.round(cy + (this.sy(g.X, g.Y) - 26) * s));
+    }
+  }
+
+  // ---------- light and weather ----------
+
+  private lighting(tf: number, dt: number): void {
+    const c = this.c;
+    const hour = (((tf % TICKS_PER_DAY) + TICKS_PER_DAY) % TICKS_PER_DAY) / TICKS_PER_HOUR;
+    let k = 0;
+    while (k < SKY.length - 2 && SKY[k + 1][0] <= hour) k++;
+    const a = SKY[k];
+    const b = SKY[k + 1];
+    const u = Math.max(0, Math.min(1, (hour - a[0]) / (b[0] - a[0])));
+    const wx = WX[c.weather] ?? WX[0];
+    const ease = Math.min(1, dt * 0.004);
+    const sky = this.sky;
+    for (let i = 0; i < 3; i++) sky[i] += ((a[i + 1] + (b[i + 1] - a[i + 1]) * u) * wx[i] - sky[i]) * ease;
+    sky[3] += (Math.min(1, a[4] + (b[4] - a[4]) * u + wx[3]) - sky[3]) * ease;
+    sky[4] += (wx[4] - sky[4]) * ease;
+    this.night.tint = (Math.round(sky[0] * 255) << 16) | (Math.round(sky[1] * 255) << 8) | Math.round(sky[2] * 255);
+    const dark = sky[3];
+    let n = 0;
+    if (dark > 0.04) {
+      const t = this.viewT;
+      for (let i = 0; i < this.fires.length; i++) {
+        const f = this.fires[i];
+        if (f.X < t.x0 || f.X > t.x1 || f.Y < t.y0 || f.Y > t.y1) continue;
+        // a street lamp gives no light until the lamplighter has been
+        if (f.lamp >= 0 && !this.street.lampLit(c, tf, f.lamp)) continue;
+        this.light(n++, f.X, f.Y, f.r, dark * 0.5 * (0.9 + 0.1 * Math.sin(this.time * 0.009 + i * 1.7)), f.lamp >= 0 ? 18 : 6);
+      }
+      // rooms with someone awake inside glow from within
+      for (const id of this.homeIn) {
+        const bl = this.blds.get(id);
+        if (!bl || !bl.built || OPEN_AIR.has(bl.k)) continue;
+        this.light(n++, bl.x + bl.w / 2, bl.y + bl.h / 2, Math.max(bl.w, bl.h) * 0.75, dark * 0.3, 16);
+      }
+    }
+    for (let i = n; i < this.lights.length; i++) this.lights[i].visible = false;
+  }
+
+  private light(i: number, X: number, Y: number, tiles: number, alpha: number, lift: number): void {
+    let s = this.lights[i];
+    if (!s) {
+      s = new Sprite(this.glowTex);
+      s.anchor.set(0.5);
+      s.blendMode = 'add';
+      s.tint = 0xffb35c;
+      this.lightLayer.addChild(s);
+      this.lights[i] = s;
+    }
+    s.visible = true;
+    s.position.set(this.sx(X, Y), this.sy(X, Y) - lift);
+    s.scale.set((tiles * HW * 2.4) / 128, (tiles * HW * 1.6) / 128);
+    s.alpha = alpha;
+  }
+
+  /** Rain, snow, fog and lightning over the map in screen space (laid out from hashes, not chance). */
+  private weather(dt: number, tf: number): void {
+    const w = this.c.weather;
+    const sw = this.app.screen.width;
+    const sh = this.app.screen.height;
+    const want = w === 2 ? 90 : w === 3 ? 170 : w === 4 ? 120 : 0;
+    if (w !== this.wxKind) {
+      this.wxKind = w;
+      while (this.drops.length < want) {
+        const i = this.drops.length;
+        const s = new Sprite(this.rainTex);
+        s.anchor.set(0.5);
+        this.wxLayer.addChild(s);
+        this.drops.push({ s, x: hash(i, 1) * sw, y: hash(i, 2) * sh, v: 0.6 + hash(i, 3) * 0.6 });
+      }
+      for (let i = 0; i < this.drops.length; i++) {
+        const d = this.drops[i];
+        d.s.visible = i < want;
+        d.s.texture = w === 4 ? this.snowTex : this.rainTex;
+        d.s.rotation = w === 4 ? 0 : 0.22;
+        d.s.alpha = w === 4 ? 0.85 : 0.4;
+        d.s.scale.set(w === 4 ? 0.3 + d.v * 0.35 : 1);
+      }
+    }
+    for (let i = 0; i < want && i < this.drops.length; i++) {
+      const d = this.drops[i];
+      if (w === 4) { d.y += d.v * 0.07 * dt; d.x += Math.sin(this.time * 0.0012 + i) * 0.02 * dt; }
+      else { d.y += d.v * (w === 3 ? 1.5 : 1.1) * dt; d.x -= d.v * 0.26 * dt; }
+      if (d.y > sh + 12) { d.y = -12; d.x = hash(i, Math.floor(this.time)) * (sw + 80); }
+      if (d.x < -12) d.x += sw + 24;
+      d.s.position.set(d.x, d.y);
+    }
+    this.fog.visible = this.sky[4] > 0.01;
+    this.fog.alpha = this.sky[4];
+    // lightning: a flash on the odd tick of a storm, the same tick in every browser
+    if (w === 3 && Math.floor(tf) !== Math.floor(tf - dt / 400) && hash(Math.floor(tf), 99) < 0.04) this.flash = 1;
+    if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 0.004);
+    this.flashG.visible = this.flash > 0;
+    this.flashG.alpha = this.flash * 0.3;
+  }
+
+  private sizeOverlays(): void {
+    const sw = this.app.screen.width;
+    const sh = this.app.screen.height;
+    this.fog.clear().rect(0, 0, sw, sh).fill(0xc7d0da);
+    this.flashG.clear().rect(0, 0, sw, sh).fill(0xffffff);
+  }
+
+  // ---------- selection and camera ----------
+
+  selectBld(id: number): void {
+    this.selBld = id;
+    this.selG.clear();
+    const b = id && this.c ? this.c.blds.find((x) => x.id === id) : undefined;
+    if (!b) return;
+    const pts = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].flatMap(([x, y]) => [this.sx(x, y), this.sy(x, y)]);
+    this.selG.poly(pts).stroke({ width: 1, color: 0x7c8cff, alpha: 0.95 });
+  }
+
+  screenOf(id: Id): { x: number; y: number } | null {
+    const v = this.pawns.get(id);
+    const s = this.cam.scale.x;
+    return v ? { x: this.cam.x + this.sx(v.X, v.Y) * s, y: this.cam.y + this.sy(v.X, v.Y) * s } : null;
+  }
+
+  private centre(): [number, number] {
+    const sw = this.app.screen.width;
+    const sh = this.app.screen.height;
+    const i = this.inset;
+    return [i.left + Math.max(40, sw - i.left - i.right) / 2, i.top + Math.max(40, sh - i.top - i.bottom) / 2];
+  }
+
+  private setZoom(i: number, px?: number, py?: number): void {
+    const ni = Math.max(0, Math.min(this.zooms.length - 1, i));
+    const s0 = this.cam.scale.x;
+    const s1 = this.zooms[ni];
+    this.zi = ni;
+    const [cx, cy] = px === undefined ? this.centre() : [px, py!];
+    this.cam.x = cx - ((cx - this.cam.x) * s1) / s0;
+    this.cam.y = cy - ((cy - this.cam.y) * s1) / s0;
+    this.cam.scale.set(s1);
+    this.clamp();
+  }
+
+  home(): void {
+    const [cx, cy] = this.centre();
+    this.anim = null;
+    this.zi = Math.max(0, this.zooms.findIndex((z) => z >= 2));
+    const s = this.zooms[this.zi];
+    this.cam.scale.set(s);
+    this.cam.position.set(cx - this.sx(this.c.cx + 0.5, this.c.cy + 0.5) * s, cy - this.sy(this.c.cx + 0.5, this.c.cy + 0.5) * s);
+    this.clamp();
+  }
+
+  /** Smoothly centre on a tile, zooming in if far out. `minZoom` is in the classic view's units. */
+  focusTile(x: number, y: number, minZoom = 1.3): void {
+    const want = minZoom >= 1.5 ? 3 : 2;
+    if (this.zooms[this.zi] < want) this.setZoom(this.zooms.findIndex((z) => z >= want));
+    const s = this.cam.scale.x;
+    const [cx, cy] = this.centre();
+    this.anim = { x: this.cam.x, y: this.cam.y, fx: cx - this.sx(x + 0.5, y + 0.5) * s, fy: cy - (this.sy(x + 0.5, y + 0.5) - 10) * s, t: 0 };
+  }
+
+  focusPawn(id: Id, minZoom = 1.5): void {
+    const v = this.pawns.get(id);
+    if (v) this.focusTile(v.X - 0.5, v.Y - 0.5, minZoom);
+  }
+
+  focusGuest(id: number, minZoom = 1.5): void {
+    const g = this.guests.get(id);
+    if (g) this.focusTile(g.X - 0.5, g.Y - 0.5, minZoom);
+  }
+
+  private stepCamera(dt: number): void {
+    const a = this.anim;
+    if (a) {
+      a.t = Math.min(1, a.t + dt / 450);
+      const e = 1 - (1 - a.t) ** 3;
+      this.cam.x = a.x + (a.fx - a.x) * e;
+      this.cam.y = a.y + (a.fy - a.y) * e;
+      if (a.t >= 1) this.anim = null;
+      this.clamp();
+    } else if (this.followId) {
+      const v = this.pawns.get(this.followId);
+      if (v) {
+        const s = this.cam.scale.x;
+        const [cx, cy] = this.centre();
+        const k = Math.min(1, dt * 0.008);
+        this.cam.x += (cx - this.sx(v.X, v.Y) * s - this.cam.x) * k;
+        this.cam.y += (cy - (this.sy(v.X, v.Y) - 10) * s - this.cam.y) * k;
+        this.clamp();
+      }
+    }
+    // whole device pixels, so the art stays crisp
+    this.cam.x = Math.round(this.cam.x * this.res) / this.res;
+    this.cam.y = Math.round(this.cam.y * this.res) / this.res;
+  }
+
+  private clamp(): void {
+    if (!this.c) return;
+    const sw = this.app.screen.width;
+    const sh = this.app.screen.height;
+    const s = this.cam.scale.x;
+    const x0 = -this.c.h * HW;
+    const x1 = this.c.w * HW;
+    const y1 = (this.c.w + this.c.h) * HH;
+    this.cam.x = Math.min(sw / 2 - x0 * s, Math.max(sw / 2 - x1 * s, this.cam.x));
+    this.cam.y = Math.min(sh / 2, Math.max(sh / 2 - y1 * s, this.cam.y));
+  }
+
+  /** What a tap landed on: the frontmost picture with a pixel there, then the nearest person, then the ground. */
+  private pick(px: number, py: number): void {
+    const c = this.c;
+    const s = this.cam.scale.x;
+    const wx = (px - this.cam.x) / s;
+    const wy = (py - this.cam.y) / s;
+    const kids = this.world.children;
+    const slack = Math.max(1, Math.round(3 / s));
+    let hit: Obj | undefined;
+    for (let i = kids.length - 1; i >= 0 && !hit; i--) {
+      const k = kids[i];
+      const o = this.objs.get(k);
+      if (!o || !k.visible || k.alpha < 0.3) continue;
+      // people and visitors are small: forgive a near miss
+      const loose = o.pawn !== undefined || o.guest !== undefined;
+      const left = o.pawn !== undefined || o.guest !== undefined ? k.x + (k.children[0]?.x ?? 0) : k.x;
+      const top = o.pawn !== undefined || o.guest !== undefined ? k.y + (k.children[0]?.y ?? 0) : k.y;
+      const lx = o.ox + wx - left;
+      const ly = wy - top;
+      if (lx < -slack || ly < -slack || lx > o.pic.w + slack || ly > o.pic.h + slack) continue;
+      if (loose) { for (let dy = -slack; dy <= slack && !hit; dy++) for (let dx = -slack; dx <= slack && !hit; dx++) if (opaque(o.pic, lx + dx, ly + dy)) hit = o; }
+      else if (o.bld !== undefined && !(o.ox <= lx && lx < o.ox + (k as Sprite).width)) continue;
+      else if (opaque(o.pic, lx, ly)) hit = o;
+    }
+    const X = (wx / HW + wy / HH) / 2;
+    const Y = (wy / HH - wx / HW) / 2;
+    const tx = Math.floor(X);
+    const ty = Math.floor(Y);
+    const inside = tx >= 0 && ty >= 0 && tx < c.w && ty < c.h;
+    const tile = inside ? ty * c.w + tx : -1;
+    if (hit?.guest !== undefined) {
+      const v = (c as { vis?: { l: Visitor[] } }).vis?.l.find((x) => x.id === hit!.guest);
+      this.onPick({ guest: v ? v.g : hit.guest, tile });
+      return;
+    }
+    if (hit?.pawn !== undefined) { this.onPick({ pawn: hit.pawn, tile }); return; }
+    if (!hit) {
+      // nobody under the pointer: anyone within a few pixels of it
+      let best: Id = 0;
+      let bd = (10 / s) ** 2;
+      for (const [id, v] of this.pawns) {
+        if (v.hidden || !v.root.visible) continue;
+        const d = (this.sx(v.X, v.Y) - wx) ** 2 + (this.sy(v.X, v.Y) - 10 - wy) ** 2;
+        if (d < bd) { bd = d; best = id; }
+      }
+      if (best) { this.onPick({ pawn: best, tile }); return; }
+    }
+    if (hit) { this.onPick({ bld: hit.bld, grave: hit.grave, tile: hit.tile }); return; }
+    if (inside) this.onPick({ bld: c.sb[tile] || undefined, grave: c.st[tile] === B.GRAVE ? tile : undefined, tile });
+    else this.onPick({ tile });
+  }
+
+  private bindInput(): void {
+    const el = this.app.canvas;
+    el.style.touchAction = 'none';
+    const pts = new Map<number, { x: number; y: number }>();
+    let start: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
+    let pinch: { d0: number; z0: number } | null = null;
+    let wheel = 0;
+    const pos = (e: PointerEvent): { x: number; y: number } => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    el.addEventListener('pointerdown', (e) => {
+      el.setPointerCapture(e.pointerId);
+      const p = pos(e);
+      pts.set(e.pointerId, p);
+      this.anim = null;
+      if (pts.size === 1) start = { x: p.x, y: p.y, cx: this.cam.x, cy: this.cam.y, moved: false };
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y), z0: this.zi };
+        if (start) start.moved = true;
+      }
+    });
+    el.addEventListener('pointermove', (e) => {
+      const p = pos(e);
+      const last = pts.get(e.pointerId);
+      if (last) pts.set(e.pointerId, p);
+      if (pinch && pts.size === 2 && last) {
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        // pan with the fingers' midpoint, step the zoom as they spread (whole steps only)
+        this.cam.x += (p.x - last.x) / 2;
+        this.cam.y += (p.y - last.y) / 2;
+        const want = pinch.z0 + Math.round(Math.log2(Math.max(0.1, d / Math.max(1, pinch.d0))) * 2);
+        if (want !== this.zi) this.setZoom(want, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        this.clamp();
+        this.onUserMove();
+        return;
+      }
+      if (start && pts.size === 1) {
+        const dx = p.x - start.x;
+        const dy = p.y - start.y;
+        if (!start.moved && Math.abs(dx) + Math.abs(dy) > 6) { start.moved = true; this.onUserMove(); }
+        if (start.moved) { this.cam.x = start.cx + dx; this.cam.y = start.cy + dy; this.clamp(); }
+      }
+    });
+    const up = (e: PointerEvent): void => {
+      const p = pos(e);
+      if (e.type === 'pointerup' && start && !start.moved && pts.size === 1) this.pick(p.x, p.y);
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 0) start = null;
+      if (pts.size === 1) { const [q] = [...pts.values()]; start = { x: q.x, y: q.y, cx: this.cam.x, cy: this.cam.y, moved: true }; }
+    };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.anim = null;
+      wheel += e.deltaY;
+      if (Math.abs(wheel) < 40) return;
+      this.setZoom(this.zi + (wheel < 0 ? 1 : -1), e.offsetX, e.offsetY);
+      wheel = 0;
+    }, { passive: false });
+  }
+}
+
+function glowCanvas(size = 128, core = 0): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const g = cv.getContext('2d');
+  if (g) {
+    const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(Math.max(0.01, core * 0.5), 'rgba(255,255,255,1)');
+    grad.addColorStop(0.5 + core * 0.3, `rgba(255,255,255,${0.35 + core * 0.5})`);
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+  }
+  return cv;
+}
+
+function rainCanvas(): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = 3;
+  cv.height = 20;
+  const g = cv.getContext('2d');
+  if (g) {
+    const grad = g.createLinearGradient(0, 0, 0, 20);
+    grad.addColorStop(0, 'rgba(200,220,255,0)');
+    grad.addColorStop(1, 'rgba(200,220,255,0.9)');
+    g.fillStyle = grad;
+    g.fillRect(1, 0, 1.4, 20);
+  }
+  return cv;
+}
+
+/** With an expedition or on the road to a neighbour: the banner, a pack, or a sack of what they found. */
+function trekHeld(c: Colony, p: Pawn): string {
+  if (c.nb?.go.some((g) => g.id === p.id)) return 'xpack';
+  const q = c.exp?.l[0];
+  if (!q || !q.ids.includes(p.id)) return '';
+  if (q.lead === p.id) return 'xbanner';
+  return q.m === 3 && (q.relic >= 0 || q.silver + q.goods * 3 + q.iron * 3 >= 30) ? 'xloot' : 'xpack';
+}
+
+function heldFor(p: Pawn, blds: Map<number, Bld>): string {
+  const a = p.act;
+  if (a.k === 'work' && a.b && a.w !== 'build') {
+    if (a.d === 77) return 'sheet';
+    const k = blds.get(a.b)?.k;
+    const t = k ? TECH_HELD[k] : undefined;
+    if (t) return t;
+  }
+  if (a.k === 'fight') return a.b === 1 ? 'bow' : p.prof === 'guard' || p.prof === 'scout' ? 'spear' : 'sword';
+  if (a.k === 'subdue') return '';
+  if (a.k === 'duel') return 'sword';
+  if (a.k === 'aid') return a.d === 1 ? 'sack' : a.d === 2 ? 'hoe' : a.d === 4 ? 'pick' : a.d === 5 ? 'pot' : a.d === 6 ? 'book' : '';
+  if (a.k === 'music') return 'lute';
+  if (a.k === 'read' || a.k === 'study') return 'book';
+  if (a.k === 'shop') return 'basket';
+  if (a.k === 'lamps') return 'lightpole';
+  if (a.k === 'work' && a.w) {
+    const want = TOOL_FOR[a.w];
+    if (want) return p.tool && p.tool[0] === want ? want : '';
+    return WORK_HELD[a.w] ?? '';
+  }
+  if ((p.prof === 'guard' || p.prof === 'scout') && a.k !== 'eat' && a.k !== 'relax' && a.k !== 'drink' && a.k !== 'bathe') return 'spear';
+  return '';
+}
+
+export { PAL };
