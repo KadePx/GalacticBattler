@@ -314,6 +314,8 @@ export interface Bld {
   br?: number[];
   /** a home with glass in its windows (once the colony can make glass): warmer, and it burns less wood */
   gl?: 1;
+  /** a building site nobody could find a way to (the tick it was last tried): passed over for a while */
+  nr?: number;
 }
 
 /**

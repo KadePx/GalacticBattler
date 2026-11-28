@@ -21,6 +21,7 @@ import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { TPL } from '../../src/hollowlands/sim/data/buildings';
 import { B, F } from '../../src/hollowlands/sim/types';
 import { blank, readPng, writePng, type Img } from './png';
+import { artFitSource, sameText } from '../../src/hollowlands/dev/artfitGen';
 
 const ROOT = resolve(process.cwd());
 const ART = join(ROOT, 'art/hollow-lands');
@@ -320,7 +321,18 @@ function pack(list: ListFile): void {
   for (const e of entries) kinds[e.kind] = (kinds[e.kind] ?? 0) + 1;
   console.log(`packed ${entries.length} sprites (${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ')}) into ${names.length} sheet(s) of ${SHEET_W}x[${sheets.map((q) => q.h).join(', ')}]; stray pixels removed from ${dropped}`);
   for (const w of warn) console.log('  ! ' + w);
-  if (turnedAny) saveList(list);
+  if (turnedAny) {
+    saveList(list);
+    console.log('  ! art.json changed: building footprints were turned to match their pictures');
+  }
+}
+
+/** The sim's table of pictured footprints (sim/data/artfit.ts) is not rewritten here: say when it no longer agrees. */
+function checkFit(): void {
+  const fit = join(ROOT, 'src/hollowlands/sim/data/artfit.ts');
+  if (existsSync(fit) && sameText(readFileSync(fit, 'utf8'), artFitSource(readFileSync(LIST, 'utf8')))) return;
+  console.log('  ! art.json and the sim\'s picture table (src/hollowlands/sim/data/artfit.ts) no longer agree. That table steers');
+  console.log('    where new buildings go: run npm run hl:artfit, bump SIM_V and update the golden on purpose.');
 }
 
 // ---------- main ----------
@@ -339,3 +351,4 @@ for (const d of dirs) {
 mkdirSync(ART, { recursive: true });
 if (dirs.length || !existsSync(LIST)) saveList(list);
 pack(list);
+checkFit();

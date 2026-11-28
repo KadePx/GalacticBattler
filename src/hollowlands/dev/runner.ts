@@ -23,6 +23,8 @@ import { infect } from '../sim/health';
 import { Rand } from '../sim/rng';
 import { callParty } from '../sim/exped';
 import { forcePact } from '../sim/neigh';
+import { ART_FIT } from '../sim/data/artfit';
+import { artFitHash, artFitSource, sameText } from './artfitGen';
 
 declare const process: { argv: string[]; exit(code: number): never };
 declare const performance: { now(): number };
@@ -330,19 +332,27 @@ async function golden(update: boolean): Promise<void> {
     copies.forEach((x, n) => { const b = colonyHash(x); if (a !== b) { console.error(`FAIL: neighbours case, reloaded copy ${n} drifted (${a} vs ${b})`); process.exit(1); } });
     return a;
   }
+  // the sim's table of pictured footprints must match art.json, and a change to it is a sim change
+  const fitPath = 'src/hollowlands/sim/data/artfit.ts';
+  if (fs.existsSync('art/hollow-lands/art.json') && !sameText(fs.readFileSync(fitPath, 'utf8'), artFitSource(fs.readFileSync('art/hollow-lands/art.json', 'utf8')))) {
+    console.error(`FAIL: ${fitPath} is out of date with art/hollow-lands/art.json. Run npm run hl:artfit, bump SIM_V, then golden --update.`);
+    process.exit(1);
+  }
+  const art = artFitHash(ART_FIT);
   const one = run();
   const two = run();
   if (one.hash !== two.hash || one.exp !== two.exp || one.nb !== two.nb) { console.error(`FAIL: two identical runs differ (${one.hash}/${one.exp}/${one.nb} vs ${two.hash}/${two.exp}/${two.nb})`); process.exit(1); }
   if (update || !fs.existsSync(path)) {
-    fs.writeFileSync(path, JSON.stringify(one, null, 2) + '\n');
-    console.log(`golden updated: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb})`);
+    fs.writeFileSync(path, JSON.stringify({ ...one, art }, null, 2) + '\n');
+    console.log(`golden updated: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb}, picture table ${art})`);
     return;
   }
-  const want = JSON.parse(fs.readFileSync(path, 'utf8')) as { hash: string; exp?: string; nb?: string };
+  const want = JSON.parse(fs.readFileSync(path, 'utf8')) as { hash: string; exp?: string; nb?: string; art?: string };
+  if (want.art !== art) { console.error(`FAIL: the sim's picture table (artfit.ts) changed (${want.art} -> ${art}). That moves new buildings: bump SIM_V and, if intended, run with --update.`); process.exit(1); }
   if (want.nb !== one.nb) { console.error(`FAIL: golden neighbours hash changed (${want.nb} -> ${one.nb}). If the sim change is intended, run with --update.`); process.exit(1); }
   if (want.exp !== one.exp) { console.error(`FAIL: golden expedition hash changed (${want.exp} -> ${one.exp}). If the sim change is intended, run with --update.`); process.exit(1); }
   if (want.hash !== one.hash) { console.error(`FAIL: golden hash changed (${want.hash} -> ${one.hash}). If the sim change is intended, run with --update.`); process.exit(1); }
-  console.log(`golden ok: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb})`);
+  console.log(`golden ok: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb}, picture table ${art})`);
 }
 
 async function size(): Promise<void> {

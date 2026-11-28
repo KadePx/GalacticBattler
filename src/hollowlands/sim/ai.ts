@@ -650,7 +650,13 @@ export function decide(c: Colony, p: Pawn): void {
     if ((ws < we ? hour >= ws && hour < we : hour >= ws || hour < we) || famine) {
       if (!famine && p.joy < 16 - diligent * 5 && leisure(c, p, r, st, hour, 'bored')) return;
       const job = findJob(c, p, r);
-      if (job && setAct(c, p, 'work', job.x, job.y, job.dur, job.why, { adj: job.adj, b: job.b, w: job.w, d: job.d, o: job.o })) { equip(c, p, job.w); return; }
+      if (job && setAct(c, p, 'work', job.x, job.y, job.dur, job.why, { adj: job.adj, b: job.b, w: job.w, d: job.d, o: job.o })) {
+        if (job.w === 'build' && job.b) { const b = c.blds.find((x) => x.id === job.b); if (b && b.nr !== undefined) delete b.nr; }
+        equip(c, p, job.w);
+        return;
+      }
+      // no way to a building site: it is passed over for a while, and the next one taken (jobs.ts)
+      if (job && job.w === 'build' && job.b) { const b = c.blds.find((x) => x.id === job.b); if (b && !b.built) b.nr = c.tick; }
       if (leisure(c, p, r, st, hour, 'idle')) return;
     } else if (leisure(c, p, r, st, hour, 'free')) return;
   }

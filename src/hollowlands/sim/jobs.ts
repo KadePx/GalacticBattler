@@ -1,7 +1,7 @@
 // Work: what needs doing, who is best placed to do it, and what comes of an hour's labour.
 
 import { reach } from './town';
-import { DAYS_PER_YEAR, TICKS_PER_HOUR, dayOf, hourOf, seasonOf } from '../config';
+import { DAYS_PER_YEAR, TICKS_PER_DAY, TICKS_PER_HOUR, dayOf, hourOf, seasonOf } from '../config';
 import { ROCK_FACE, SHORE, cacheOf, cropsChanged, dropFeat, featList, fieldMemo, touch, touchAt } from './cache';
 import { BACKS } from './data/backstories';
 import { CROPS, DECOR, cells, isDecor, spots, shapeOf } from './data/buildings';
@@ -326,7 +326,9 @@ export function findJob(c: Colony, p: Pawn, r: Rand): Job | null {
 
   // Building: the town's own buildings first. The castle and the town wall go up alongside, at their
   // own pace: only a few hands on each at a time, so a castle takes seasons and not days.
-  let site = c.blds.find((b) => canBuild(c, b) && !CASTLE_KINDS.has(b.k) && !WALL_KINDS.has(b.k));
+  // (a site nobody could find a way to lately is passed over for the next one; see ai.ts)
+  const near = (b: Bld): boolean => b.nr === undefined || c.tick - b.nr >= TICKS_PER_DAY * 2;
+  let site = c.blds.find((b) => canBuild(c, b) && near(b) && !CASTLE_KINDS.has(b.k) && !WALL_KINDS.has(b.k));
   if (!site) {
     // (the colonist deciding is not counted: whatever they were building, they have stopped)
     const sc = scan(c);
@@ -335,7 +337,7 @@ export function findJob(c: Colony, p: Pawn, r: Rand): Job | null {
     const onWall = sc.onWall - (mineB && !mineB.built && WALL_KINDS.has(mineB.k) ? 1 : 0);
     // with trouble at the gates, every pair of hands goes to the wall
     const wallCap = c.siege || c.foes.length ? 8 : 3;
-    site = c.blds.find((b) => canBuild(c, b) && ((CASTLE_KINDS.has(b.k) && onCastle < 2) || (WALL_KINDS.has(b.k) && onWall < wallCap && canReach(c, b))));
+    site = c.blds.find((b) => canBuild(c, b) && near(b) && ((CASTLE_KINDS.has(b.k) && onCastle < 2) || (WALL_KINDS.has(b.k) && onWall < wallCap && canReach(c, b))));
   }
   if (site) {
     // the castle and the wall are long work: they do not crowd out the mending and bettering of

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "npm run hl:artfit -- --check && tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "feedback": "npx wrangler d1 execute galactic-ghosts --remote --command \"SELECT id, datetime(created/1000,'unixepoch') AS at, kind, name, text, context FROM feedback ORDER BY id DESC LIMIT 50\"",

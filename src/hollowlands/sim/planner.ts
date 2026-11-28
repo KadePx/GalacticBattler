@@ -102,18 +102,18 @@ function yardMask(c: Colony): Uint8Array {
  * The best of several plans for a building and the best plot for it: [x, y, plan], or null. The
  * plans are each looked at in turn and the plot that scores best wins (the first plan on a tie).
  */
-function bestSite(c: Colony, k: string, plans: string[], far: boolean, planned: boolean): [number, number, string] | null {
+function bestSite(c: Colony, k: string, plans: string[], far: boolean, planned: boolean, relax = false, inWall = false): [number, number, string] | null {
   let best: [number, number, string] | null = null;
   let bs = 0;
   for (const shape of plans) {
-    const s = siteOf(c, k, shape, far, planned);
+    const s = siteOf(c, k, shape, far, planned, relax, inWall);
     if (s && (!best || s[2] > bs)) { best = [s[0], s[1], shape]; bs = s[2]; }
   }
   return best;
 }
 
 /** Best free plot for a building and how well it scores, or null if the land is full. */
-function siteOf(c: Colony, k: string, shape: string, far: boolean, planned: boolean): [number, number, number] | null {
+function siteOf(c: Colony, k: string, shape: string, far: boolean, planned: boolean, relax = false, inWall = false): [number, number, number] | null {
   const t = TPL[shape];
   const w = t.rows[0].length;
   const h = t.rows.length;
@@ -132,9 +132,10 @@ function siteOf(c: Colony, k: string, shape: string, far: boolean, planned: bool
   const keep = gateWays(c);
   const doors = cells(shape).filter((q) => q.ch === '+' || q.ch === 'g');
   // (port plan 5.1: the yards in front of doors stay open, and so does the near side of the squares)
-  const ym = yardMask(c);
-  const yard = yardOf(shape);
-  const tall = !LOW.has(k);
+  // (relaxed, when nothing in the plan fits otherwise: they are niceties, the town's shape is not)
+  const ym = relax ? null : yardMask(c);
+  const yard = relax ? [] : yardOf(shape);
+  const tall = !relax && !LOW.has(k);
   // a watermill's wheel must hang over the river: the ground beside it is water, not open land
   const wheel = k === 'watermill' ? cells(shape).find((q) => q.ch === 'U') : undefined;
   // only the ground within reach of the plan is looked at, not the whole map
@@ -148,6 +149,8 @@ function siteOf(c: Colony, k: string, shape: string, far: boolean, planned: bool
       const my = y + h / 2 - c.cy;
       const d = Math.sqrt(mx * mx + my * my);
       if (d < minR || d > maxR) continue;
+      // (a town building that only fits beyond the wall's line is not built there)
+      if (inWall && octo(mx, my) >= WALL) continue;
       let ok = true;
       let soil = 0;
       let wet = 0;
@@ -180,7 +183,7 @@ function siteOf(c: Colony, k: string, shape: string, far: boolean, planned: bool
           if (!inside || t.rows[yy - y][xx - x] === ' ') continue;
           // the avenue and the ways through the town wall's gates are never built over
           if (zone[i] === Z.AVENUE || (keep && keep[i])) { ok = false; break; }
-          if (ym[i] || (tall && nearSquare(c, xx, yy))) { ok = false; break; }
+          if ((ym && ym[i]) || (tall && nearSquare(c, xx, yy))) { ok = false; break; }
           const od = octo(xx - c.cx, yy - c.cy);
           // the line where the town wall will stand is kept clear, whatever else gives
           if (od >= WALL && od < WALL + WALL_W) { ok = false; break; }
@@ -363,19 +366,25 @@ export function build(c: Colony, k: string, instant = false, crop?: string): Bld
   // door toward the camera, south or east) and finds the better plot; the kind's own plan only where
   // none of those fits (port plan 5.2, 5.3)
   const { plans, plain } = NEW_PLANS[k] ?? { plans: [k], plain: [] };
-  const pick = (far: boolean, planned: boolean): [number, number, string] | null => bestSite(c, k, plans, far, planned) ?? (plain.length ? bestSite(c, k, plain, far, planned) : null);
+  const pick = (far: boolean, planned: boolean, relax = false, inWall = false): [number, number, string] | null =>
+    bestSite(c, k, plans, far, planned, relax, inWall) ?? (plain.length ? bestSite(c, k, plain, far, planned, relax, inWall) : null);
+  // the town plan first (with its yards and open squares, then without them)
+  const inPlan = (): [number, number, string] | null => pick(false, true) ?? pick(false, true, true);
   // the workshops of the colony's discoveries stand inside the town, in the plan: if there is no lot,
   // a poor home is cleared for one, or the colony waits and looks again later
   if (TECH_BLDS.has(k) && k !== 'windmill' && k !== 'watermill' && !instant) {
-    const at = pick(false, true) ?? makeRoom(c, k, pick);
+    const at = inPlan() ?? makeRoom(c, k, inPlan);
     if (!at) { c.nosite[k] = c.tick; return null; }
     delete c.nosite[k];
     const b = placeBuilding(c, k, at[0], at[1], false, 0, at[2]);
     log(c, 'plan', undefined, undefined, k, b.id);
     return b;
   }
-  // the town plan first; if nothing fits it, wherever there is room
-  const site = pick(false, true) ?? pick(true, true) ?? pick(false, false) ?? pick(true, false);
+  // if nothing fits the plan, wherever there is room; but a town building only inside the wall's line
+  // (a home may go beyond it when someone has no roof at all)
+  const inWall = !OUTSIDE.has(k);
+  const rest = (w: boolean): [number, number, string] | null => pick(true, true, true, w) ?? pick(false, false, true, w) ?? pick(true, false, true, w);
+  const site = inPlan() ?? rest(inWall) ?? (inWall && HOMES.includes(k) && c.pawns.some((p) => !p.home && !p.gone) ? rest(false) : null);
   if (!site) { c.nosite[k] = c.tick; return null; }
   const use = site[2];
   delete c.nosite[k];
@@ -396,7 +405,7 @@ export function build(c: Colony, k: string, instant = false, crop?: string): Bld
  * empty one first, else one whose people have beds to go to elsewhere). Each candidate is tried by
  * clearing its ground for a moment; the first that leaves room is pulled down for real.
  */
-function makeRoom(c: Colony, k: string, pick: (far: boolean, planned: boolean) => [number, number, string] | null): [number, number, string] | null {
+function makeRoom(c: Colony, k: string, inPlan: () => [number, number, string] | null): [number, number, string] | null {
   const wall = frame(c).wall;
   let spare = 0;
   for (const b of c.blds) if (b.built && HOMES.includes(b.k)) for (const id of b.beds) if (!id) spare++;
@@ -413,7 +422,7 @@ function makeRoom(c: Colony, k: string, pick: (far: boolean, planned: boolean) =
       c.sb[i] = 0;
       c.st[i] = 0;
     }
-    const site = pick(false, true);
+    const site = inPlan();
     for (const [i, sb, st] of saved) { c.sb[i] = sb; c.st[i] = st; }
     if (!site) continue;
     log(c, 'cleared', undefined, undefined, b.k + ':' + k);
@@ -459,6 +468,7 @@ export function advanceBuild(c: Colony, b: Bld, hours: number, p: Pawn): boolean
   if (b.prog >= 0.999) {
     b.prog = 1;
     b.built = true;
+    if (b.nr !== undefined) delete b.nr;
     b.need.wood = 0;
     b.need.stone = 0;
     b.q = Math.max(5, Math.min(100, Math.round(b.q)));
