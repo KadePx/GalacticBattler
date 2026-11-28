@@ -9,7 +9,7 @@ import { dropFeat, touchAt } from './cache';
 import { hash32, S } from './rng';
 import { B, F, T, isStreetThing, type Colony } from './types';
 
-/** Distance between streets; the blocks between them are BLOCK - 1 tiles across. */
+/** Distance between streets; the blocks between them are BLOCK - 2 tiles across (BLOCK - 1 in older districts). */
 export const BLOCK = 12;
 /**
  * Radius of the ground on the rise kept clear for the castle: room on a 128-tile map for the whole
@@ -75,8 +75,8 @@ export interface Frame {
   tx: number; ty: number; fx: number; fy: number;
   /** per tile, what the plan holds it for (Z) */
   zone: Uint8Array;
-  /** street furniture to set out, once the ground under it is clear: [x, y, code] */
-  things: [number, number, number][];
+  /** street furniture to set out, once the ground under it is clear: [x, y, code, 1 on a street corner] */
+  things: [number, number, number, number?][];
 }
 
 const frames = new WeakMap<object, { cx: number; cy: number; gx: number; gy: number; kx: number; ky: number; w: number; f: Frame }>();
@@ -122,7 +122,9 @@ export function frame(c: Colony): Frame {
       else if (Math.abs(dx) <= SQUARE && Math.abs(dy) <= SQUARE) z = Z.SQUARE;
       else if (Math.abs(x - tx) <= PLAZA && Math.abs(y - ty) <= PLAZA) z = Z.PLAZA;
       else if (along > 0 && along < wall + WALL_W && Math.abs(across) <= 1) z = Z.AVENUE;
-      else if (od <= wall - 2 && (mod(dx, BLOCK) === 0 || mod(dy, BLOCK) === 0)) z = Z.STREET;
+      // (two tiles wide, so a street can still be seen between the roofs in the pixel view; older
+      // buildings standing on the second lane stay where they are)
+      else if (od <= wall - 2 && (mod(dx, BLOCK) <= 1 || mod(dy, BLOCK) <= 1)) z = Z.STREET;
       else if (od >= wall && od < wall + WALL_W) z = Z.BAND;
       zone[y * c.w + x] = z;
     }
@@ -141,7 +143,21 @@ export const inSquare = (c: Colony, x: number, y: number): boolean => zoneAt(c, 
 export const inPlaza = (c: Colony, x: number, y: number): boolean => zoneAt(c, x, y) === Z.PLAZA;
 /** The main avenue: three tiles wide, from the square out along the road through the wall. */
 export const onAvenue = (c: Colony, x: number, y: number): boolean => zoneAt(c, x, y) === Z.AVENUE;
-/** A street: the grid (one tile wide, every BLOCK tiles, inside the wall), the avenue, the lane round the keep. */
+/**
+ * The ground on the near side of the market square and the temple square (south and east, toward
+ * the camera of the pixel view), kept clear of roofed buildings so the squares can be seen.
+ */
+export const NEAR_SQUARE = 3;
+export const NEAR_PLAZA = 2;
+export function nearSquare(c: Colony, x: number, y: number): boolean {
+  const near = (dx: number, dy: number, r: number, n: number): boolean =>
+    (dy > r && dy <= r + n && dx >= -r && dx <= r + n) || (dx > r && dx <= r + n && dy >= -r && dy <= r + n);
+  if (near(x - c.cx, y - c.cy, SQUARE, NEAR_SQUARE)) return true;
+  const f = frame(c);
+  return near(x - f.tx, y - f.ty, PLAZA, NEAR_PLAZA);
+}
+
+/** A street: the grid (two tiles wide, every BLOCK tiles, inside the wall), the avenue, the lane round the keep. */
 export const isStreet = (c: Colony, x: number, y: number): boolean => { const z = zoneAt(c, x, y); return z === Z.STREET || z === Z.AVENUE || z === Z.LANE; };
 
 /** The band kept clear for the town wall (where the avenue crosses it is where the gate goes). */
@@ -282,8 +298,8 @@ const neighbour = (c: Colony, x: number, y: number): number => {
  * on the square, a fountain in it and a pump in the temple square, signposts where the avenue
  * meets the cross streets, and lamps, benches or little shrines on some street corners.
  */
-function streetThings(c: Colony, f: Frame): [number, number, number][] {
-  const out: [number, number, number][] = [];
+function streetThings(c: Colony, f: Frame): [number, number, number, number?][] {
+  const out: [number, number, number, number?][] = [];
   const S0 = SQUARE;
   out.push([f.fx, f.fy, B.FOUNTAIN]);
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) out.push([c.cx + sx * S0, c.cy + sy * S0, B.LAMPPOST]);
@@ -309,12 +325,14 @@ function streetThings(c: Colony, f: Frame): [number, number, number][] {
       const y = c.cy + j;
       if (onAvenue(c, x, y) || inPlaza(c, x, y) || keepRing(c, x, y) || onKeep(c, x, y)) continue;
       const h = hash32(c.seed, S.PLAN, 900 + i, 900 + j);
-      const cx = h & 1 ? 1 : -1;
-      const cy = h & 2 ? 1 : -1;
+      // (just off the crossing of the two-lane streets; one already standing beside the spot, set out
+      // when the streets were one lane wide, is kept instead)
+      const cx = h & 1 ? 2 : -1;
+      const cy = h & 2 ? 2 : -1;
       const roll = (h >>> 8) % 100;
       const ring = Math.max(Math.abs(i), Math.abs(j)) / BLOCK;
       const code = ring <= 1 ? (roll < 70 ? B.LAMPPOST : B.SEAT) : roll < 26 ? B.WAYSHRINE : roll < 58 ? B.LAMPPOST : roll < 72 ? B.SEAT : roll < 86 ? B.SIGNPOST : 0;
-      if (code) out.push([x + cx, y + cy, code]);
+      if (code) out.push([x + cx, y + cy, code, 1]);
     }
   }
   return out;
@@ -351,10 +369,15 @@ export function pave(c: Colony, n: number): void {
     }
   }
   // street furniture, where the ground under it has been laid or is still clear
-  for (const [x, y, code] of f.things) {
+  for (const [x, y, code, corner] of f.things) {
     if (x < 2 || y < 2 || x >= c.w - 2 || y >= c.h - 2) continue;
     const i = y * c.w + x;
     if (c.st[i] || c.sb[i] || c.feat[i] !== F.NONE) continue;
+    if (corner) {
+      let had = false;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) if (isStreetThing(c.st[i + oy * c.w + ox])) had = true;
+      if (had) continue;
+    }
     const t = c.ter[i];
     if (t !== T.GRASS && t !== T.DIRT && t !== T.SOIL && t !== T.PATH && t !== T.STONE && t !== T.SAND) continue;
     // set out only as the town reaches that far: something is built within a few paces

@@ -12,6 +12,7 @@
 // A shack's floor is bare earth and its beds are straw; a townhouse's and a manor's floors are fine.
 
 import { B } from '../types';
+import { ART_FIT } from './artfit';
 
 export interface Tpl {
   k: string;
@@ -573,6 +574,101 @@ for (const [key, rows] of Object.entries(OTHER_SHAPES)) {
     TPL[name] = { ...base, rows: plan };
     (SHAPES[k] ??= [k]).push(name);
   }
+}
+
+/** A floor plan mirrored across its diagonal: a door on the south wall ends up on the east wall. */
+export const flipRows = (rows: string[]): string[] => Array.from({ length: rows[0].length }, (_, x) => rows.map((r) => r[x] ?? ' ').join(''));
+
+/** Which outer wall a plan's door (or gate) is in: 'S', 'E', 'N', 'W', or '' for none. */
+export function faceOf(rows: string[]): '' | 'S' | 'E' | 'N' | 'W' {
+  const door = (ch: string | undefined): boolean => ch === '+' || ch === 'g';
+  const h = rows.length;
+  const w = rows[0].length;
+  if ([...rows[h - 1]].some(door)) return 'S';
+  if (rows.some((r) => door(r[w - 1]))) return 'E';
+  if ([...rows[0]].some(door)) return 'N';
+  if (rows.some((r) => door(r[0]))) return 'W';
+  return '';
+}
+
+/**
+ * Plans laid out again to fit the pixel view's pictures (port plan 5.3): the same rooms and the same
+ * furniture, five or six wide and deeper, the door in the south wall. Their mirror across the
+ * diagonal ('~e') has the door in the east wall. Older buildings keep the plans they were built from.
+ */
+const DEEP: Record<string, string[]> = {
+  store: ['#####', '#xxx#', '#...#', '#xxr#', '#x..#', '##+##'],
+  kitchen: ['#####', '#ske#', '#...#', '#t.x#', '#r..#', '##+##'],
+  brewery: ['#####', '#vvr#', '#...#', '#v.n#', '#r..#', '##+##'],
+  granary: ['#####', '#nnn#', '#...#', '#nnn#', '#x..#', '##+##'],
+  guardhouse: ['#####', '#RRo#', '#...#', '#tco#', '#...#', '##+##'],
+  workshop: ['#####', '#w.l#', '#...#', '#x.w#', '#...#', '##+##'],
+  infirmary: ['#####', '#o.o#', '#...#', '#o.e#', '#..x#', '##+##'],
+  bighouse: ['#####', '#b.b#', '#...#', '#b.b#', '#.t.#', '#x.c#', '##+##'],
+  school: ['######', '#K.LK#', '#dcdc#', '#....#', '#dcdc#', '#....#', '##+###'],
+};
+for (const [k, rows] of Object.entries(DEEP)) {
+  TPL[k + '~deep'] = { ...TPL[k], rows };
+  TPL[k + '~deep~e'] = { ...TPL[k], rows: flipRows(rows) };
+}
+/** Kinds whose plan is never turned to face east: open ground, and the mill (turned by its wheel, see MILL_TURNS). */
+const NO_TURN = new Set(['field', 'well', 'pen', 'graveyard', 'watermill']);
+for (const t of TPL_LIST) if (!NO_TURN.has(t.k)) TPL[t.k + '~e'] = { ...t, rows: flipRows(t.rows) };
+
+/** A plan's footprint and door face, as the art table writes it ("5x6S"). */
+const fitKey = (shape: string): string => { const r = TPL[shape].rows; return `${r[0].length}x${r.length}${faceOf(r)}`; };
+
+/**
+ * The plans a new building of a kind is laid out from (port plan 5.2, 5.3). `plans`: the ones the
+ * pixel view has a picture for at their size and door face (for a kind with no pictures yet, its own
+ * plans with the door toward the camera: south or east). `plain`: the kind's own plan, tried only
+ * where none of `plans` fits.
+ */
+export const NEW_PLANS: Record<string, { plans: string[]; plain: string[] }> = {};
+for (const t of TPL_LIST) {
+  const k = t.k;
+  if (NO_TURN.has(k) && k !== 'watermill') { NEW_PLANS[k] = { plans: [k], plain: [] }; continue; }
+  const all = [k, k + '~e', ...(DEEP[k] ? [k + '~deep', k + '~deep~e'] : []), ...(SHAPES[k] ?? []).filter((s) => s !== k)].filter((s) => TPL[s]);
+  const art = ART_FIT[k];
+  const fit = art ? all.filter((s) => art.includes(fitKey(s))) : [];
+  if (fit.length) NEW_PLANS[k] = { plans: fit, plain: fit.includes(k) ? [] : [k] };
+  else NEW_PLANS[k] = { plans: all.filter((s) => { const f = faceOf(TPL[s].rows); return f === 'S' || f === 'E'; }), plain: [] };
+}
+
+/** The outer wall a building's door is in ('S' and 'E' face the camera). */
+export const doorFace = (b: { k: string; s?: string }): '' | 'S' | 'E' | 'N' | 'W' => faceOf(TPL[b.s ?? b.k].rows);
+/** Does the pixel view have a picture for this building's footprint and door face? */
+export const hasArt = (b: { k: string; s?: string }): boolean => !!ART_FIT[b.k]?.includes(fitKey(b.s ?? b.k));
+
+const yardCache = new Map<string, Cell[]>();
+/**
+ * The yard in front of a plan's door: the strip of ground along the whole of its door wall, one
+ * tile out (port plan 5.1). Kept free of buildings so the door can be seen and reached.
+ */
+export function yardOf(shape: string): Cell[] {
+  let out = yardCache.get(shape);
+  if (out) return out;
+  const rows = TPL[shape].rows;
+  const h = rows.length;
+  const w = rows[0].length;
+  const f = faceOf(rows);
+  out = [];
+  const solid = (dx: number, dy: number): boolean => (rows[dy][dx] ?? ' ') !== ' ';
+  if (f === 'S' || f === 'N') {
+    for (let dx = 0; dx < w; dx++) {
+      let dy = f === 'S' ? h - 1 : 0;
+      while (dy >= 0 && dy < h && !solid(dx, dy)) dy += f === 'S' ? -1 : 1;
+      if (dy >= 0 && dy < h) out.push({ dx, dy: dy + (f === 'S' ? 1 : -1), ch: ',' });
+    }
+  } else if (f === 'E' || f === 'W') {
+    for (let dy = 0; dy < h; dy++) {
+      let dx = f === 'E' ? w - 1 : 0;
+      while (dx >= 0 && dx < w && !solid(dx, dy)) dx += f === 'E' ? -1 : 1;
+      if (dx >= 0 && dx < w) out.push({ dx: dx + (f === 'E' ? 1 : -1), dy, ch: ',' });
+    }
+  }
+  yardCache.set(shape, out);
+  return out;
 }
 
 /** The floor plan a building was laid out from. */

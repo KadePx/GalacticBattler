@@ -4,11 +4,11 @@
 import { DAYS_PER_YEAR, dayOf, seasonOf } from '../config';
 import { cacheOf, dropFeat, touch, touchAt } from './cache';
 import { BACKS } from './data/backstories';
-import { CASTLE_KINDS, CROPS, HOMES, MILL_TURNS, SHAPES, TPL, WALL_KINDS, cellCode, cells, isDecor, shapeOf, spots, wallCost } from './data/buildings';
+import { CASTLE_KINDS, CROPS, HOMES, MILL_TURNS, NEW_PLANS, TPL, WALL_KINDS, cellCode, cells, isDecor, shapeOf, spots, wallCost, yardOf } from './data/buildings';
 import { firstBuilt, techWants } from './tech';
 import { PROFS, PROF_LIST } from './data/professions';
 import { mouths } from './econ';
-import { OUTSIDE, WALL_W, Z, frame, lotScore, octo, onKeep, passableThing, pave } from './town';
+import { OUTSIDE, WALL_W, Z, frame, lotScore, nearSquare, octo, onKeep, passableThing, pave } from './town';
 import { TIER, household, prosper, raze, upkeep } from './homes';
 import { TECH_BLDS } from './data/tech';
 import { chooseCrop } from './farm';
@@ -74,6 +74,46 @@ const PARTY = new Set<number>([B.WALL_WOOD, B.WALL_STONE, B.FENCE, B.LOWWALL, B.
 
 /** Best free plot for a building, or null if the land is full. */
 export function findSite(c: Colony, k: string, shape = k, far = false, planned = false): [number, number] | null {
+  const s = siteOf(c, k, shape, far, planned);
+  return s ? [s[0], s[1]] : null;
+}
+
+/** Kinds with no roof, that may stand on the near side of a square. */
+const LOW = new Set(['field', 'well', 'pen', 'graveyard']);
+const yards = new WeakMap<Colony, { n: number; id: number; m: Uint8Array }>();
+/** Ground in front of the town's doors (yardOf), which a new building leaves free. */
+function yardMask(c: Colony): Uint8Array {
+  const got = yards.get(c);
+  if (got && got.n === c.blds.length && got.id === c.nextBld && got.m.length === c.w * c.h) return got.m;
+  const m = new Uint8Array(c.w * c.h);
+  for (const b of c.blds) {
+    if (b.k === 'field' || WALL_KINDS.has(b.k) || CASTLE_KINDS.has(b.k)) continue;
+    for (const q of yardOf(shapeOf(b))) {
+      const x = b.x + q.dx;
+      const y = b.y + q.dy;
+      if (x >= 0 && y >= 0 && x < c.w && y < c.h) m[y * c.w + x] = 1;
+    }
+  }
+  yards.set(c, { n: c.blds.length, id: c.nextBld, m });
+  return m;
+}
+
+/**
+ * The best of several plans for a building and the best plot for it: [x, y, plan], or null. The
+ * plans are each looked at in turn and the plot that scores best wins (the first plan on a tie).
+ */
+function bestSite(c: Colony, k: string, plans: string[], far: boolean, planned: boolean): [number, number, string] | null {
+  let best: [number, number, string] | null = null;
+  let bs = 0;
+  for (const shape of plans) {
+    const s = siteOf(c, k, shape, far, planned);
+    if (s && (!best || s[2] > bs)) { best = [s[0], s[1], shape]; bs = s[2]; }
+  }
+  return best;
+}
+
+/** Best free plot for a building and how well it scores, or null if the land is full. */
+function siteOf(c: Colony, k: string, shape: string, far: boolean, planned: boolean): [number, number, number] | null {
   const t = TPL[shape];
   const w = t.rows[0].length;
   const h = t.rows.length;
@@ -91,6 +131,10 @@ export function findSite(c: Colony, k: string, shape = k, far = false, planned =
   const top: [number, number, number][] = [];
   const keep = gateWays(c);
   const doors = cells(shape).filter((q) => q.ch === '+' || q.ch === 'g');
+  // (port plan 5.1: the yards in front of doors stay open, and so does the near side of the squares)
+  const ym = yardMask(c);
+  const yard = yardOf(shape);
+  const tall = !LOW.has(k);
   // a watermill's wheel must hang over the river: the ground beside it is water, not open land
   const wheel = k === 'watermill' ? cells(shape).find((q) => q.ch === 'U') : undefined;
   // only the ground within reach of the plan is looked at, not the whole map
@@ -136,6 +180,7 @@ export function findSite(c: Colony, k: string, shape = k, far = false, planned =
           if (!inside || t.rows[yy - y][xx - x] === ' ') continue;
           // the avenue and the ways through the town wall's gates are never built over
           if (zone[i] === Z.AVENUE || (keep && keep[i])) { ok = false; break; }
+          if (ym[i] || (tall && nearSquare(c, xx, yy))) { ok = false; break; }
           const od = octo(xx - c.cx, yy - c.cy);
           // the line where the town wall will stand is kept clear, whatever else gives
           if (od >= WALL && od < WALL + WALL_W) { ok = false; break; }
@@ -146,6 +191,13 @@ export function findSite(c: Colony, k: string, shape = k, far = false, planned =
         }
       }
       if (!ok || (wheel && (!wet || !narrow(c, x + wheel.dx, y + wheel.dy, wheel.dx === w - 1 ? 1 : wheel.dx === 0 ? -1 : 0, wheel.dy === h - 1 ? 1 : wheel.dy === 0 ? -1 : 0)))) continue;
+      // its own yard: no other building along the door wall, not even wall to wall
+      for (const q of yard) {
+        const xx = x + q.dx;
+        const yy = y + q.dy;
+        if (xx < 0 || yy < 0 || xx >= c.w || yy >= c.h || c.sb[yy * c.w + xx]) { ok = false; break; }
+      }
+      if (!ok) continue;
       // every way in opens onto ground that can be walked
       for (const dc of doors) {
         let open = false;
@@ -180,8 +232,8 @@ export function findSite(c: Colony, k: string, shape = k, far = false, planned =
       }
     }
   }
-  if (field) return top.length ? [top[0][1], top[0][2]] : null;
-  for (const [, x, y] of top) if (keepsWays(c, shape, x, y)) return [x, y];
+  if (field) return top.length ? [top[0][1], top[0][2], top[0][0]] : null;
+  for (const [s, x, y] of top) if (keepsWays(c, shape, x, y)) return [x, y, s];
   return null;
 }
 
@@ -213,17 +265,18 @@ function keepsWays(c: Colony, shape: string, x: number, y: number): boolean {
   const RW = x1 - x0 + 1;
   const RH = y1 - y0 + 1;
   const k = cacheOf(c);
-  const fr = frame(c);
   const mine = (xx: number, yy: number): boolean => xx >= x && yy >= y && xx < x + w && yy < y + h && t.rows[yy - y][xx - x] !== ' ';
   const seen = new Uint8Array(RW * RH);
   const q: number[] = [];
-  // the streets, and the edge of the patch looked at, count as ways out
+  // the edge of the patch looked at, and the heart of the colony, count as ways out if they can be
+  // reached now (a stretch of the plan's street that the new building would shut in against a crag
+  // is no way out, so the streets themselves are not counted)
   for (let yy = y0; yy <= y1; yy++) {
     for (let xx = x0; xx <= x1; xx++) {
       const i = yy * c.w + xx;
-      if (!k.walk[i] || mine(xx, yy)) continue;
+      if (!k.walk[i] || !k.reach[i] || mine(xx, yy)) continue;
       const edge = xx === x0 || yy === y0 || xx === x1 || yy === y1;
-      if (!edge && fr.zone[i] === Z.NONE) continue;
+      if (!edge && (xx !== c.cx || yy !== c.cy)) continue;
       seen[(yy - y0) * RW + xx - x0] = 1;
       q.push(xx, yy);
     }
@@ -306,28 +359,25 @@ export function build(c: Colony, k: string, instant = false, crop?: string): Bld
   // no point measuring the same crowded ground every morning
   // homes are looked for more often: someone is sleeping on the floor
   if (c.nosite[k] && c.tick - c.nosite[k] < 240 * (HOMES.includes(k) ? 3 : 12)) return null;
-  // a new building may take one of its kind's other shapes; an instant one (a new colony's first) keeps the plain plan
-  const opts = SHAPES[k];
-  const shape = opts && !instant ? opts[hash32(c.seed, S.PLAN, 77, c.nextBld) % opts.length] : k;
+  // a new building takes whichever of its kind's plans has a picture at its size and door face (the
+  // door toward the camera, south or east) and finds the better plot; the kind's own plan only where
+  // none of those fits (port plan 5.2, 5.3)
+  const { plans, plain } = NEW_PLANS[k] ?? { plans: [k], plain: [] };
+  const pick = (far: boolean, planned: boolean): [number, number, string] | null => bestSite(c, k, plans, far, planned) ?? (plain.length ? bestSite(c, k, plain, far, planned) : null);
   // the workshops of the colony's discoveries stand inside the town, in the plan: if there is no lot,
   // a poor home is cleared for one, or the colony waits and looks again later
   if (TECH_BLDS.has(k) && k !== 'windmill' && k !== 'watermill' && !instant) {
-    const at = findSite(c, k, k, false, true) ?? makeRoom(c, k);
+    const at = pick(false, true) ?? makeRoom(c, k, pick);
     if (!at) { c.nosite[k] = c.tick; return null; }
     delete c.nosite[k];
-    const b = placeBuilding(c, k, at[0], at[1], false, 0, k);
+    const b = placeBuilding(c, k, at[0], at[1], false, 0, at[2]);
     log(c, 'plan', undefined, undefined, k, b.id);
     return b;
   }
   // the town plan first; if nothing fits it, wherever there is room
-  let use = shape;
-  let site = findSite(c, k, shape, false, true);
-  if (!site && shape !== k) { use = k; site = findSite(c, k, k, false, true); }
-  if (!site) { use = shape; site = findSite(c, k, shape, true, true); }
-  if (!site) { use = shape; site = findSite(c, k, shape); }
-  if (!site && shape !== k) { use = k; site = findSite(c, k); }
-  if (!site) { use = k; site = findSite(c, k, k, true); }
+  const site = pick(false, true) ?? pick(true, true) ?? pick(false, false) ?? pick(true, false);
   if (!site) { c.nosite[k] = c.tick; return null; }
+  const use = site[2];
   delete c.nosite[k];
   let dwarves = 0;
   for (const p of c.pawns) if (p.race === 'dwarf') dwarves++;
@@ -346,7 +396,7 @@ export function build(c: Colony, k: string, instant = false, crop?: string): Bld
  * empty one first, else one whose people have beds to go to elsewhere). Each candidate is tried by
  * clearing its ground for a moment; the first that leaves room is pulled down for real.
  */
-function makeRoom(c: Colony, k: string): [number, number] | null {
+function makeRoom(c: Colony, k: string, pick: (far: boolean, planned: boolean) => [number, number, string] | null): [number, number, string] | null {
   const wall = frame(c).wall;
   let spare = 0;
   for (const b of c.blds) if (b.built && HOMES.includes(b.k)) for (const id of b.beds) if (!id) spare++;
@@ -363,7 +413,7 @@ function makeRoom(c: Colony, k: string): [number, number] | null {
       c.sb[i] = 0;
       c.st[i] = 0;
     }
-    const site = findSite(c, k, k, false, true);
+    const site = pick(false, true);
     for (const [i, sb, st] of saved) { c.sb[i] = sb; c.st[i] = st; }
     if (!site) continue;
     log(c, 'cleared', undefined, undefined, b.k + ':' + k);
