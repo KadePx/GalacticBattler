@@ -31,6 +31,8 @@ async function call(path, body) {
   const text = await r.text();
   try { return { status: r.status, body: JSON.parse(text) }; } catch { return { status: r.status, body: text }; }
 }
+/** Players' text made safe for the terminal: no control, escape, zero-width or direction-changing characters (line breaks kept). */
+const safe = (v) => String(v ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
 
 if (cmd === 'region') {
   const r = await call('region');
@@ -54,12 +56,12 @@ else if (cmd === 'looks') {
   const r = await call('region/looks' + (colony === 'all' ? '?all=1' : ''));
   if (r.status !== 200) { console.log(`error ${r.status}: ${r.body.error ?? JSON.stringify(r.body)}`); process.exit(1); }
   const list = r.body.looks ?? [];
-  console.log(colony === 'all' ? `${list.length} prompts (newest first)` : `${list.length} waiting for review in world ${r.body.world} · ${r.body.approved} approved for the next art run (batch cap ${r.body.batch})`);
+  console.log(colony === 'all' ? `${list.length} prompts (newest first)` : `${list.length} waiting for review in world ${r.body.world} · ${r.body.approved} approved for the next art run (batch cap ${r.body.batch})${r.body.hidden ? ` · ${r.body.hidden} hidden (their colonist died, left or is gone)` : ''}`);
   for (const l of list) {
     const w = l.who;
-    const who = w ? `${w.name}, ${w.race} ${w.sex ? 'man' : 'woman'}, ${w.age}${w.alive ? '' : ' (dead)'}` : `colonist ${l.pawn} (not found)`;
-    console.log(`#${String(l.id).padEnd(5)} ${(l.colonyName ?? l.colony).padEnd(16)} ${who}  [${l.status}${l.note ? ': ' + l.note : ''}]  ${new Date(l.created).toISOString().slice(0, 16).replace('T', ' ')}`);
-    console.log(`       "${l.prompt}"`);
+    const who = w ? `${safe(w.name)}, ${w.race} ${w.sex ? 'man' : 'woman'}, ${w.age}${w.alive ? '' : ' (dead)'}` : `colonist ${l.pawn} (not found)`;
+    console.log(`#${String(l.id).padEnd(5)} ${(l.colonyName ?? l.colony).padEnd(16)} ${who}  [${l.status}${l.note ? ': ' + safe(l.note) : ''}]  ${new Date(l.created).toISOString().slice(0, 16).replace('T', ' ')}`);
+    console.log(`       "${safe(l.prompt)}"`);
   }
 }
 else if (cmd === 'wishes' && colony === 'mark') {
@@ -73,11 +75,12 @@ else if (cmd === 'wishes' && colony === 'export') {
   const r = await call('region/wishes?status=all');
   if (r.status !== 200) { console.log(`error ${r.status}: ${r.body.error ?? JSON.stringify(r.body)}`); process.exit(1); }
   const file = a ?? `hl-wishes-${new Date().toISOString().slice(0, 10)}.csv`;
-  const cell = (v) => { const t = v === null || v === undefined ? '' : String(v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  // quoted when needed; a leading = + - @ tab or return gets a ' so a spreadsheet never reads it as a formula
+  const cell = (v) => { let t = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const cols = ['id', 'created', 'kind', 'status', 'text', 'reply', 'decided', 'world', 'colony', 'colonyName', 'pawn', 'owner'];
   const rows = (r.body.wishes ?? []).map((w) => cols.map((k) => cell(k === 'created' || k === 'decided' ? (w[k] ? new Date(w[k]).toISOString() : '') : w[k])).join(','));
   // a byte-order mark so spreadsheet programs read the text as UTF-8
-  writeFileSync(file, '﻿' + [cols.join(','), ...rows].join('\r\n') + '\r\n');
+  writeFileSync(file, '\ufeff' + [cols.join(','), ...rows].join('\r\n') + '\r\n');
   console.log(`${rows.length} wishes written to ${file}`);
 }
 else if (cmd === 'wishes') {
@@ -87,9 +90,9 @@ else if (cmd === 'wishes') {
   const list = r.body.wishes ?? [];
   console.log(`${list.length} ${status === 'all' ? 'wishes (newest first)' : status + ' (oldest first)'}`);
   for (const w of list) {
-    console.log(`#${String(w.id).padEnd(5)} ${w.kind.padEnd(6)} ${w.status.padEnd(8)} ${new Date(w.created).toISOString().slice(0, 16).replace('T', ' ')}  ${w.colonyName ?? w.colony ?? '-'}${w.pawn ? ' (colonist ' + w.pawn + ')' : ''}  ${w.owner}`);
-    console.log(`       ${w.text.replace(/\n/g, '\n       ')}`);
-    if (w.reply) console.log(`       reply: ${w.reply.replace(/\n/g, '\n              ')}`);
+    console.log(`#${String(w.id).padEnd(5)} ${w.kind.padEnd(6)} ${w.status.padEnd(8)} ${new Date(w.created).toISOString().slice(0, 16).replace('T', ' ')}  ${safe(w.colonyName ?? w.colony ?? '-')}${w.pawn ? ' (colonist ' + w.pawn + ')' : ''}  ${w.owner}`);
+    console.log(`       ${safe(w.text).replace(/\n/g, '\n       ')}`);
+    if (w.reply) console.log(`       reply: ${safe(w.reply).replace(/\n/g, '\n              ')}`);
   }
 }
 else console.log('usage: region | status <colony> | raid <colony> <kind> [n] | pace <colony> <msPerDay> | looks [all] | looks approve <id> | looks reject <id> "<reason>" | wishes [new|all|...] | wishes mark <id> <status> ["reply"] | wishes export [file]   [--local | --url <base>]');

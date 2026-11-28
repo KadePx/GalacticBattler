@@ -13,7 +13,7 @@ export class LocalWorld {
   private region: RegionHost;
 
   constructor(private kvFor: (name: string) => KV, private db: D1 | null, private o: LocalOpts) {
-    this.region = new RegionHost(kvFor('region'), { ...o.region, db: o.region.db === undefined ? db : o.region.db }, async (id, path, body) => {
+    this.region = new RegionHost(kvFor('region'), { asksOpen: true, ...o.region, db: o.region.db === undefined ? db : o.region.db }, async (id, path, body) => {
       const r = await this.colony(id).handle(new Request(`http://local/api/hl/c/${id}/${path}`, { method: 'POST', body: JSON.stringify(body ?? {}) }), true);
       return (await r.json()) as Record<string, unknown>;
     });
@@ -23,7 +23,8 @@ export class LocalWorld {
     let h = this.hosts.get(id);
     if (!h) {
       h = new ColonyHost(this.kvFor('c_' + id), this.db, {
-        ...this.o.host, managed: true,
+        // the dev server and tests have no person check: look prompts and wishes are open there
+        asksOpen: true, ...this.o.host, managed: true,
         claim: async (owner, colony) => String(((await (await this.region.handle(new Request('http://local/api/hl/region/claim', { method: 'POST', body: JSON.stringify({ owner, colony }) }), true)).json()) as { where?: string }).where ?? ''),
         deliver: async (body) => { await this.region.handle(new Request('http://local/api/hl/region/deliver', { method: 'POST', body: JSON.stringify(body) }), true); },
       });

@@ -20,7 +20,7 @@ import { forceScene } from './dev/scenes';
 import type { Dead, Pawn, XSite } from './sim/types';
 import { callParty } from './sim/exped';
 import { WEIGHT, dateText, evText, raceName } from './text';
-import { fetchLook, openLookDialog, openWishDialog, wishButton, type LookInfo } from './view/asks';
+import { askOpen, fetchLook, openLookDialog, openWishDialog, wishButton, type LookInfo } from './view/asks';
 import { Creator, randomSpec } from './view/creator';
 import { MapView } from './view/map';
 import { IsoView } from './view/iso/isoView';
@@ -569,6 +569,7 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.metaKey || e.ctrlKey || e.altKey) return;
     if (creator.isOpen) { if (e.key === 'Escape') creator.close(); return; }
+    if (askOpen()) return; // a look or wish dialog: its own keys only
     if (e.key === ' ') { e.preventDefault(); setSpeed(speed ? 0 : 1); }
     else if (e.key >= '1' && e.key <= '4') setSpeed(SPEEDS[Number(e.key)]);
     else if (e.key === 'Escape') setSel(null);

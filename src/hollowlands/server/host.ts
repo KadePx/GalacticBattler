@@ -20,7 +20,7 @@ import type { SiteStat } from '../sim/routes';
 import type { SettlerMsg } from '../sim/settle';
 import { colonyHash, createColony, deserialize, serialize, step, type Colony, type Input } from '../sim/index';
 import { fullName, person } from '../sim/pawn';
-import { lookGet, lookPost, looksGone } from './asks';
+import { OOPS, lifeOf, lookGet, lookPost, looksEnded, looksGone, type HumanCheck } from './asks';
 
 export interface KV {
   get(key: string): Promise<string | undefined | null>;
@@ -46,6 +46,8 @@ export interface HostOpts {
   /** a check that the one joining is a person (Cloudflare Turnstile); off when not given */
   verifyHuman?: (token: string, ip: string) => Promise<boolean>;
   humanKey?: string;
+  /** take look prompts with no person check (dev and tests only); otherwise they need verifyHuman */
+  asksOpen?: boolean;
   now: () => number;
 }
 
@@ -229,6 +231,9 @@ export class ColonyHost {
         stmts.push(db.prepare('INSERT OR REPLACE INTO hl_people (colony, id, owner, name, born, died, cause, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(m.id, d.id, d.owner ?? null, `${d.first} ${d.fam}`, d.born, d.died, d.cause, JSON.stringify(d)));
       }
       await db.batch(stmts);
+      // a player's colonist who died or left loses their look (F6); a failure here only leaves it for the review list to hide
+      const ended = c.dead.slice(m.buried, buried).filter((d) => d.owner).map((d) => ({ pawn: d.id, life: lifeOf(m.created, d.born), why: d.left ? 'they left the colony' : 'they died' }));
+      if (ended.length) await looksEnded(db, m.id, ended, this.o.now()).catch((e) => console.error('[hl] marking looks of the dead failed', e));
       // only count them as archived once D1 has them
       m.archived = id;
       m.buried = buried;
@@ -292,10 +297,11 @@ export class ColonyHost {
     if (internal && req.method === 'POST' && path === 'who') {
       // the region's admin lists: who these colonists are (living, away or dead)
       const b = (await req.json()) as { ids?: unknown[] };
-      const who: Record<string, { name: string; race: string; sex: number; age: number; alive: boolean }> = {};
-      for (const id of (b.ids ?? []).map(Number).slice(0, 500)) {
+      const who: Record<string, { name: string; race: string; sex: number; age: number; alive: boolean; life: string }> = {};
+      const created = this.meta!.created;
+      for (const id of (Array.isArray(b.ids) ? b.ids : []).map(Number).slice(0, 500)) {
         const p = person(this.c, id);
-        if (p) who[id] = { name: fullName(p), race: p.race, sex: p.sex, age: Math.floor((('died' in p ? p.died : this.c.tick) - p.born) / TICKS_PER_YEAR), alive: !('died' in p) };
+        if (p) who[id] = { name: fullName(p), race: p.race, sex: p.sex, age: Math.floor((('died' in p ? p.died : this.c.tick) - p.born) / TICKS_PER_YEAR), alive: !('died' in p), life: lifeOf(created, p.born) };
       }
       return json({ who });
     }
@@ -338,15 +344,7 @@ export class ColonyHost {
             : await this.db.prepare('SELECT id, t, k, a, b, s, n FROM hl_events WHERE colony = ? AND id < ? ORDER BY id DESC LIMIT 200').bind(m.id, before).all();
           return json({ events: rows.results });
         }
-        if (path === 'look') {
-          // my own latest description of how my colonist looks, and its review
-          if (!this.db) return json({ error: 'Not available here.' }, 503);
-          const f = url.searchParams.get('f');
-          if (!isFounderId(f)) return json({ error: 'bad id' }, 400);
-          const h = await founderHash(f);
-          const out = await lookGet(this.db, m.id, h, this.o.now());
-          return json({ ...out.body, pawn: ownedPawn(c, h)?.id ?? 0 }, out.status);
-        }
+        if (path === 'look') return await this.look(req, null);
         if (path === 'admin/status') {
           if (!this.admin(req)) return json({ error: 'forbidden' }, 403);
           return json({ ...this.state(), behind: this.target() - c.tick, dead: c.dead.length, foes: c.foes.length, owners: c.pawns.filter((p) => p.owner).length });
@@ -356,21 +354,7 @@ export class ColonyHost {
         const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
         if (!body) return json({ error: 'bad request' }, 400);
         if (path === 'join') return await this.join(req, body);
-        if (path === 'look') {
-          // describe how my colonist looks: read by a person, maybe drawn later (asks.ts)
-          if (!this.db) return json({ error: 'Not available here.' }, 503);
-          if (!isFounderId(body.f)) return json({ error: 'bad id' }, 400);
-          const h = await founderHash(body.f);
-          const p = ownedPawn(c, h);
-          if (!p) return json({ error: 'You have no living colonist here.' }, 409);
-          const ip = req.headers.get('cf-connecting-ip') ?? 'local';
-          const verify = this.o.verifyHuman;
-          const out = await lookPost(this.db, {
-            colony: m.id, pawn: p.id, owner: h, text: body.text, now: this.o.now(),
-            human: verify ? () => (typeof body.token === 'string' ? verify(body.token, ip) : Promise.resolve(false)) : undefined,
-          });
-          return json({ ...out.body, pawn: p.id }, out.status);
-        }
+        if (path === 'look') return await this.look(req, body);
         if (path === 'act' || path === 'heir') {
           if (!isFounderId(body.f)) return json({ error: 'bad id' }, 400);
           const h = await founderHash(body.f);
@@ -400,8 +384,12 @@ export class ColonyHost {
           if (!this.admin(req)) return json({ error: 'forbidden' }, 403);
           if (path === 'admin/wipe') {
             if (body.confirm !== 'wipe') return json({ error: 'confirm with {"confirm":"wipe"}' }, 400);
+            // the colonists' looks go with them; if that cannot be recorded, the colony is left as it is
+            try { await looksGone(this.db, { colony: m.id }, this.o.now()); } catch (e) {
+              console.error('[hl] marking look prompts gone failed, wipe refused', e);
+              return json({ error: 'could not mark the look prompts gone; nothing was wiped, try again' }, 500);
+            }
             this.c = null;
-            await looksGone(this.db, { colony: m.id }, this.o.now()).catch(() => undefined);
             await this.create(typeof body.seed === 'number' ? body.seed : undefined);
             return json({ ok: true, ...this.state() });
           }
@@ -421,6 +409,36 @@ export class ColonyHost {
       return json({ error: 'not found' }, 404);
     } catch (e) {
       return json({ error: String(e) }, 500);
+    }
+  }
+
+  /**
+   * GET (my own latest, private id in the x-hl-id header) or POST (a new one) look prompt for my living colonist (asks.ts).
+   * Without a person check set up, the live world refuses (fail closed).
+   */
+  private async look(req: Request, body: Record<string, unknown> | null): Promise<Response> {
+    const c = this.c!;
+    const m = this.meta!;
+    if (!this.db) return json({ error: 'Not available here.' }, 503);
+    try {
+      const f = body ? body.f : req.headers.get('x-hl-id');
+      if (!isFounderId(f)) return json({ error: 'bad id' }, 400);
+      const h = await founderHash(f);
+      const p = ownedPawn(c, h);
+      const life = p ? lifeOf(m.created, p.born) : null;
+      if (!body) {
+        const out = await lookGet(this.db, m.id, h, life, this.o.now());
+        return json({ ...out.body, pawn: p?.id ?? 0 }, out.status);
+      }
+      if (!p || !life) return json({ error: 'You have no living colonist here.' }, 409);
+      const ip = req.headers.get('cf-connecting-ip') ?? 'local';
+      const verify = this.o.verifyHuman;
+      const human: HumanCheck = verify ? () => (typeof body.token === 'string' ? verify(body.token, ip) : Promise.resolve(false)) : this.o.asksOpen ? 'open' : undefined;
+      const out = await lookPost(this.db, { colony: m.id, pawn: p.id, life, owner: h, text: body.text, now: this.o.now(), human });
+      return json({ ...out.body, pawn: p.id }, out.status);
+    } catch (e) {
+      console.error('[hl] look', e);
+      return json(OOPS.body, OOPS.status);
     }
   }
 

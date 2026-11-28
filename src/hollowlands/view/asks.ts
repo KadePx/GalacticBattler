@@ -23,7 +23,8 @@ export type Human = () => Promise<string | undefined>;
 
 async function call<T>(url: string, body?: unknown): Promise<{ ok: true; v: T } | { ok: false; error: string }> {
   try {
-    const r = await fetch(url, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+    // the private id goes in the body or a header, never in the address
+    const r = await fetch(url, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store', headers: { 'x-hl-id': myId() } });
     const out = (await r.json()) as T & { error?: string };
     if (!r.ok || out.error) return { ok: false, error: out.error ?? 'That did not work. Try again in a moment.' };
     return { ok: true, v: out };
@@ -32,8 +33,11 @@ async function call<T>(url: string, body?: unknown): Promise<{ ok: true; v: T } 
   }
 }
 
-export const fetchLook = (colony: string) => call<LookInfo>(`/api/hl/c/${colony}/look?f=${encodeURIComponent(myId())}`);
-export const fetchWishes = () => call<WishInfo>(`/api/hl/wish?f=${encodeURIComponent(myId())}`);
+export const fetchLook = (colony: string) => call<LookInfo>(`/api/hl/c/${colony}/look`);
+export const fetchWishes = () => call<WishInfo>('/api/hl/wish');
+
+/** Is one of these dialogs open (the game's own shortcuts wait while it is)? */
+export const askOpen = (): boolean => !!document.querySelector('.hlask-ov');
 
 // ---------- On the card ----------
 
@@ -94,7 +98,9 @@ function style(): void {
     .ask .pw .pt { color: var(--dim); margin-top: 3px; overflow-wrap: anywhere; white-space: pre-wrap; }
     .ask .pw .pr { margin-top: 6px; padding: 6px 10px; border-left: 2px solid var(--accent); background: var(--accentSoft); border-radius: 0 8px 8px 0; color: var(--ink); overflow-wrap: anywhere; }
     .ask .pw .pr small { display: block; color: var(--accent2); font-size: 11px; font-weight: 600; }
-    #wishbtn { position: fixed; top: 110px; right: 12px; z-index: 2; height: 36px; padding: 0 14px; border-radius: 10px; font-weight: 600; font-size: 13px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: var(--shadow); }
+    .hlask-ov { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(5, 7, 12, 0.6); padding: 12px; }
+    /* bottom left of the map, beside the side panel: an open card on the right never covers it */
+    #wishbtn { position: fixed; bottom: 12px; left: 372px; z-index: 2; height: 36px; padding: 0 14px; border-radius: 10px; font-weight: 600; font-size: 13px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: var(--shadow); }
     #wishbtn:hover { border-color: var(--line2); }
     #wishbtn .s { display: none; }
     @media (max-width: 760px) {
@@ -111,10 +117,27 @@ function style(): void {
 function modal(title: string, sub: string): { box: HTMLElement; close: () => void } {
   style();
   const el = document.createElement('div');
-  el.id = 'world';
+  el.className = 'hlask-ov';
+  const before = document.activeElement as HTMLElement | null;
   el.innerHTML = `<div class="wbox panel ask" role="dialog" aria-label="${esc(title)}"><div class="whead"><b>${esc(title)}</b><span>${esc(sub)}</span><button class="icon" data-x title="Close" aria-label="Close">&times;</button></div><div class="abody"></div></div>`;
-  const close = (): void => { el.remove(); window.removeEventListener('keydown', key, true); };
-  const key = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const close = (): void => {
+    el.remove();
+    window.removeEventListener('keydown', key, true);
+    if (before && document.contains(before)) before.focus();
+  };
+  const key = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
+    if (e.key !== 'Tab') return;
+    // keep Tab inside the dialog (unless the person check is showing over it)
+    const act = document.activeElement as HTMLElement | null;
+    if (act && !el.contains(act) && act !== document.body) return;
+    const list = Array.from(el.querySelectorAll<HTMLElement>('button, textarea, input, select, a[href]')).filter((x) => !(x as HTMLButtonElement).disabled);
+    if (!list.length) return;
+    const i = act ? list.indexOf(act) : -1;
+    const next = e.shiftKey ? (i <= 0 ? list[list.length - 1] : list[i - 1]) : (i < 0 || i === list.length - 1 ? list[0] : list[i + 1]);
+    e.preventDefault();
+    next.focus();
+  };
   el.addEventListener('click', (e) => { if (e.target === el || (e.target as HTMLElement).closest('[data-x]')) close(); });
   window.addEventListener('keydown', key, true);
   document.body.appendChild(el);

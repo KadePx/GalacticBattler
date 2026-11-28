@@ -5,7 +5,8 @@
 --
 -- Look prompt status: pending | approved | rejected | generated | live, plus two the game sets itself:
 --   replaced  the player wrote a newer one before it was reviewed (kept so the daily limit counts it)
---   gone      the world (or the colony) was wiped; the colonist no longer exists
+--   gone      the colonist died or left, or the world (or the colony) was wiped
+-- `life` is one column beyond the plan's F1 table, so a prompt never passes to whoever later gets the same id.
 -- Wishes are about the game, not the world: a wipe never touches them.
 
 CREATE TABLE IF NOT EXISTS hl_look_prompts (
@@ -19,7 +20,8 @@ CREATE TABLE IF NOT EXISTS hl_look_prompts (
   note TEXT,
   sprite TEXT,
   created INTEGER NOT NULL,
-  decided INTEGER
+  decided INTEGER,
+  life TEXT                     -- which colonist beyond their id: '<colony start ms>.<born tick>' (ids are reused when a colony starts again)
 );
 CREATE INDEX IF NOT EXISTS hl_look_owner ON hl_look_prompts (owner, created);
 CREATE INDEX IF NOT EXISTS hl_look_status ON hl_look_prompts (status, created);
