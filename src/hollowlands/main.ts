@@ -14,12 +14,13 @@ import { WorldView } from './view/world';
 import { forcePact } from './sim/neigh';
 import { createColony, step, type Colony, type Ev, type Id, type RaceK } from './sim/index';
 import { checkSpec, type PawnSpec } from './sim/create';
-import { awayById, fullName, ownedPawn, pawnById } from './sim/pawn';
+import { ageYears, awayById, fullName, ownedPawn, pawnById } from './sim/pawn';
 import { startNat } from './sim/nature';
 import { forceScene } from './dev/scenes';
 import type { Dead, Pawn, XSite } from './sim/types';
 import { callParty } from './sim/exped';
-import { WEIGHT, dateText, evText } from './text';
+import { WEIGHT, dateText, evText, raceName } from './text';
+import { fetchLook, openLookDialog, openWishDialog, wishButton, type LookInfo } from './view/asks';
 import { Creator, randomSpec } from './view/creator';
 import { MapView } from './view/map';
 import { IsoView } from './view/iso/isoView';
@@ -329,6 +330,32 @@ function humanCheck(siteKey: string): Promise<string> {
   });
 }
 
+/** The person check, when the live world asks for one (resolves undefined when it does not). */
+const human = (): Promise<string | undefined> => (live?.humanKey ? humanCheck(live.humanKey) : Promise.resolve(undefined));
+
+// ---------- My look prompt and my wishes (private notes to the makers of the game; view/asks.ts) ----------
+
+let lookInfo: LookInfo | null = null;
+let lookFor: Id = 0;
+/** Ask the colony what became of my description of how my colonist looks (live world only). */
+async function refreshLook(): Promise<void> {
+  const p = myPawn();
+  if (!live || !here || !p) { lookInfo = null; lookFor = 0; ui?.setLook(undefined); return; }
+  lookFor = p.id;
+  const r = await fetchLook(here);
+  if (r.ok) { lookInfo = r.v; ui?.setLook(r.v); }
+}
+
+function openLook(): void {
+  const p = myPawn();
+  if (!p || !live) return;
+  const age = Math.floor(ageYears(c, p));
+  openLookDialog({
+    colony: here, first: p.first, who: `${raceName(p.race)} · ${p.sex ? 'male' : 'female'} · ${age} ${age === 1 ? 'year' : 'years'}`, info: lookInfo, human,
+    done: (info) => { lookInfo = info; ui?.setLook(info); toast('Sent. A person will read it.'); },
+  });
+}
+
 /** Open the creator, saying how much room the colony has and where else there is room if it is full. */
 function openCreator(): void {
   const cap = HARD_CAP;
@@ -489,6 +516,7 @@ async function boot(): Promise<void> {
     close: () => setSel(null),
     layout,
     recap: () => { void digest(true); },
+    look: openLook,
     share: () => {
       if (!sel || sel.k === 'bld' || sel.k === 'guest') return;
       const u = new URL(location.href);
@@ -529,10 +557,17 @@ async function boot(): Promise<void> {
   if (who && (pawnById(c, who) || awayById(c, who) || c.dead.some((d) => d.id === who))) openPerson(who);
   else void digest();
   if (live) setInterval(() => { if (here && myPawn()) store.set('hl.seen.' + here, String(c.tick)); }, 60_000);
+  if (live) {
+    // the "Make a wish" button beside World; my look prompt's status, checked now and then (and when my colonist changes)
+    wishButton(() => openWishDialog({ colony: here, human }));
+    void refreshLook();
+    setInterval(() => { if (document.visibilityState === 'visible') void refreshLook(); }, 60_000);
+    setInterval(() => { if ((myPawn()?.id ?? 0) !== lookFor) void refreshLook(); }, 3000);
+  }
   document.getElementById('mine')?.classList.remove('hidden');
 
   window.addEventListener('keydown', (e) => {
-    if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.metaKey || e.ctrlKey || e.altKey) return;
     if (creator.isOpen) { if (e.key === 'Escape') creator.close(); return; }
     if (e.key === ' ') { e.preventDefault(); setSpeed(speed ? 0 : 1); }
     else if (e.key >= '1' && e.key <= '4') setSpeed(SPEEDS[Number(e.key)]);

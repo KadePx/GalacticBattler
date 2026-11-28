@@ -4,16 +4,24 @@
 //   npm run hl:admin -- raid <colony> <kind> [n]    send trouble (bandit, slaver, orc, wolf, ghoul, troll, boar)
 //   npm run hl:admin -- pace <colony> <msPerDay>    change how long a game day lasts (1440000 = one year per real day)
 //   npm run hl:admin -- wipe --confirm [seed]       end this world and start a new one (every colony and colonist is lost)
+//   npm run hl:admin -- looks [all]                 look prompts waiting for review in this world (all: every prompt ever)
+//   npm run hl:admin -- looks approve <id> [--force] approve one for the next art run (--force past the batch cap)
+//   npm run hl:admin -- looks reject <id> "<reason>" turn one down; the reason is shown to the player
+//   npm run hl:admin -- wishes [new|all|read|planned|done|declined]   players' wishes, bugs and praise (default: new)
+//   npm run hl:admin -- wishes mark <id> <status> ["reply"]           new, read, planned, done or declined; the reply is shown to the player
+//   npm run hl:admin -- wishes export [file.csv]    every wish to a CSV file (default hl-wishes-<date>.csv)
 // Add --local to talk to the dev server (http://localhost:5173, key "dev"), or --url <base>.
 // The key comes from HL_ADMIN_KEY or the git-ignored file .hl-admin-key.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const flag = (k) => { const i = args.indexOf(k); if (i < 0) return undefined; const v = args[i + 1]; args.splice(i, 2); return v; };
 const local = args.includes('--local');
 if (args.includes('--confirm')) args.splice(args.indexOf('--confirm'), 1);
 if (local) args.splice(args.indexOf('--local'), 1);
+const force = args.includes('--force');
+if (force) args.splice(args.indexOf('--force'), 1);
 const base = flag('--url') ?? (local ? 'http://localhost:5173' : 'https://itskade.space');
 const key = local ? (process.env.HL_ADMIN_KEY ?? 'dev') : (process.env.HL_ADMIN_KEY ?? (existsSync('.hl-admin-key') ? readFileSync('.hl-admin-key', 'utf8').trim() : ''));
 const [cmd, colony, a, b] = args;
@@ -35,4 +43,53 @@ else if (cmd === 'wipe') {
   const seed = Number(args.find((a) => /^\d+$/.test(a)));
   console.log(await call('region/wipe', { confirm: 'wipe', seed: seed || undefined }));
 }
-else console.log('usage: region | status <colony> | raid <colony> <kind> [n] | pace <colony> <msPerDay>   [--local | --url <base>]');
+else if (cmd === 'looks' && (colony === 'approve' || colony === 'reject')) {
+  const id = Number(a);
+  if (!id) { console.log(`usage: looks ${colony} <id>${colony === 'reject' ? ' "<reason>"' : ''}`); process.exit(1); }
+  if (colony === 'reject' && !b) { console.log('Give a reason: it is shown to the player.'); process.exit(1); }
+  const r = await call('region/looks', { id, status: colony === 'approve' ? 'approved' : 'rejected', note: b, force });
+  console.log(r.status === 200 ? `#${id} ${r.body.status}${r.body.note ? ': ' + r.body.note : ''}` : `error ${r.status}: ${r.body.error ?? JSON.stringify(r.body)}`);
+}
+else if (cmd === 'looks') {
+  const r = await call('region/looks' + (colony === 'all' ? '?all=1' : ''));
+  if (r.status !== 200) { console.log(`error ${r.status}: ${r.body.error ?? JSON.stringify(r.body)}`); process.exit(1); }
+  const list = r.body.looks ?? [];
+  console.log(colony === 'all' ? `${list.length} prompts (newest first)` : `${list.length} waiting for review in world ${r.body.world} · ${r.body.approved} approved for the next art run (batch cap ${r.body.batch})`);
+  for (const l of list) {
+    const w = l.who;
+    const who = w ? `${w.name}, ${w.race} ${w.sex ? 'man' : 'woman'}, ${w.age}${w.alive ? '' : ' (dead)'}` : `colonist ${l.pawn} (not found)`;
+    console.log(`#${String(l.id).padEnd(5)} ${(l.colonyName ?? l.colony).padEnd(16)} ${who}  [${l.status}${l.note ? ': ' + l.note : ''}]  ${new Date(l.created).toISOString().slice(0, 16).replace('T', ' ')}`);
+    console.log(`       "${l.prompt}"`);
+  }
+}
+else if (cmd === 'wishes' && colony === 'mark') {
+  const id = Number(a);
+  if (!id || !b) { console.log('usage: wishes mark <id> <new|read|planned|done|declined> ["reply"]'); process.exit(1); }
+  const reply = args[4];
+  const r = await call('region/wishes', { id, status: b, reply });
+  console.log(r.status === 200 ? `#${id} ${r.body.status}${reply !== undefined ? ' (reply ' + (reply ? 'set' : 'cleared') + ')' : ''}` : `error ${r.status}: ${r.body.error ?? JSON.stringify(r.body)}`);
+}
+else if (cmd === 'wishes' && colony === 'export') {
+  const r = await call('region/wishes?status=all');
+  if (r.status !== 200) { console.log(`error ${r.status}: ${r.body.error ?? JSON.stringify(r.body)}`); process.exit(1); }
+  const file = a ?? `hl-wishes-${new Date().toISOString().slice(0, 10)}.csv`;
+  const cell = (v) => { const t = v === null || v === undefined ? '' : String(v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const cols = ['id', 'created', 'kind', 'status', 'text', 'reply', 'decided', 'world', 'colony', 'colonyName', 'pawn', 'owner'];
+  const rows = (r.body.wishes ?? []).map((w) => cols.map((k) => cell(k === 'created' || k === 'decided' ? (w[k] ? new Date(w[k]).toISOString() : '') : w[k])).join(','));
+  // a byte-order mark so spreadsheet programs read the text as UTF-8
+  writeFileSync(file, '﻿' + [cols.join(','), ...rows].join('\r\n') + '\r\n');
+  console.log(`${rows.length} wishes written to ${file}`);
+}
+else if (cmd === 'wishes') {
+  const status = colony ?? 'new';
+  const r = await call('region/wishes?status=' + encodeURIComponent(status));
+  if (r.status !== 200) { console.log(`error ${r.status}: ${r.body.error ?? JSON.stringify(r.body)}`); process.exit(1); }
+  const list = r.body.wishes ?? [];
+  console.log(`${list.length} ${status === 'all' ? 'wishes (newest first)' : status + ' (oldest first)'}`);
+  for (const w of list) {
+    console.log(`#${String(w.id).padEnd(5)} ${w.kind.padEnd(6)} ${w.status.padEnd(8)} ${new Date(w.created).toISOString().slice(0, 16).replace('T', ' ')}  ${w.colonyName ?? w.colony ?? '-'}${w.pawn ? ' (colonist ' + w.pawn + ')' : ''}  ${w.owner}`);
+    console.log(`       ${w.text.replace(/\n/g, '\n       ')}`);
+    if (w.reply) console.log(`       reply: ${w.reply.replace(/\n/g, '\n              ')}`);
+  }
+}
+else console.log('usage: region | status <colony> | raid <colony> <kind> [n] | pace <colony> <msPerDay> | looks [all] | looks approve <id> | looks reject <id> "<reason>" | wishes [new|all|...] | wishes mark <id> <status> ["reply"] | wishes export [file]   [--local | --url <base>]');

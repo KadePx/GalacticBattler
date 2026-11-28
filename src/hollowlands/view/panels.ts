@@ -17,6 +17,7 @@ import { NB_INFO, roadPawns } from '../sim/neigh';
 import { isBeast } from '../sim/visit';
 import type { Colony, Dead, Ev, Id, Pawn } from '../sim/types';
 import { WEIGHT, clockText, dateText, dangerWord, evText, outcomeWord, promiseWord, raceName, roleWord, siteWord, wareName } from '../text';
+import type { LookInfo } from './asks';
 import { bldCard, deadCard, face, guestCard, guestFace, linkNames, pawnCard, shortDate, type CardUi } from './card';
 import { VIS_INFO, guests } from '../sim/visit';
 import { MARKET_POP, WARES, daysToMarket, marketOpen, priceMult, priceOf } from '../sim/market';
@@ -57,6 +58,8 @@ export interface Hooks {
   share(): void;
   /** Show what has happened to my colonist lately. */
   recap(): void;
+  /** Open the "describe how they look" box for my colonist. */
+  look(): void;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -179,6 +182,7 @@ export class Panels {
     else if (d.act === 'answer' && d.v) this.hooks.answer(d.v);
     else if (d.act === 'share') this.hooks.share();
     else if (d.act === 'recap') this.hooks.recap();
+    else if (d.act === 'look') this.hooks.look();
     else if (d.filter === 'all' || d.filter === 'notable' || d.filter === 'mine') { this.filter = d.filter; this.feedKey = ''; }
     else if (d.sort === 'mood' || d.sort === 'name' || d.sort === 'player') this.sort = d.sort;
     this.dirty = true;
@@ -189,6 +193,12 @@ export class Panels {
     if (this.last.get(el) === html) return;
     this.last.set(el, html);
     el.innerHTML = html;
+  }
+
+  /** What became of my look prompt (shown on my colonist's card); undefined hides the box. */
+  setLook(info: LookInfo | null | undefined): void {
+    this.ui.look = info;
+    this.dirty = true;
   }
 
   /** Ask for a redraw on the next frame (selection changed, time jumped). */

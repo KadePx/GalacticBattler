@@ -29,12 +29,13 @@ import { VIS_INFO, partyOfId } from '../sim/visit';
 import type { Visitor } from '../sim/types';
 import { NB_INFO } from '../sim/neigh';
 import { clockText, evText } from '../text';
+import { lookBlock, type LookInfo } from './asks';
 import { DEVOTION, ILL_NAMES, PART_NAMES, STAGE_NAMES, actText, bioText, causeText, esc, faithName, moodColor, moodWord, pretty, qualityWord } from './words';
 
 type Who = Pawn | Dead;
 
 /** What the card remembers between redraws (which rows are open, and so on). */
-export interface CardUi { open: Set<string>; allRel: boolean; following: boolean; mine?: boolean }
+export interface CardUi { open: Set<string>; allRel: boolean; following: boolean; mine?: boolean; /** my look prompt, live world only (undefined: not shown) */ look?: LookInfo | null }
 
 // Portrait SVG text is cached per person and size; it only changes when their looks do.
 const faces = new Map<string, { key: string; svg: string }>();
@@ -320,6 +321,7 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
     h += '<div class="nudges">' + offered.map(([d, i]) => `<button class="btn sm${p.wantProf === d.k ? ' on' : ''}" data-act="nudge" data-k="trade" data-v="${i}" title="${esc(d.blurb)} Uses ${esc(SKILL_NAMES[d.skill])} (theirs: ${Math.floor(p.sk[d.skill])}). Costs 1 Resolve."${res >= 1 && p.wantProf !== d.k ? '' : ' disabled'}>${esc(d.name)} <small>${Math.floor(p.sk[d.skill])}</small></button>`).join('') + (p.wantProf ? `<button class="btn sm" data-act="nudge" data-k="trade" data-v="-1"${res >= 1 ? '' : ' disabled'} title="Let the colony decide again. Costs 1 Resolve.">Any trade</button>` : '') + '</div>';
     h += '<div class="nudges">' + SKILL_NAMES.map((n, i) => `<button class="btn sm" data-act="nudge" data-k="focus" data-v="${i}"${res >= 1 ? '' : ' disabled'}>${esc(n)}</button>`).join('') + '</div>';
   }
+  if (ui.mine) h += lookBlock(p.first, p.id, ui.look);
   h += `<h3>Mood <span class="legend">${moodWord(p)}</span></h3>`;
   h += `<div class="moodrow"><b style="color:${moodColor(p)}">${Math.round(p.mood)}</b>${bar(p.mood, moodColor(p), [bl.minor, bl.major, bl.extreme])}</div>`;
   h += `<div class="hint">Heading ${target > p.mood + 0.5 ? 'up' : target < p.mood - 0.5 ? 'down' : 'steady'} towards ${Math.round(target)}. Breaks below ${Math.round(bl.minor)}, worse below ${Math.round(bl.major)} and ${Math.round(bl.extreme)}.</div>`;

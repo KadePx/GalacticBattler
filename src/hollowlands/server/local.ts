@@ -13,7 +13,7 @@ export class LocalWorld {
   private region: RegionHost;
 
   constructor(private kvFor: (name: string) => KV, private db: D1 | null, private o: LocalOpts) {
-    this.region = new RegionHost(kvFor('region'), o.region, async (id, path, body) => {
+    this.region = new RegionHost(kvFor('region'), { ...o.region, db: o.region.db === undefined ? db : o.region.db }, async (id, path, body) => {
       const r = await this.colony(id).handle(new Request(`http://local/api/hl/c/${id}/${path}`, { method: 'POST', body: JSON.stringify(body ?? {}) }), true);
       return (await r.json()) as Record<string, unknown>;
     });
@@ -46,7 +46,7 @@ export class LocalWorld {
   async handle(req: Request): Promise<Response> {
     const path = new URL(req.url).pathname;
     await this.region.load();
-    if (/\/api\/hl\/region(\/|$)/.test(path)) return this.region.handle(req, false);
+    if (/\/api\/hl\/region(\/|$)/.test(path) || /\/api\/hl\/wish\/?$/.test(path)) return this.region.handle(req, false);
     const m = path.match(/\/api\/hl\/c\/([a-z0-9]+)\//);
     if (!m) return new Response(JSON.stringify({ error: 'not found' }), { status: 404, headers: { 'content-type': 'application/json' } });
     const h = this.colony(m[1]);

@@ -10,7 +10,7 @@
 
 import { founderHash, isClean, isFounderId } from '../../commonworld/shared/text';
 import type { D1 } from '../../net/db';
-import { DEFAULT_MS_PER_DAY, HARD_CAP, SIM_V, TICKS_PER_DAY, TICKS_PER_HOUR } from '../config';
+import { DEFAULT_MS_PER_DAY, HARD_CAP, SIM_V, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_YEAR } from '../config';
 import { checkSpec, type PawnSpec } from '../sim/create';
 import { NUDGES, heirsOf, resolveOf } from '../sim/player';
 import { ownedPawn } from '../sim/pawn';
@@ -19,6 +19,8 @@ import { roadPawns, siteStat } from '../sim/neigh';
 import type { SiteStat } from '../sim/routes';
 import type { SettlerMsg } from '../sim/settle';
 import { colonyHash, createColony, deserialize, serialize, step, type Colony, type Input } from '../sim/index';
+import { fullName, person } from '../sim/pawn';
+import { lookGet, lookPost, looksGone } from './asks';
 
 export interface KV {
   get(key: string): Promise<string | undefined | null>;
@@ -287,6 +289,21 @@ export class ColonyHost {
       const e = await this.queue({ ...((await req.json()) as Input), t: 0 });
       return json({ ok: true, at: e.t });
     }
+    if (internal && req.method === 'POST' && path === 'who') {
+      // the region's admin lists: who these colonists are (living, away or dead)
+      const b = (await req.json()) as { ids?: unknown[] };
+      const who: Record<string, { name: string; race: string; sex: number; age: number; alive: boolean }> = {};
+      for (const id of (b.ids ?? []).map(Number).slice(0, 500)) {
+        const p = person(this.c, id);
+        if (p) who[id] = { name: fullName(p), race: p.race, sex: p.sex, age: Math.floor((('died' in p ? p.died : this.c.tick) - p.born) / TICKS_PER_YEAR), alive: !('died' in p) };
+      }
+      return json({ who });
+    }
+    if (internal && req.method === 'POST' && path === 'mine') {
+      // the region asks which colonist a player has here (for a wish's context)
+      const b = (await req.json()) as { owner?: string };
+      return json({ id: (b.owner && ownedPawn(this.c, b.owner)?.id) || 0 });
+    }
     const c = this.c;
     const m = this.meta!;
     try {
@@ -321,6 +338,15 @@ export class ColonyHost {
             : await this.db.prepare('SELECT id, t, k, a, b, s, n FROM hl_events WHERE colony = ? AND id < ? ORDER BY id DESC LIMIT 200').bind(m.id, before).all();
           return json({ events: rows.results });
         }
+        if (path === 'look') {
+          // my own latest description of how my colonist looks, and its review
+          if (!this.db) return json({ error: 'Not available here.' }, 503);
+          const f = url.searchParams.get('f');
+          if (!isFounderId(f)) return json({ error: 'bad id' }, 400);
+          const h = await founderHash(f);
+          const out = await lookGet(this.db, m.id, h, this.o.now());
+          return json({ ...out.body, pawn: ownedPawn(c, h)?.id ?? 0 }, out.status);
+        }
         if (path === 'admin/status') {
           if (!this.admin(req)) return json({ error: 'forbidden' }, 403);
           return json({ ...this.state(), behind: this.target() - c.tick, dead: c.dead.length, foes: c.foes.length, owners: c.pawns.filter((p) => p.owner).length });
@@ -330,6 +356,21 @@ export class ColonyHost {
         const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
         if (!body) return json({ error: 'bad request' }, 400);
         if (path === 'join') return await this.join(req, body);
+        if (path === 'look') {
+          // describe how my colonist looks: read by a person, maybe drawn later (asks.ts)
+          if (!this.db) return json({ error: 'Not available here.' }, 503);
+          if (!isFounderId(body.f)) return json({ error: 'bad id' }, 400);
+          const h = await founderHash(body.f);
+          const p = ownedPawn(c, h);
+          if (!p) return json({ error: 'You have no living colonist here.' }, 409);
+          const ip = req.headers.get('cf-connecting-ip') ?? 'local';
+          const verify = this.o.verifyHuman;
+          const out = await lookPost(this.db, {
+            colony: m.id, pawn: p.id, owner: h, text: body.text, now: this.o.now(),
+            human: verify ? () => (typeof body.token === 'string' ? verify(body.token, ip) : Promise.resolve(false)) : undefined,
+          });
+          return json({ ...out.body, pawn: p.id }, out.status);
+        }
         if (path === 'act' || path === 'heir') {
           if (!isFounderId(body.f)) return json({ error: 'bad id' }, 400);
           const h = await founderHash(body.f);
@@ -360,6 +401,7 @@ export class ColonyHost {
           if (path === 'admin/wipe') {
             if (body.confirm !== 'wipe') return json({ error: 'confirm with {"confirm":"wipe"}' }, 400);
             this.c = null;
+            await looksGone(this.db, { colony: m.id }, this.o.now()).catch(() => undefined);
             await this.create(typeof body.seed === 'number' ? body.seed : undefined);
             return json({ ok: true, ...this.state() });
           }
