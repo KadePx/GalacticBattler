@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Hollow Lands isometric prototype</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0a0d14; overflow: hidden; font-family: system-ui, sans-serif; }
+      canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; cursor: grab; touch-action: none; }
+      #hud { position: fixed; left: 10px; top: 10px; padding: 6px 10px; border-radius: 8px; background: rgba(10, 13, 20, 0.78); color: #e8ecf5; font-size: 13px; line-height: 1.45; pointer-events: none; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="hud">loading…</div>
+    <script type="module" src="/src/hollowlands/dev/pixelIso.ts"></script>
+  </body>
+</html>
