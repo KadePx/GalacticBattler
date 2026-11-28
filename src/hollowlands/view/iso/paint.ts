@@ -15,7 +15,9 @@ export const PAL = {
 
 /** Roof colours by building family: [main, dark, light]. */
 function roofOf(k: string): [string, string, string] {
-  if (/shrine|school|tower|keep|gatehouse|barracks|motte|infirmary|printer/.test(k)) return ['#5d6a87', '#444d66', '#7482a0'];
+  // (a watchtower gets a flat stone top in the wall colours, not slate: slate read as a blue glass box at night)
+  if (/^tower/.test(k)) return [PAL.stone, PAL.stoneD, PAL.light];
+  if (/shrine|school|keep|gatehouse|barracks|motte|infirmary|printer/.test(k)) return ['#5d6a87', '#444d66', '#7482a0'];
   if (/hall|manor|townhouse|guard|gamehall/.test(k)) return ['#8c3a3a', '#6b2c34', '#a84a45'];
   if (/shack|stables|tannery|kiln|workshop|granary|store|pen|brewery/.test(k)) return ['#b58a4a', '#8c6738', '#cfa45c'];
   return [PAL.roof, PAL.roofD, PAL.roofL];
@@ -262,3 +264,57 @@ export function paintFigure(body: string, n: number): Pic {
 }
 
 export const seedOf = (b: Bld): number => Math.floor(hash(b.id, 5) * 1000);
+
+const hex = (n: number): string => '#' + n.toString(16).padStart(6, '0');
+
+/**
+ * Upright parts of scenes with no art yet (siege camp, tournament lists, fires, a sleeping baby), painted in
+ * the palette as small standing pictures. `n` picks a frame where the part moves (a flame).
+ */
+export function paintPart(kind: string, hue: number, n = 0): Pic {
+  const [cv, g] = canvas(34, 40);
+  const ax = 17;
+  const ay = 34;
+  const { poly } = space(g, ax, ay + HH);
+  const c = hex(hue);
+  const ink = PAL.ink;
+  if (kind === 'tent' || kind === 'pavilion') {
+    // a ridge tent across the tile (a pavilion: round-topped, striped, with a pennon)
+    const z = kind === 'pavilion' ? 22 : 16;
+    poly([[-1, -0.5, 0], [0, -0.5, 0], [-0.5, -0.5, z]], kind === 'pavilion' ? PAL.plaster : c, ink);
+    poly([[0, -0.5, 0], [0, -0.9, 0], [-0.5, -0.9, z], [-0.5, -0.5, z]], kind === 'pavilion' ? c : '#5a4430', ink);
+    poly([[-0.65, -0.5, 0], [-0.35, -0.5, 0], [-0.5, -0.5, 9]], ink);
+    if (kind === 'pavilion') {
+      for (const u of [-0.85, -0.25]) poly([[u, -0.5, 0], [u + 0.1, -0.5, 0], [u + 0.1, -0.5, 6], [u, -0.5, 6]], c);
+      g.fillStyle = PAL.wood; g.fillRect(ax - 4, 2, 1, 10); g.fillStyle = c; g.fillRect(ax - 3, 2, 6, 3);
+    }
+  } else if (kind === 'fire') {
+    // a ring of stones, logs and a flickering flame (four frames)
+    g.fillStyle = PAL.stoneD; for (let k = 0; k < 8; k++) g.fillRect(Math.round(ax + Math.cos(k * 0.785) * 7) - 1, Math.round(ay + Math.sin(k * 0.785) * 3.5) - 1, 3, 2);
+    g.fillStyle = PAL.wood; g.fillRect(ax - 5, ay - 1, 10, 2);
+    const h = [12, 14, 11, 15][n % 4];
+    g.fillStyle = '#f0702a'; g.beginPath(); g.moveTo(ax - 5, ay); g.lineTo(ax + ((n % 2) ? 1 : -1), ay - h); g.lineTo(ax + 5, ay); g.fill();
+    g.fillStyle = '#ffd25a'; g.beginPath(); g.moveTo(ax - 2, ay); g.lineTo(ax, ay - h * 0.6); g.lineTo(ax + 2, ay); g.fill();
+  } else if (kind === 'banner') {
+    g.fillStyle = PAL.plum; g.fillRect(ax, 2, 2, ay - 2);
+    g.fillStyle = c; g.fillRect(ax + 2, 3, 9, 7); g.fillRect(ax + 2, 10, 6, 2);
+    g.fillStyle = ink; g.fillRect(ax + 2, 3, 9, 1);
+  } else if (kind === 'post') {
+    g.fillStyle = PAL.wood; g.fillRect(ax - 1, ay - 10, 3, 10); g.fillStyle = ink; g.fillRect(ax - 1, ay - 10, 3, 1);
+  } else if (kind === 'ladder') {
+    g.fillStyle = '#8a6440';
+    for (let k = 0; k < 22; k++) { g.fillRect(ax - 4 + Math.round(k / 6), ay - k, 1, 1); g.fillRect(ax + 2 + Math.round(k / 6), ay - k, 1, 1); }
+    for (let k = 4; k < 22; k += 5) g.fillRect(ax - 4 + Math.round(k / 6), ay - k, 7, 1);
+  } else if (kind === 'ram') {
+    poly([[-1, -0.3, 6], [0, -0.3, 6], [0, -0.3, 14], [-1, -0.3, 14]], '#7a5a3a', ink);
+    poly([[-1.2, -0.45, 5], [0.2, -0.45, 5], [0.2, -0.45, 8], [-1.2, -0.45, 8]], '#6a4426', ink);
+    g.fillStyle = ink; g.fillRect(ax - 12, ay - 3, 4, 4); g.fillRect(ax + 6, ay - 3, 4, 4);
+  } else if (kind === 'bundle') {
+    // a swaddled baby
+    g.fillStyle = ink; g.fillRect(ax - 5, ay - 5, 10, 5);
+    g.fillStyle = PAL.plaster; g.fillRect(ax - 4, ay - 4, 8, 3);
+    g.fillStyle = '#f0c8a0'; g.fillRect(ax + 1, ay - 4, 3, 3);
+  }
+  crisp(g, 34, 40);
+  return picFromCanvas(cv, ax, ay, `part:${kind}:${hue}:${n}`);
+}

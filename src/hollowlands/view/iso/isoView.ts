@@ -28,9 +28,9 @@ import { drawSails, drawWheel } from '../techart';
 import { TS, lightOf, paletteAt } from '../tiles';
 import { actText } from '../words';
 import { Art, HH, HW, hash, opaque, stripsOf, type Pic } from './art';
-import { drawCamp, drawJoust, drawLists } from './flat';
+import { campParts, drawCamp, drawLists, joustRiders, listParts, type Part } from './flat';
 import { Ground } from './ground';
-import { PAL, doorOf, paintBlock, paintFigure, paintInside, paintSmall, paintWallTile, seedOf } from './paint';
+import { PAL, doorOf, paintBlock, paintFigure, paintInside, paintPart, paintSmall, paintWallTile, seedOf } from './paint';
 
 const CS = 16;
 const OPEN_AIR = new Set(['well', 'field', 'graveyard', 'pen']);
@@ -74,7 +74,7 @@ const GUEST_FOLK: Record<string, string> = {
 };
 
 /** Something in the sorted layer that a click can land on. */
-interface Obj { spr: Sprite; pic: Pic; ox: number; tile: number; bld?: number; grave?: number; pawn?: Id; guest?: number; /** faded in front of an open room: taps go through */ ghost?: boolean }
+interface Obj { spr: Sprite; pic: Pic; ox: number; tile: number; bld?: number; grave?: number; pawn?: Id; guest?: number; /** part of an open room (floor, walls, furniture): tested after people */ inner?: boolean; /** faded in front of an open room: taps go through */ ghost?: boolean }
 
 interface Facade { b: Bld; key: string; pic: Pic; strips: Obj[]; top: number; cx: number; rect: [number, number, number, number] }
 interface Inside { key: string; pic: Pic; objs: Obj[] }
@@ -142,6 +142,10 @@ export class IsoView {
   /** dev: how walls running straight down the screen are drawn: 'quarter', 'full' or 'peak' (?diag=) */
   diagMode = DIAG_MODE;
   private glowG = new Map<number, Graphics>();
+  private sceneObjs: Obj[] = [];
+  private sceneKey = '';
+  private sceneFires: Part[] = [];
+  private dyn: Sprite[] = [];
   private winG = new Map<number, Graphics>();
   private winLayer = new Container();
   private insideCount = new Map<number, number>();
@@ -155,7 +159,6 @@ export class IsoView {
   private campKey = '';
   private lists = new Graphics();
   private listsKey = '';
-  private joust = new Graphics();
 
   private fx = new Fx();
   private fxWork = new Graphics();
@@ -226,7 +229,7 @@ export class IsoView {
     for (const f of [this.flatLow, this.flatTop, this.flatLit]) f.setFromMatrix(flat);
     // (the classic scene drawings are laid flat UNDER the world, so they never cover a building in front of them;
     // the classic lamplit windows (Life's lit layer) are not shown: closed buildings light their own, see glows())
-    this.flatLow.addChild(this.natGround, this.lifeFloor, this.streetGround, this.streetLow, this.camp, this.lists, this.lifeLayer, this.joust, this.streetTop, this.fxWork, this.fxSky, this.natSky);
+    this.flatLow.addChild(this.natGround, this.lifeFloor, this.streetGround, this.streetLow, this.camp, this.lists, this.lifeLayer, this.streetTop, this.fxWork, this.fxSky, this.natSky);
     // (the classic lamp and fire glows, laid flat, showed as dashes over roofs: the pixel view lights lamps and fires itself)
     this.night.blendMode = 'multiply';
     this.lightLayer.blendMode = 'add';
@@ -271,6 +274,13 @@ export class IsoView {
     this.sails = [];
     this.sailKey = '';
     this.campKey = '';
+    for (const g of this.glowG.values()) g.destroy();
+    this.glowG.clear();
+    for (const g of this.winG.values()) g.destroy();
+    this.winG.clear();
+    for (const o of this.sceneObjs) this.dropObj(o);
+    this.sceneObjs = [];
+    this.sceneKey = '';
     this.listsKey = '';
     this.bldSig = '';
     this.openAmt.clear();
@@ -694,13 +704,13 @@ export class IsoView {
       if (!have || have.key !== key) {
         this.dropInside(b.id);
         const pic = paintInside(c, b, site);
-        const objs = this.slices(pic, b, false, { tile: b.y * W + b.x, bld: b.id });
+        const objs = this.slices(pic, b, false, { tile: b.y * W + b.x, bld: b.id, inner: true });
         for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
           const i = y * W + x;
           if (c.sb[i] !== b.id) continue;
           const s = c.st[i];
           const fp = this.art.furniture(s, i) ?? (s >= B.MILLSTONE && s <= B.PRESS && s !== B.SAILS && s !== B.WHEEL ? this.art.paint(`small:tech:${s}`, () => paintSmall('tech', s)) : s === B.RELIC ? this.art.paint('small:relic', () => paintSmall('relic')) : undefined);
-          if (fp) objs.push(this.stand(fp, x + 0.5, y + 0.5, x + y + 1.1, { tile: i, bld: b.id }));
+          if (fp) objs.push(this.stand(fp, x + 0.5, y + 0.5, x + y + 1.1, { tile: i, bld: b.id, inner: true }));
         }
         this.insides.set(b.id, { key, pic, objs });
       }
@@ -859,6 +869,12 @@ export class IsoView {
         if (sp.alpha < 0.5 || sp.zIndex <= d || fx < sp.x || fx >= sp.x + sp.width) continue;
         if (opaque(o.pic, o.ox + fx - sp.x, fy - sp.y)) return true;
       }
+    }
+    // the town wall, the castle's curtain and its towers
+    for (const o of this.walls) {
+      const sp = o.spr;
+      if (!sp.visible || sp.zIndex <= d || fx < sp.x || fx >= sp.x + sp.width || fy < sp.y || fy >= sp.y + sp.height) continue;
+      if (opaque(o.pic, o.ox + fx - sp.x, fy - sp.y)) return true;
     }
     return false;
   }
@@ -1104,8 +1120,10 @@ export class IsoView {
       // the picture (fixed per trade), facing the way they walk
       if (v.picKey === '' || c.tick % 20 === p.id % 20) {
         const fp = this.folkPic(c, p);
-        if (!fp) { v.hidden = true; v.picKey = ''; v.root.visible = false; v.label.visible = false; v.over.visible = false; if (p.id === this.selected) sel = v; if (p.id === this.mineId) mine = v; continue; }
-        if (fp.key !== v.picKey) { v.picKey = fp.key; v.pic = fp.pic; }
+        if (!fp && !(asleep || p.id === this.selected)) { v.hidden = true; v.picKey = ''; v.root.visible = false; v.label.visible = false; v.over.visible = false; if (p.id === this.selected) sel = v; if (p.id === this.mineId) mine = v; continue; }
+        // a baby asleep (or the one you picked) shows as a small swaddled bundle; awake, they are carried
+        if (!fp) { v.picKey = 'bundle'; v.pic = this.art.paint('part:bundle', () => paintPart('bundle', 0)); }
+        else if (fp.key !== v.picKey) { v.picKey = fp.key; v.pic = fp.pic; }
       }
       // the animated figure (B10) for their trade or age, when there is one: walk frames by the distance walked,
       // facing the way they go; the work loop at their own work; sitting and sleeping where drawn; else standing
@@ -1113,9 +1131,10 @@ export class IsoView {
       const fig = this.figureOf(c, p);
       let pic: Pic;
       let hop = 0;
-      let laid = asleep;
+      let laid = asleep && v.picKey !== 'bundle';
       let face = at.dx < 0 ? -1 : at.dx > 0 ? 1 : ((p.id >> 1) & 1 ? 1 : -1);
-      if (moving && (at.dx || at.dy)) v.dir = at.dy > 0 || (at.dy === 0 && at.dx > 0) ? (at.dx >= 0 ? 'south-east' : 'south-west') : at.dx >= 0 ? 'north-east' : 'north-west';
+      // (facing comes from the pawn's own state, so every browser shows the same: the step being walked, else the last step of the walk)
+      v.dir = moving && (at.dx || at.dy) ? screenDir(at.dx, at.dy) : standDir(p, c.w);
       const fpic = fig ? this.figurePic(fig, p, moving, at.f, v.dir, tf, asleep) : null;
       if (fpic) {
         pic = fpic.pic;
@@ -1460,16 +1479,81 @@ export class IsoView {
     for (const s of this.sails) s.g.rotation += dt * (s.mill ? 0.0012 : 0.0006 * wind);
   }
 
-  /** A besieging host's camp and the tournament lists: classic drawings laid flat for now. */
+  /**
+   * A besieging host's camp, the tournament lists, fires and carts: the ground (trodden earth, sand, the tilt's
+   * cloth) stays a flat drawing under the world; what stands up (tents, pavilions, banners, posts, ladders, the
+   * ram, cook fires, the riders of a course, flames over burning tiles, carts on the roads) stands in the
+   * depth-sorted layer as pixel placeholders.
+   */
   private syncCamp(c: Colony, tf: number): void {
     const sg = c.siege && c.siege.phase < 2 ? c.siege : undefined;
     const ck = sg ? `${sg.band}|${sg.x},${sg.y}|${sg.ladders}|${sg.ram}|${sg.phase}` : '';
-    if (ck !== this.campKey) { this.campKey = ck; if (sg) drawCamp(this.camp, sg); else this.camp.clear(); }
     const tn = c.nb?.tn;
     const on = tn && tn.x >= 0 ? tn : undefined;
     const lk = on ? `${on.day}|${on.x},${on.y},${on.h}|${on.kn.length}` : '';
+    if (ck !== this.campKey) { this.campKey = ck; if (sg) drawCamp(this.camp, sg); else this.camp.clear(); }
     if (lk !== this.listsKey) { this.listsKey = lk; if (on) drawLists(this.lists, on); else this.lists.clear(); }
-    if (on) drawJoust(this.joust, on, tf, this.time); else this.joust.clear();
+    if (ck + '#' + lk !== this.sceneKey) {
+      this.sceneKey = ck + '#' + lk;
+      for (const o of this.sceneObjs) this.dropObj(o);
+      this.sceneObjs = [];
+      const parts: Part[] = [...(sg ? campParts(sg) : []), ...(on ? listParts(on) : [])];
+      for (const q of parts) {
+        if (q.k === 'fire') continue; // (the fires flicker: drawn each frame below)
+        const pic = this.art.paint(`part:${q.k}:${q.hue}`, () => paintPart(q.k, q.hue));
+        this.sceneObjs.push(this.stand(pic, q.X, q.Y, q.X + q.Y + 0.05, { tile: Math.floor(q.Y) * c.w + Math.floor(q.X) }));
+      }
+      this.sceneFires = parts.filter((q) => q.k === 'fire');
+    }
+    // things that move: flames, riders, carts (a pool of plain sprites, reused frame to frame)
+    let n = 0;
+    const put = (pic: Pic, X: number, Y: number, z: number, rot = 0): void => {
+      let sp = this.dyn[n];
+      if (!sp) { sp = new Sprite(); this.world.addChild(sp); this.dyn[n] = sp; }
+      n++;
+      sp.texture = pic.tex;
+      sp.visible = true;
+      sp.rotation = rot;
+      sp.position.set(Math.round(this.sx(X, Y) - pic.ax), Math.round(this.sy(X, Y) - pic.ay));
+      sp.zIndex = z;
+    };
+    const flick = Math.floor(tf * 24);
+    const t = this.viewT;
+    for (const q of this.sceneFires) put(this.art.paint(`part:fire:0:${(flick + q.n) % 4}`, () => paintPart('fire', 0, (flick + q.n) % 4)), q.X, q.Y, q.X + q.Y + 0.05);
+    const nat = c.nat;
+    if (nat?.fire.length && (!nat.wf || tf >= nat.wf.t0)) {
+      for (let j = 0; j < nat.fire.length && n < 160; j += 2) {
+        const i = nat.fire[j];
+        const X = (i % c.w) + 0.5;
+        const Y = Math.floor(i / c.w) + 0.5;
+        if (X < t.x0 || X > t.x1 || Y < t.y0 || Y > t.y1) continue;
+        put(this.art.paint(`part:fire:0:${(flick + i) % 4}`, () => paintPart('fire', 0, (flick + i) % 4)), X, Y, X + Y + 0.05);
+      }
+    }
+    if (on) {
+      for (const r of joustRiders(on, tf)) {
+        const knight = this.art.key('folk', 'knight', r.hue) ?? this.art.paint('fig:knight', () => paintFigure('#8a929d', 1));
+        if (r.down) { put(knight, r.X, r.Y, r.X + r.Y + 0.1, -Math.PI / 2); continue; }
+        const horse = this.art.key('folk', 'herd:horse');
+        const right = (on.h ? r.dir : -r.dir) > 0;
+        if (horse) put(right ? horse : this.art.mirror(horse), r.X, r.Y, r.X + r.Y + 0.1);
+        const kp = right ? knight : this.art.mirror(knight);
+        put(kp, r.X, r.Y - 0.01, r.X + r.Y + 0.11);
+        const sp = this.dyn[n - 1];
+        sp.y -= 10;
+      }
+    }
+    // carts on the roads (Life moves them; drawn here as the cart picture, facing the way they go)
+    const cart = this.art.key('prop', 'cart');
+    if (cart) for (const ch of this.lifeLayer.children) {
+      if (!ch.visible || n > 220) continue;
+      const X = ch.x / TS;
+      const Y = ch.y / TS;
+      const dx = Math.cos(ch.rotation) - Math.sin(ch.rotation);
+      put(dx >= 0 ? cart : this.art.mirror(cart), X, Y, X + Y + 0.06);
+    }
+    this.lifeLayer.visible = false;
+    for (let k = n; k < this.dyn.length; k++) this.dyn[k].visible = false;
   }
 
   private placeLabels(): void {
@@ -1703,10 +1787,12 @@ export class IsoView {
     const kids = this.world.children;
     const slack = Math.max(1, Math.round(3 / s));
     let hit: Obj | undefined;
-    for (let i = kids.length - 1; i >= 0 && !hit; i--) {
+    // first everything but the open room's own floor and furniture (a table drawn in front of someone sitting
+    // at it must not take the tap), then the room
+    for (let pass = 0; pass < 2 && !hit; pass++) for (let i = kids.length - 1; i >= 0 && !hit; i--) {
       const k = kids[i];
       const o = this.objs.get(k);
-      if (!o || !k.visible || k.alpha < 0.3 || o.ghost) continue;
+      if (!o || !k.visible || k.alpha < 0.3 || o.ghost || !!o.inner !== (pass === 1)) continue;
       // people and visitors are small: forgive a near miss
       const loose = o.pawn !== undefined || o.guest !== undefined;
       let lx: number;
@@ -1817,6 +1903,26 @@ export class IsoView {
       wheel = 0;
     }, { passive: false });
   }
+}
+
+/** The screen direction of a step whose screen offsets are (dx, dy) in half-tile units. */
+function screenDir(dx: number, dy: number): string {
+  return dy > 0 || (dy === 0 && dx > 0) ? (dx >= 0 ? 'south-east' : 'south-west') : dx >= 0 ? 'north-east' : 'north-west';
+}
+
+/** Which way someone standing faces: the last step of the walk that brought them, else where they came from, else a steady pick. */
+function standDir(p: Pawn, W: number): string {
+  const a = p.act;
+  let dx = 0;
+  let dy = 0;
+  if (a.path && a.path.length > 1) {
+    const i0 = a.path[a.path.length - 2];
+    const i1 = a.path[a.path.length - 1];
+    dx = (i1 % W) - (i0 % W);
+    dy = Math.floor(i1 / W) - Math.floor(i0 / W);
+  } else { dx = a.tx - a.sx; dy = a.ty - a.sy; }
+  if (!dx && !dy) return ['south', 'south-east', 'south-west', 'east', 'west'][p.id % 5];
+  return screenDir(dx - dy, dx + dy);
 }
 
 /** Which face of a watermill its wheel is on ('E', 'S', or '' for the hidden faces). */
