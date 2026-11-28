@@ -12,6 +12,7 @@ import { Application, Container, Graphics, Matrix, Point, Rectangle, Sprite, Tex
 import { TICKS_PER_DAY, TICKS_PER_HOUR } from '../../config';
 import { cells, CROPS, HOMES, shapeOf, TPL } from '../../sim/data/buildings';
 import { TOOL_FOR } from '../../sim/jobs';
+import { PROFS } from '../../sim/data/professions';
 import { marketOpen, cartSlots } from '../../sim/market';
 import { NB_INFO } from '../../sim/neigh';
 import { STAGE, stage } from '../../sim/pawn';
@@ -48,6 +49,24 @@ const SKY: number[][] = [
 ];
 const WX: number[][] = [[1, 1, 1, 0, 0], [0.93, 0.94, 0.96, 0.03, 0.02], [0.82, 0.86, 0.92, 0.1, 0.06], [0.64, 0.68, 0.78, 0.28, 0.1], [0.95, 0.97, 1, 0.03, 0.1], [0.92, 0.94, 0.95, 0.06, 0.28]];
 
+/** Trades that share a figure. */
+const FIG_OF: Record<string, string> = { baker: 'baker-cook', cook: 'baker-cook', builder: 'carpenter-builder', carpenter: 'carpenter-builder', miner: 'miner-mason', mason: 'miner-mason' };
+/** The work loop of each figure (by 'figure:trade' where one body has two). */
+const WORK_VERB: Record<string, string> = {
+  'baker-cook:baker': 'work-kneading', 'baker-cook:cook': 'work-stirring', 'carpenter-builder:builder': 'work-hammering', 'carpenter-builder:carpenter': 'work-sawing',
+  'baker-cook': 'work-kneading', 'carpenter-builder': 'work-hammering', 'miner-mason': 'work-mining',
+  bard: 'work-playing', brewer: 'work-brewing', butcher: 'work-chopping', dyer: 'work-stirring', farmer: 'work-hoeing', fisher: 'work-fishing', glazier: 'work-blowing',
+  gravedigger: 'work-digging', guard: 'work-standguard', healer: 'work-tending', herbalist: 'work-picking', herder: 'work-tending', hunter: 'work-drawing',
+  jeweller: 'work-examining', lorekeeper: 'work-reading', midwife: 'work-rocking', miller: 'work-heaving', potter: 'work-shaping', priest: 'work-praying',
+  printer: 'work-pulling', quartermaster: 'work-checking', ratcatcher: 'work-catching', scout: 'work-keeping', smith: 'work-hammering', tanner: 'work-scraping',
+  tavernkeeper: 'work-serving', weaver: 'work-spinning', woodcutter: 'work-chopping',
+  // those with no trade: at any work
+  'ruler-man': 'work-addressing', 'ruler-woman': 'work-addressing', 'teen-boy': 'work-carrying', 'teen-girl': 'work-sweeping', 'unskilled-man': 'work-hauling', 'unskilled-woman': 'work-hauling',
+  'child-boy': 'work-playing', 'child-girl': 'work-playing', 'elder-man': 'work-resting', 'elder-woman': 'work-resting',
+};
+/** What they do sitting down, where the figure has a sitting pose. */
+const SITTING = new Set(['eat', 'relax', 'drink', 'listen', 'chess', 'dice', 'read', 'rest', 'mourn', 'stargaze']);
+
 /** Who a visitor is drawn as, by kind. */
 const GUEST_FOLK: Record<string, string> = {
   merchant: 'quartermaster', minstrel: 'bard', pilgrim: 'monk', refugee: 'traveller', wizard: 'wizard', taxman: 'crier', hunter: 'crossbowman', guard: 'guard',
@@ -62,7 +81,7 @@ interface Inside { key: string; pic: Pic; objs: Obj[] }
 
 interface PawnV {
   root: Container; spr: Sprite; held: Graphics; heldKey: string; over: Container; bubble: Graphics; bubbleKey: string; mark: Graphics; markKey: string;
-  act: Graphics; actKey: string; pin: Graphics; label: Text; behind?: boolean; picKey: string; pic: Pic; obj: Obj; stamp: number; X: number; Y: number; hidden: boolean; asleep: boolean; moving: boolean;
+  act: Graphics; actKey: string; pin: Graphics; label: Text; behind?: boolean; dir?: string; picKey: string; pic: Pic; obj: Obj; stamp: number; X: number; Y: number; hidden: boolean; asleep: boolean; moving: boolean;
 }
 interface GuestV { root: Container; spr: Sprite; obj: Obj; pic: Pic; label: Text; talk: Text; key: string; sayKey: string; stamp: number; X: number; Y: number; face: number }
 interface CritV { root: Container; spr?: Sprite; g?: Graphics; stamp: number; face: number; hp?: number; flash?: number }
@@ -867,7 +886,8 @@ export class IsoView {
     for (const [id, f] of this.facades) {
       let g = this.glowG.get(id);
       const n = inside.get(id) ?? 0;
-      const lit = dark > 0.12 && awake.has(id) && (this.openAmt.get(id) ?? 0) < 0.5;
+      // (not on a building gone thin in front of an open room)
+      const lit = dark > 0.12 && awake.has(id) && (this.openAmt.get(id) ?? 0) < 0.5 && !(f.strips[0]?.ghost);
       const pips = n > 0 && z >= 1.5 && (this.openAmt.get(id) ?? 0) < 0.5;
       let wg = this.winG.get(id);
       if (!lit && !pips) { if (g) g.visible = false; if (wg) wg.visible = false; continue; }
@@ -882,7 +902,7 @@ export class IsoView {
         this.winLayer.addChild(wg);
         this.winG.set(id, wg);
       }
-      const key = `${lit ? Math.round(dark * 10) : 0}|${pips ? Math.min(6, n) : 0}`;
+      const key = `${lit ? Math.round(dark * 10) : 0}|${pips ? Math.min(6, n) : 0}|${f.strips[0]?.ghost ? 1 : 0}`;
       if ((g as unknown as { k?: string }).k !== key) {
         (g as unknown as { k?: string }).k = key;
         g.clear();
@@ -895,12 +915,12 @@ export class IsoView {
           const F = [this.sx(b.x + b.w, b.y + b.h), this.sy(b.x + b.w, b.y + b.h)];
           const R = [this.sx(b.x + b.w, b.y), this.sy(b.x + b.w, b.y)];
           for (const [p, q] of [[L, F], [F, R]]) {
-            for (let k = 1; k < 4; k++) {
-              const u = k / 4;
+            for (let k = 1; k < 3; k++) {
+              const u = k / 3;
               const x = p[0] + (q[0] - p[0]) * u;
               const y = p[1] + (q[1] - p[1]) * u - 20;
-              wg.rect(Math.round(x) - 2, Math.round(y) - 3, 4, 5).fill({ color: 0xffc46a, alpha: a + 0.3 });
-              wg.circle(x, y, 7).fill({ color: 0xffa040, alpha: a * 0.3 });
+              wg.rect(Math.round(x) - 1, Math.round(y) - 2, 3, 4).fill({ color: 0xffc46a, alpha: a + 0.25 });
+              wg.circle(x, y, 5).fill({ color: 0xffa040, alpha: a * 0.25 });
             }
           }
         }
@@ -923,7 +943,7 @@ export class IsoView {
   }
 
   /** Where a colonist is at fractional tick tf (tile coords, centres at +0.5), and how far along their walk. */
-  private place(p: Pawn, tf: number): { X: number; Y: number; moving: boolean; f: number; dx: number } {
+  private place(p: Pawn, tf: number): { X: number; Y: number; moving: boolean; f: number; dx: number; dy: number } {
     const a = p.act;
     const W = this.c.w;
     if (a.path && a.path.length > 1 && tf < a.ta && a.ta > a.t0) {
@@ -931,9 +951,57 @@ export class IsoView {
       const i = Math.min(a.path.length - 2, Math.floor(f));
       const u = f - i;
       const x0 = a.path[i] % W, y0 = (a.path[i] - x0) / W, x1 = a.path[i + 1] % W, y1 = (a.path[i + 1] - x1) / W;
-      return { X: x0 + (x1 - x0) * u + 0.5, Y: y0 + (y1 - y0) * u + 0.5, moving: true, f, dx: x1 - x0 - (y1 - y0) };
+      return { X: x0 + (x1 - x0) * u + 0.5, Y: y0 + (y1 - y0) * u + 0.5, moving: true, f, dx: x1 - x0 - (y1 - y0), dy: x1 - x0 + (y1 - y0) };
     }
-    return { X: a.tx + 0.5, Y: a.ty + 0.5, moving: false, f: 0, dx: 0 };
+    return { X: a.tx + 0.5, Y: a.ty + 0.5, moving: false, f: 0, dx: 0, dy: 0 };
+  }
+
+  /** Which animated figure (B10) stands for a colonist, or '' (babies are carried; no art: the old sprite). */
+  private figureOf(c: Colony, p: Pawn): string {
+    const st = stage(c, p);
+    if (st === STAGE.BABY) return '';
+    const sx = p.sex ? 'man' : 'woman';
+    let f: string;
+    if (st === STAGE.CHILD) f = p.sex ? 'child-boy' : 'child-girl';
+    else if (st === STAGE.TEEN) f = p.sex ? 'teen-boy' : 'teen-girl';
+    else if (c.gov?.ruler === p.id) f = `ruler-${sx}`;
+    else if (p.prof) f = FIG_OF[p.prof] ?? p.prof;
+    else if (st === STAGE.ELDER) f = `elder-${sx}`;
+    else f = `unskilled-${sx}`;
+    return this.art.has('person', `${f}/face/south`) ? f : '';
+  }
+
+  /** The frame of a figure for this moment: walk, work loop, sit, sleep or standing. */
+  private figurePic(fig: string, p: Pawn, moving: boolean, along: number, dir: string | undefined, tf: number, asleep: boolean): { pic: Pic; lying: boolean } | null {
+    const art = this.art;
+    const a = p.act;
+    const at = (pose: string, n: number): Pic | undefined => art.key('person', `${fig}/${pose}/${n}`);
+    const d = dir ?? 'south';
+    if (moving) {
+      // 8 frames over two tiles walked; the other two diagonals are the mirror
+      const n = Math.floor(along * 4) % 8;
+      const se = d === 'south-east' || d === 'south-west';
+      const pic = at(se ? 'walk-se' : 'walk-ne', n);
+      if (pic) return { pic: d === 'south-west' || d === 'north-west' ? art.mirror(pic) : pic, lying: false };
+    }
+    const settled = tf >= a.ta;
+    // once through and hold the last frame (sitting down, lying down)
+    const once = (pose: string): Pic | undefined => at(pose, Math.max(0, Math.min(7, Math.floor((tf - a.ta) * 48))));
+    if (asleep) { const pic = once('sleep'); if (pic) return { pic, lying: true }; }
+    else if (settled) {
+      const verb = WORK_VERB[`${fig}:${p.prof}`] ?? WORK_VERB[fig];
+      const loop = (pose: string): Pic | undefined => at(pose, Math.floor(tf * 48 + p.id) % 8);
+      let pic: Pic | undefined;
+      const trade = !!PROFS[p.prof] && !/^(ruler|teen|unskilled|child|elder)/.test(fig);
+      if (a.k === 'work' && verb && (trade ? a.w === PROFS[p.prof].work : true)) pic = loop(verb);
+      else if (a.k === 'play' && fig.startsWith('child')) pic = loop('work-playing');
+      else if ((a.k === 'music' || a.k === 'perform') && fig === 'bard') pic = loop('work-playing');
+      else if ((a.k === 'relax' || a.k === 'idle' || a.k === 'rest') && fig.startsWith('elder')) pic = loop('work-resting');
+      else if (SITTING.has(a.k)) pic = once('sit');
+      if (pic) return { pic, lying: false };
+    }
+    const pic = art.key('person', `${fig}/face/${d}`) ?? art.key('person', `${fig}/face/south`);
+    return pic ? { pic, lying: false } : null;
   }
 
   /** The picture for a colonist: their trade's, or their age's, or a plain one; babies are carried. */
@@ -1039,26 +1107,42 @@ export class IsoView {
         if (!fp) { v.hidden = true; v.picKey = ''; v.root.visible = false; v.label.visible = false; v.over.visible = false; if (p.id === this.selected) sel = v; if (p.id === this.mineId) mine = v; continue; }
         if (fp.key !== v.picKey) { v.picKey = fp.key; v.pic = fp.pic; }
       }
-      const face = at.dx < 0 ? -1 : at.dx > 0 ? 1 : ((p.id >> 1) & 1 ? 1 : -1);
-      const pic = face < 0 ? this.art.mirror(v.pic) : v.pic;
+      // the animated figure (B10) for their trade or age, when there is one: walk frames by the distance walked,
+      // facing the way they go; the work loop at their own work; sitting and sleeping where drawn; else standing
+      // facing the way they last walked. Frames come from state and tick only.
+      const fig = this.figureOf(c, p);
+      let pic: Pic;
+      let hop = 0;
+      let laid = asleep;
+      let face = at.dx < 0 ? -1 : at.dx > 0 ? 1 : ((p.id >> 1) & 1 ? 1 : -1);
+      if (moving && (at.dx || at.dy)) v.dir = at.dy > 0 || (at.dy === 0 && at.dx > 0) ? (at.dx >= 0 ? 'south-east' : 'south-west') : at.dx >= 0 ? 'north-east' : 'north-west';
+      const fpic = fig ? this.figurePic(fig, p, moving, at.f, v.dir, tf, asleep) : null;
+      if (fpic) {
+        pic = fpic.pic;
+        laid = asleep && !fpic.lying;
+        face = 1;
+      } else {
+        pic = face < 0 ? this.art.mirror(v.pic) : v.pic;
+        // a two-frame hop while walking, in step with the walk itself
+        hop = moving && Math.floor(at.f * 2) % 2 === 1 ? 1 : 0;
+      }
       v.obj.pic = pic;
       if (v.spr.texture !== pic.tex) v.spr.texture = pic.tex;
-      // a two-frame hop while walking, in step with the walk itself
-      const hop = moving && Math.floor(at.f * 2) % 2 === 1 ? 1 : 0;
-      const dance = !moving && ((p.act.k === 'attend' && c.gath?.k === 'festival') || (p.act.k === 'play' && stage(c, p) === STAGE.CHILD)) && tf >= p.act.ta && Math.floor(tf * 3 + p.id) % 2 === 0 ? 1 : 0;
+      const dance = !fpic && !moving && ((p.act.k === 'attend' && c.gath?.k === 'festival') || (p.act.k === 'play' && stage(c, p) === STAGE.CHILD)) && tf >= p.act.ta && Math.floor(tf * 3 + p.id) % 2 === 0 ? 1 : 0;
       v.spr.position.set(-pic.ax, -pic.ay - hop - dance);
       v.spr.rotation = 0;
-      if (asleep) { v.spr.rotation = -Math.PI / 2; v.spr.position.set(-pic.ay + 2, pic.ax - 6); }
+      if (laid) { v.spr.rotation = -Math.PI / 2; v.spr.position.set(-pic.ay + 2, pic.ax - 6); }
       const px = Math.round(this.sx(X, Y));
       const py = Math.round(this.sy(X, Y));
       v.root.position.set(px, py);
-      v.root.zIndex = X + Y + 0.02;
+      // (asleep in a bed: over the bed, not under it)
+      v.root.zIndex = X + Y + (asleep && (c.st[tile] === B.BED || c.st[tile] === B.COT || c.st[tile] === B.STRAW) ? 0.2 : 0.02);
       v.root.visible = !v.hidden;
       // someone standing behind a closed building: their picture goes behind it, and so do their name and icons
       v.behind = !v.hidden && this.behindBuilding(X, Y);
       v.over.visible = !v.hidden && !v.behind;
       // in hand: the tool for the work, a weapon in a fight, a guard's spear
-      const hk = v.hidden || asleep || stage(c, p) <= 1 || p.brk?.k === 'seized' ? '' : p.act.k === 'trek' ? trekHeld(c, p) : heldFor(p, this.blds);
+      const hk = v.hidden || asleep || stage(c, p) <= 1 || p.brk?.k === 'seized' ? '' : p.act.k === 'trek' ? trekHeld(c, p) : fig && p.act.k !== 'fight' && p.act.k !== 'lamps' && p.act.k !== 'duel' ? '' : heldFor(p, this.blds);
       if (hk !== v.heldKey) { v.heldKey = hk; drawHeld(v.held, hk); }
       v.held.visible = !!hk;
       if (hk) {

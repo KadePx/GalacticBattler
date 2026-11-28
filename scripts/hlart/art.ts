@@ -33,7 +33,7 @@ const SHEET_MAX_H = 2048;
 /** One line of art.json: a source picture and what it stands for. */
 export interface Item {
   file: string;
-  kind: 'building' | 'prop' | 'furniture' | 'folk' | 'base' | 'ground' | 'wall' | 'misc';
+  kind: 'building' | 'prop' | 'furniture' | 'folk' | 'person' | 'base' | 'ground' | 'wall' | 'misc';
   /** sim building keys, trade keys ("smith", "farmer/f", "child/m"), herd keys ("herd:cow") or named props */
   keys?: string[];
   /** sim tile codes (names in B) this picture stands for */
@@ -118,7 +118,7 @@ function importDir(dir: string, set: string, list: ListFile, only: Set<string> |
   const walk = (d: string, depth: number): void => {
     for (const n of readdirSync(d).sort()) {
       const p = join(d, n);
-      if (statSync(p).isDirectory()) { if (depth < 1) { for (const [k, v] of notesSizes(p)) if (!sizes.has(k)) sizes.set(k, v); walk(p, depth + 1); } continue; }
+      if (statSync(p).isDirectory()) { if (depth < 4) { for (const [k, v] of notesSizes(p)) if (!sizes.has(k)) sizes.set(k, v); walk(p, depth + 1); } continue; }
       if (extname(n).toLowerCase() !== '.png' || /^check|^sheet|^contact/i.test(n)) continue;
       if (only && !only.has(basename(n, '.png')) && !only.has(n)) continue;
       const rel = relative(dir, p).replace(/\\/g, '/');
