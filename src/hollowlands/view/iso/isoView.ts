@@ -8,7 +8,7 @@
 // in the art's palette. The view only ever reads the colony: everything here comes from state and
 // tick, so two browsers show the same town.
 
-import { Application, Container, Graphics, Matrix, Rectangle, Sprite, Text, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Matrix, Point, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import { TICKS_PER_DAY, TICKS_PER_HOUR } from '../../config';
 import { cells, CROPS, HOMES, shapeOf, TPL } from '../../sim/data/buildings';
 import { TOOL_FOR } from '../../sim/jobs';
@@ -118,6 +118,8 @@ export class IsoView {
   private stairTex = new Map<string, Texture>();
   /** building kinds drawn with the door on another face than the sim's (no picture fits both): for the report */
   doorMiss = new Set<string>();
+  /** the static check ran this frame: per-frame keys (signs, sails, market, piles) are rebuilt only then */
+  private checked = false;
   /** dev: how walls running straight down the screen are drawn: 'quarter', 'full' or 'peak' (?diag=) */
   diagMode = DIAG_MODE;
   private glowG = new Map<number, Graphics>();
@@ -140,6 +142,7 @@ export class IsoView {
   private fxWork = new Graphics();
   private fxSky = new Graphics();
   private fxPawns: FxPawn[] = [];
+  private fxPool: FxPawn[] = [];
   private nat = new NatureView();
   private natGround = new Graphics();
   private natSky = new Graphics();
@@ -332,6 +335,7 @@ export class IsoView {
     if (!force && (c.tick === this.lastTick || this.time - this.lastCheck < 250)) return;
     this.lastTick = c.tick;
     this.lastCheck = this.time;
+    this.checked = true;
     const season = Math.floor(paletteAt(c.tick).key / 2);
     const seasonChanged = season !== this.season;
     this.season = season;
@@ -428,7 +432,9 @@ export class IsoView {
       const rows = TPL[shapeOf(b)]?.rows ?? [];
       const n = Math.floor(hash(b.id, 11) * 64);
       // (a building with its own picture, like the castle gatehouse, stands even without plain walls)
-      const real = b.built ? this.art.building(b.k, b.w, b.h, n, doorOf(c, b).face) : undefined;
+      // (a watermill is matched by its wheel instead of its door: the pictures have the wheel on the east wall)
+      const face = b.k === 'watermill' ? wheelFace(b) : doorOf(c, b).face;
+      const real = b.built ? this.art.building(b.k, b.w, b.h, n, face) : undefined;
       if (real && !real.doorOk) this.doorMiss.add(b.k);
       if (!real && !rows.some((r) => r.includes('#'))) continue;
       if (!b.built) {
@@ -692,6 +698,7 @@ export class IsoView {
     const t0 = performance.now();
     if (c !== this.c) this.setColony(c);
     this.time += dt;
+    this.checked = false;
     this.refreshStatic(false);
     this.stepCamera(dt);
     this.viewBounds();
@@ -1019,7 +1026,11 @@ export class IsoView {
       v.obj.tile = tile;
       const inB = this.covered[tile] ? c.sb[tile] : 0;
       v.hidden = !!inB && this.facades.has(inB) && (this.openAmt.get(inB) ?? 0) < 0.5;
-      list.push({ id: p.id, x: X * TS, y: Y * TS, size: 1, moving, k: p.act.k, w: p.act.w, ta: p.act.ta, tx: p.act.tx, ty: p.act.ty, d: p.act.d, b: p.act.b, kid: p.act.k === 'play' && stage(c, p) === STAGE.CHILD, why: p.act.why });
+      // (one record per person, reused frame to frame)
+      const fp0 = this.fxPool[list.length] ?? (this.fxPool[list.length] = { id: 0, x: 0, y: 0, size: 1, moving: false, k: '', ta: 0, tx: 0, ty: 0, why: '' });
+      fp0.id = p.id; fp0.x = X * TS; fp0.y = Y * TS; fp0.moving = moving; fp0.k = p.act.k; fp0.w = p.act.w; fp0.ta = p.act.ta; fp0.tx = p.act.tx; fp0.ty = p.act.ty;
+      fp0.d = p.act.d; fp0.b = p.act.b; fp0.kid = p.act.k === 'play' && stage(c, p) === STAGE.CHILD; fp0.why = p.act.why;
+      list.push(fp0);
       if (!moving && p.act.k === 'work' && p.act.b && tf >= p.act.ta) this.busy.add(p.act.b);
       if (c.sb[tile] && !asleep) this.homeIn.add(c.sb[tile]);
       // the picture (fixed per trade), facing the way they walk
@@ -1240,6 +1251,7 @@ export class IsoView {
 
   /** The market's stalls and carts, and the stores piled by the storehouse: props from the art. */
   private syncExtras(c: Colony): void {
+    if (!this.checked) return;
     const m = c.mkt;
     const open = !!m && marketOpen(c);
     let key = open ? m!.st.filter((s) => s.o).map((s) => `${s.k}${s.x},${s.y}`).join('|') + m!.carts.join(',') : m && m.n > 0 ? 'closed' : '';
@@ -1277,6 +1289,7 @@ export class IsoView {
 
   /** A board with the building's picture over each building that has a purpose, and its name. */
   private syncSigns(c: Colony): void {
+    if (!this.checked) return;
     let key = '';
     const unsigned = (b: Bld): boolean => HOMES.includes(b.k) || b.k === 'well' || b.k === 'graveyard' || b.k === 'palisade' || b.k === 'curtain' || b.k === 'twall' || b.k === 'wtower' || b.s === 'tgate~p';
     for (const b of c.blds) if (!unsigned(b)) key += `${b.id}${b.built ? 'b' : 'p'}${b.mat}${b.crop ?? ''}${this.facades.get(b.id)?.top ?? ''},`;
@@ -1332,14 +1345,17 @@ export class IsoView {
 
   /** Windmill sails and water wheels, turning over their buildings. */
   private syncSails(c: Colony, dt: number): void {
-    let key = '';
-    for (const b of c.blds) if ((b.k === 'windmill' || b.k === 'watermill') && b.built) key += `${b.id}${this.facades.get(b.id)?.top ?? ''},`;
+    let key = this.sailKey;
+    if (this.checked) { key = ''; for (const b of c.blds) if ((b.k === 'windmill' || b.k === 'watermill') && b.built) key += `${b.id}${this.facades.get(b.id)?.top ?? ''},`; }
     if (key !== this.sailKey) {
       this.sailKey = key;
       for (const s of this.sails) s.g.destroy();
       this.sails = [];
       for (const b of c.blds) {
         if ((b.k !== 'windmill' && b.k !== 'watermill') || !b.built) continue;
+        // (a picture of the mill has its own wheel or sails)
+        const fc = this.facades.get(b.id);
+        if (fc && !fc.key.startsWith('block:')) continue;
         const mill = b.k === 'watermill';
         const cell = cells(shapeOf(b)).find((q) => q.ch === (mill ? 'U' : 'G'));
         if (!cell) continue;
@@ -1609,10 +1625,17 @@ export class IsoView {
       if (!o || !k.visible || k.alpha < 0.3 || o.ghost) continue;
       // people and visitors are small: forgive a near miss
       const loose = o.pawn !== undefined || o.guest !== undefined;
-      const left = o.pawn !== undefined || o.guest !== undefined ? k.x + (k.children[0]?.x ?? 0) : k.x;
-      const top = o.pawn !== undefined || o.guest !== undefined ? k.y + (k.children[0]?.y ?? 0) : k.y;
-      const lx = o.ox + wx - left;
-      const ly = wy - top;
+      let lx: number;
+      let ly: number;
+      if (loose) {
+        // people and visitors: the point taken into their own picture, so one lying asleep is hit where they lie
+        const lp = o.spr.toLocal(new Point(px, py));
+        lx = lp.x;
+        ly = lp.y;
+      } else {
+        lx = o.ox + wx - k.x;
+        ly = wy - k.y;
+      }
       if (lx < -slack || ly < -slack || lx > o.pic.w + slack || ly > o.pic.h + slack) continue;
       if (loose) { for (let dy = -slack; dy <= slack && !hit; dy++) for (let dx = -slack; dx <= slack && !hit; dx++) if (opaque(o.pic, lx + dx, ly + dy)) hit = o; }
       else if (o.bld !== undefined && !(o.ox <= lx && lx < o.ox + (k as Sprite).width)) continue;
@@ -1710,6 +1733,13 @@ export class IsoView {
       wheel = 0;
     }, { passive: false });
   }
+}
+
+/** Which face of a watermill its wheel is on ('E', 'S', or '' for the hidden faces). */
+function wheelFace(b: Bld): '' | 'S' | 'E' {
+  const u = cells(shapeOf(b)).find((q) => q.ch === 'U');
+  if (!u) return '';
+  return u.dx === b.w - 1 ? 'E' : u.dy === b.h - 1 ? 'S' : '';
 }
 
 function glowCanvas(size = 128, core = 0): HTMLCanvasElement {
