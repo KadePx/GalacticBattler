@@ -4,7 +4,7 @@
 
 import { CanvasSource, Container, Sprite, Texture } from 'pixi.js';
 import { B, F, T, type Colony } from '../../sim/types';
-import { HH, HW, canvas, hash } from './art';
+import { HH, HW, canvas, hash, type Art, type Pic } from './art';
 
 const CS = 16;
 const CW = CS * 2 * HW;
@@ -20,6 +20,8 @@ export class Ground {
   layer = new Container();
   private chunks: Chunk[] = [];
   private c!: Colony;
+  /** the ground tiles (manifest kind 'ground'); without them the ground is painted flat */
+  art: Art | null = null;
   /** tiles worn into streets */
   road = new Uint8Array(0);
 
@@ -94,6 +96,75 @@ export class Ground {
     }
   }
 
+  /** What kind of ground a tile is, for the corner tiles. */
+  private cls(i: number, covered: Uint8Array): string {
+    const c = this.c;
+    const st = c.st[i];
+    const t = c.ter[i];
+    if (t === T.DEEP) return 'D';
+    if (t === T.SHALLOW) return 'S';
+    if (covered[i]) return 'R';
+    if (this.road[i]) return st === B.PAVING ? 'P' : 'R';
+    if (st === B.TILLED || st === B.GARDEN) return 'L';
+    if (t === T.SAND) return 'A';
+    if (t === T.ROCK) return 'K';
+    if (t === T.MARSH) return 'M';
+    if (t === T.STONE) return 'P';
+    if (t === T.PATH) return 'R';
+    return 'G';
+  }
+
+  /** Lay the ground art: one corner tile centred on every grid vertex (a dual grid), picked from its four tiles. */
+  private tiles(ch: Chunk, covered: Uint8Array, d: Uint8ClampedArray, season: number): void {
+    const c = this.c;
+    const art = this.art!;
+    const W = c.w;
+    const at = (x: number, y: number): number => Math.min(c.h - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x));
+    const cl: string[] = ['', '', '', ''];
+    const blit = (p: Pic, left: number, top: number): void => {
+      for (let yy = 0; yy < p.h; yy++) {
+        const ty = top + yy;
+        if (ty < 0 || ty >= CHT) continue;
+        for (let xx = 0; xx < p.w; xx++) {
+          const tx = left + xx;
+          if (tx < 0 || tx >= CW) continue;
+          const so = ((p.fy + yy) * p.pw + p.fx + xx) * 4;
+          if (!p.px[so + 3]) continue;
+          const o = (ty * CW + tx) * 4;
+          d[o] = p.px[so]; d[o + 1] = p.px[so + 1]; d[o + 2] = p.px[so + 2]; d[o + 3] = 255;
+        }
+      }
+    };
+    for (let vy = ch.cy; vy <= ch.cy + CS; vy++) for (let vx = ch.cx; vx <= ch.cx + CS; vx++) {
+      if (vx > c.w || vy > c.h) continue;
+      cl[0] = this.cls(at(vx - 1, vy - 1), covered);
+      cl[1] = this.cls(at(vx, vy - 1), covered);
+      cl[2] = this.cls(at(vx - 1, vy), covered);
+      cl[3] = this.cls(at(vx, vy), covered);
+      const [set, mask] = cornerTile(cl);
+      let p = art.key('ground', `${set}:${mask}`);
+      // now and then a meadow corner with flowers or clover
+      if (set === 'grass-shallow' && mask === 15) { const h = hash(vx * 977 + vy, 41); if (h < 0.05) p = art.key('ground', 'base:grass', Math.floor(h * 60)) ?? p; }
+      if (!p) continue;
+      const sx = (vx - vy - ch.cx + ch.cy) * HW + CS * HW;
+      const sy = (vx + vy - ch.cx - ch.cy) * HH;
+      blit(p, sx - (p.w >> 1), sy - (p.h >> 1));
+    }
+    if (season === 1) return;
+    // the art is summer's: other seasons shift the greens (snow over them in winter)
+    for (let o = 0; o < d.length; o += 4) {
+      const r = d[o], g = d[o + 1], b = d[o + 2];
+      if (!d[o + 3]) continue;
+      const green = g > r + 8 && g > b - 4;
+      const water = b > r + 30 && b > g - 10;
+      if (season === 3) {
+        if (water) { d[o] = (r + 210) >> 1; d[o + 1] = (g + 230) >> 1; d[o + 2] = (b + 238) >> 1; }
+        else { d[o] = (r + 3 * 232) >> 2; d[o + 1] = (g + 3 * 238) >> 2; d[o + 2] = (b + 3 * 240) >> 2; }
+      } else if (green && season === 2) { d[o] = Math.min(255, r + 38); d[o + 1] = g - 6; d[o + 2] = Math.max(0, b - 30); }
+      else if (green && season === 0) { d[o + 1] = Math.min(255, g + 6); }
+    }
+  }
+
   private paint(ch: Chunk, covered: Uint8Array, season: number): void {
     const c = this.c;
     const W = c.w;
@@ -149,6 +220,7 @@ export class Ground {
         d[o + 3] = 255;
       }
     }
+    if (this.art) this.tiles(ch, covered, d, season);
     const dot = (x: number, y: number, col: number): void => {
       if (x < 0 || y < 0 || x >= CW || y >= CHT) return;
       const o = (y * CW + x) * 4;
@@ -169,16 +241,54 @@ export class Ground {
         const ripe = c.crop[i] > 180;
         const hgt = 1 + Math.floor((c.crop[i] / 255) * 4);
         for (const [ox, oy] of [[-6, 0], [-2, -2], [2, 1], [6, -1], [0, 3]] as const) for (let k = 0; k < hgt; k++) dot(cx + ox, cy + oy - k, ripe ? (k === hgt - 1 ? 0xf3d57a : 0xe9c45a) : k === hgt - 1 ? 0x6fb35a : 0x4f9a52);
-      } else if (f === F.FLOWERS || (f === F.NONE && t0(c, i) && hash(i, 5) < 0.08)) {
+      } else if (f === F.FLOWERS || (f === F.NONE && !this.art && t0(c, i) && hash(i, 5) < 0.08)) {
         const col = [0x9a7fb0, 0xe9c45a, 0xf0f0e0, 0xd86a6a][Math.floor(hash(i, 8) * 4)];
         for (let k = 0; k < (f === F.FLOWERS ? 4 : 1); k++) dot(cx - 5 + Math.floor(hash(i, 10 + k) * 10), cy - 2 + Math.floor(hash(i, 20 + k) * 5), season === 3 ? 0xffffff : col);
       } else if (f === F.HERB) { dot(cx - 1, cy, 0x3f8a50); dot(cx, cy - 1, 0x3f8a50); dot(cx + 1, cy, 0x5fae64); dot(cx, cy - 2, 0xd8e070); }
       else if (f === F.REEDS) { for (const ox of [-3, -1, 1, 3]) for (let k = 0; k < 4; k++) dot(cx + ox, cy + 1 - k, k > 2 ? 0x8a6a3a : 0x5f8a4a); }
       else if (f === F.MUSHROOM) { dot(cx - 1, cy, 0xebe3cc); dot(cx - 1, cy - 1, 0xb5463c); dot(cx, cy - 1, 0xb5463c); dot(cx + 2, cy + 1, 0xebe3cc); dot(cx + 2, cy, 0xc95a45); }
-      else if (f === F.NONE && t0(c, i) && hash(i, 9) < 0.12) { dot(cx - 3 + Math.floor(hash(i, 6) * 6), cy, 0x518960); dot(cx - 3 + Math.floor(hash(i, 6) * 6), cy - 1, 0x518960); }
+      else if (f === F.NONE && !this.art && t0(c, i) && hash(i, 9) < 0.12) { dot(cx - 3 + Math.floor(hash(i, 6) * 6), cy, 0x518960); dot(cx - 3 + Math.floor(hash(i, 6) * 6), cy - 1, 0x518960); }
     }
     ch.g.putImageData(im, 0, 0);
   }
+}
+
+/** Ground classes, low to high: deep, shallow, sand, grass, then the things laid on grass. */
+const RANK: Record<string, number> = { D: 0, S: 1, A: 2, G: 3, R: 4, P: 4, L: 4, M: 4, K: 4 };
+const OVER: Record<string, string> = { R: 'grass-street', P: 'grass-paving', L: 'grass-soil', M: 'grass-marsh', K: 'grass-rock' };
+/** Which overlay wins where two meet at a corner (the other is drawn as it). */
+const OVER_ORDER = 'PRLKM';
+
+/** A corner tile for a grid vertex whose four tiles are of these classes (NW, NE, SW, SE): set name and mask. */
+export function cornerTile(cl: string[]): [string, number] {
+  const k = cl.slice();
+  const low = k.some((q) => RANK[q] < 3);
+  const ov = k.filter((q) => RANK[q] === 4);
+  if (ov.length) {
+    if (low) for (let i = 0; i < 4; i++) { if (RANK[k[i]] === 4) k[i] = 'G'; }
+    else {
+      // the overlay most corners have (ties to the one first in OVER_ORDER); the others are drawn as it
+      let best = ov[0];
+      let bn = 0;
+      for (const o of OVER_ORDER) { const n = ov.filter((q) => q === o).length; if (n > bn) { bn = n; best = o; } }
+      for (let i = 0; i < 4; i++) if (RANK[k[i]] === 4) k[i] = best;
+    }
+  }
+  const top = k.reduce((a, b) => (RANK[b] > RANK[a] ? b : a));
+  const rest = k.filter((q) => q !== top);
+  if (!rest.length) {
+    if (top === 'G') return ['grass-shallow', 15];
+    if (top === 'S') return ['grass-shallow', 0];
+    if (top === 'D') return ['deep-shallow', 15];
+    if (top === 'A') return ['sand-shallow', 15];
+    return [OVER[top], 0];
+  }
+  const second = rest.reduce((a, b) => (RANK[b] > RANK[a] ? b : a));
+  const bits = (f: (q: string) => boolean): number => (f(k[0]) ? 8 : 0) | (f(k[1]) ? 4 : 0) | (f(k[2]) ? 2 : 0) | (f(k[3]) ? 1 : 0);
+  if (RANK[top] === 4) return [OVER[top], bits((q) => q !== top)];
+  if (top === 'G') return [second === 'A' ? 'grass-sand' : 'grass-shallow', bits((q) => q === 'G')];
+  if (top === 'A') return ['sand-shallow', bits((q) => q === 'A')];
+  return ['deep-shallow', bits((q) => q === 'D')];
 }
 
 const t0 = (c: Colony, i: number): boolean => c.ter[i] === T.GRASS && !c.st[i];

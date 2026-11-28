@@ -225,7 +225,7 @@ function pack(list: ListFile): void {
     if (it.skip) continue;
     const path = join(SRC, it.file);
     if (!existsSync(path)) { warn.push(`missing ${it.file}`); continue; }
-    const c = clean(readPng(readFileSync(path)), it.cut ?? (it.kind === 'building' || it.kind === 'wall' ? 0.06 : 0.1), it.kind !== 'building' && it.kind !== 'wall');
+    const c = clean(readPng(readFileSync(path)), it.cut ?? (it.kind === 'building' || it.kind === 'wall' ? 0.06 : 0.1), it.kind === 'furniture' || it.kind === 'folk' || it.kind === 'prop' || it.kind === 'base');
     if (c.dropped) dropped++;
     const [ax, ay] = anchorOf(it, c);
     if (it.kind === 'building') {

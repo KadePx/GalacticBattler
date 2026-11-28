@@ -8,7 +8,7 @@
 // in the art's palette. The view only ever reads the colony: everything here comes from state and
 // tick, so two browsers show the same town.
 
-import { Application, Container, Graphics, Matrix, Sprite, Text, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Matrix, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import { TICKS_PER_DAY, TICKS_PER_HOUR } from '../../config';
 import { cells, CROPS, HOMES, shapeOf, TPL } from '../../sim/data/buildings';
 import { TOOL_FOR } from '../../sim/jobs';
@@ -33,8 +33,10 @@ import { PAL, doorOf, paintBlock, paintFigure, paintInside, paintSmall, paintWal
 
 const CS = 16;
 const OPEN_AIR = new Set(['well', 'field', 'graveyard', 'pen']);
-const isWall = (s: number): boolean => s === B.PALISADE || s === B.FENCE || s === B.LOWWALL;
-const isHeavy = (s: number): boolean => s === B.CWALL || s === B.CTOWER || s === B.WALL_STONE || s === B.GATE || s === B.RUBBLE || s === B.WALL_WOOD;
+const isWall = (s: number): boolean => s === B.FENCE || s === B.LOWWALL;
+const isHeavy = (s: number): boolean => s === B.WALL_STONE || s === B.WALL_WOOD;
+/** The town wall, the palisade and the castle's walls: drawn from the wall kit by syncWalls, not per tile. */
+const isRing = (s: number): boolean => s === B.PALISADE || s === B.CWALL || s === B.CTOWER || s === B.GATE || s === B.RUBBLE;
 const FONT = 'Inter, system-ui, sans-serif';
 
 // Sky colour through the day: [hour, r, g, b, darkness] (as the classic view)
@@ -108,8 +110,11 @@ export class IsoView {
   private herd = new Map<number, CritV>();
   private extras: Obj[] = [];
   private faded: Obj[] = [];
+  private walls: Obj[] = [];
+  private wallSig = -1;
+  private wallStrips = new Map<Pic, Texture[]>();
   private extraKey = '';
-  private signs: { g: Graphics; label: Text; X: number; Y: number; lift: number; field: boolean; big?: boolean }[] = [];
+  private signs: { g: Container; label: Text; X: number; Y: number; lift: number; field: boolean; big?: boolean }[] = [];
   private signKey = '';
   private sails: { g: Graphics; mill: boolean }[] = [];
   private sailKey = '';
@@ -173,6 +178,7 @@ export class IsoView {
     parent.appendChild(this.app.canvas);
     this.app.canvas.style.imageRendering = 'pixelated';
     await this.art.load();
+    this.ground.art = this.art;
     // whole device pixels per art pixel, plus a half step at the far end for seeing the whole town
     this.zooms = [...new Set([0.5, ...[1, 2, 3, 4, 6, 8, 10, 12].map((k) => k / this.res)])].filter((z) => z >= 0.5 && z <= 8).sort((a, b) => a - b);
     this.zi = Math.max(0, this.zooms.findIndex((z) => z >= 2));
@@ -218,6 +224,9 @@ export class IsoView {
     for (const id of [...this.insides.keys()]) this.dropInside(id);
     for (const o of this.extras) this.dropObj(o);
     this.extras = [];
+    for (const o of this.walls) this.dropObj(o);
+    this.walls = [];
+    this.wallSig = -1;
     this.faded = [];
     this.extraKey = '';
     for (const s of this.signs) { s.g.destroy(); s.label.destroy(); }
@@ -314,6 +323,7 @@ export class IsoView {
     const seasonChanged = season !== this.season;
     this.season = season;
     this.syncBuildings(force);
+    this.syncWalls(force);
     this.ground.refresh(this.covered, season, force || seasonChanged);
     const W = c.w;
     const gates = c.walls?.shut ? 1 : 0;
@@ -365,6 +375,7 @@ export class IsoView {
       if (this.covered[i]) continue;
       const s = c.st[i];
       if (!s || s === B.TILLED || s === B.PAVING || s === B.GARDEN || s === B.FLOOR_WOOD || s === B.FLOOR_STONE || s === B.FLOOR_BARE || s === B.FLOOR_FINE || s === B.SAILS || s === B.WHEEL) continue;
+      if (isRing(s)) continue;
       if (isWall(s)) {
         const alongX = isWall(c.st[i - 1] ?? 0) || isWall(c.st[i + 1] ?? 0);
         const n2 = alongX ? x : y;
@@ -402,7 +413,10 @@ export class IsoView {
     for (const b of c.blds) {
       if (b.k === 'field' || OPEN_AIR.has(b.k) || b.w > 14 || b.h > 14) continue;
       const rows = TPL[shapeOf(b)]?.rows ?? [];
-      if (!rows.some((r) => r.includes('#'))) continue;
+      const n = Math.floor(hash(b.id, 11) * 64);
+      // (a building with its own picture, like the castle gatehouse, stands even without plain walls)
+      const real = b.built ? this.art.building(b.k, b.w, b.h, n) : undefined;
+      if (!real && !rows.some((r) => r.includes('#'))) continue;
       if (!b.built) {
         // a site: shown by its room-in-progress (see syncInsides), covering its tiles
         for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (c.sb[y * W + x] === b.id || true) this.covered[y * W + x] = 1;
@@ -413,10 +427,8 @@ export class IsoView {
         const i = y * W + x;
         if (c.sb[i] === b.id && (c.st[i] === B.WALL_WOOD || c.st[i] === B.WALL_STONE)) walls++;
       }
-      if (walls < 4) continue;
+      if (walls < 4 && !real) continue;
       for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) this.covered[y * W + x] = 1;
-      const n = Math.floor(hash(b.id, 11) * 64);
-      const real = this.art.building(b.k, b.w, b.h, n);
       let pic: Pic;
       let key: string;
       if (real) { pic = real.pic; key = pic.id; }
@@ -433,6 +445,133 @@ export class IsoView {
       const top = fy - pic.ay;
       this.facades.set(b.id, { b, key, pic, strips, top, cx: this.sx(b.x + b.w / 2, b.y + b.h / 2), rect: [left, top, left + pic.w, top + pic.h] });
     }
+  }
+
+  /**
+   * The town wall, the palisade and the castle's curtain wall, from the wall kit: runs of one-tile slices
+   * along either diagonal (the other diagonal is the mirror), piers, posts or towers at corners, T-joins and
+   * ends, gate and rubble pieces centred on the sim's gate and breach tiles, and a round tower wherever a
+   * 3x3 ring of tower tiles stands.
+   */
+  private syncWalls(force: boolean): void {
+    const c = this.c;
+    const W = c.w;
+    const shut = c.walls?.shut ? 1 : 0;
+    let sig = 2166136261 ^ shut;
+    for (let i = 0; i < c.st.length; i++) if (isRing(c.st[i]) || (c.st[i] === B.DOOR && this.ringDoor(i))) sig = Math.imul(sig ^ (i * 131 + c.st[i] + (this.covered[i] << 7)), 16777619);
+    if (!force && sig === this.wallSig) return;
+    this.wallSig = sig;
+    for (const o of this.walls) this.dropObj(o);
+    this.walls = [];
+    const art = this.art;
+    const st = (x: number, y: number): number => (x < 0 || y < 0 || x >= W || y >= c.h ? 0 : c.st[y * W + x]);
+    const ring = (x: number, y: number): boolean => { const v = st(x, y); return (isRing(v) || (v === B.DOOR && this.ringDoor(y * W + x))) && !this.covered[y * W + x]; };
+    const used = new Uint8Array(W * c.h);
+    const family = (i: number): 'palisade' | 'town' | 'curtain' => {
+      const v = c.st[i];
+      const b = this.blds.get(c.sb[i]);
+      if (v === B.PALISADE) return 'palisade';
+      if (b && (b.k === 'curtain' || b.k === 'keep' || b.k === 'gatehouse')) return 'curtain';
+      if (b?.k === 'palisade') return 'palisade';
+      if ((v === B.GATE || v === B.RUBBLE) && b && !b.mat) return 'palisade';
+      return 'town';
+    };
+    // a k-tile band centred on (mx, my) (tile coords) along x ('B') or y ('A'), its slices sorted by their own tiles
+    const band = (pic: Pic, k: number, diag: 'A' | 'B', mx: number, my: number, meta: { tile: number; bld?: number }, ox = 0, oy = 0): void => {
+      let strips = this.wallStrips.get(pic);
+      if (!strips) {
+        strips = [];
+        for (let j = 0; j < k; j++) {
+          const x0 = Math.max(0, Math.round(pic.ax - k * 6 + j * HW));
+          const x1 = Math.min(pic.w, Math.round(pic.ax - k * 6 + (j + 1) * HW));
+          const f = pic.tex.frame;
+          strips.push(new Texture({ source: pic.tex.source, frame: new Rectangle(f.x + x0, f.y, Math.max(1, x1 - x0), pic.h) }));
+        }
+        this.wallStrips.set(pic, strips);
+      }
+      const ax = (mx - my) * HW + ox;
+      const ay = (mx + my + 2) * HH + oy;
+      for (let j = 0; j < k; j++) {
+        const off = j - (k - 1) / 2;
+        const tx = diag === 'B' ? mx + off : mx;
+        const ty = diag === 'A' ? my - off : my;
+        const x0 = Math.max(0, Math.round(pic.ax - k * 6 + j * HW));
+        this.walls.push(this.addObj(pic, ax - pic.ax + x0, ay - pic.ay, Math.round(tx) + Math.round(ty) + 0.9, meta, x0, strips[j]));
+      }
+    };
+    const piece = (fam: string, kind: string, diag: string, n: number): Pic | undefined => art.key('wall', diag ? `${fam}:${kind}:${diag}` : `${fam}:${kind}`, n);
+    // round towers on 3x3 rings of tower tiles
+    for (let y = 0; y < c.h - 2; y++) for (let x = 0; x < W - 2; x++) {
+      if (st(x, y) !== B.CTOWER || used[y * W + x] || this.covered[y * W + x]) continue;
+      let ringOk = true;
+      for (let dy = 0; dy < 3 && ringOk; dy++) for (let dx = 0; dx < 3; dx++) if ((dx !== 1 || dy !== 1) && st(x + dx, y + dy) !== B.CTOWER && !(st(x + dx, y + dy) === B.DOOR)) { ringOk = false; break; }
+      if (!ringOk) continue;
+      const pic = art.building('roundtower', 3, 3, Math.floor(hash(x * 7 + y, 13) * 8));
+      if (!pic) continue;
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) used[(y + dy) * W + x + dx] = 1;
+      this.walls.push(...this.slices(pic.pic, { x, y, w: 3, h: 3 }, true, { tile: y * W + x, bld: c.sb[y * W + x] || undefined }));
+    }
+    // gates and breaches: a run of gate (or rubble) tiles gets one piece centred on it; the wall it overlaps is left out
+    for (let y = 0; y < c.h; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const v = c.st[i];
+      const gate = v === B.GATE || (v === B.DOOR && this.ringDoor(i));
+      if ((!gate && v !== B.RUBBLE) || used[i] || this.covered[i]) continue;
+      const same = (xx: number, yy: number): boolean => { const q = st(xx, yy); return gate ? q === B.GATE || (q === B.DOOR && this.ringDoor(yy * W + xx)) : q === B.RUBBLE; };
+      let alongX = same(x + 1, y) || ((ring(x - 1, y) || ring(x + 1, y)) && !same(x, y + 1));
+      let n = 1;
+      if (alongX) while (same(x + n, y)) n++;
+      else while (same(x, y + n)) n++;
+      if (n === 1 && !same(x + 1, y) && !same(x, y + 1)) alongX = ring(x - 1, y) || ring(x + 1, y);
+      const fam = family(i) === 'curtain' ? 'town' : family(i);
+      const b = this.blds.get(c.sb[i]);
+      const kind = !gate ? (fam === 'town' ? 'rubble' : 'broken') : b?.s === 'tgate~p' && fam === 'town' ? 'postern' : shut ? 'gate-shut' : 'gate-open';
+      const k = fam === 'town' ? (kind === 'postern' ? 2 : kind === 'gate-open' ? 5 : 4) : kind === 'broken' ? 5 : kind === 'gate-open' ? 4 : 3;
+      const diag = alongX ? 'B' : 'A';
+      const pic = piece(fam, kind, diag, 0);
+      if (!pic) continue;
+      const mx = alongX ? x + (n - 1) / 2 : x;
+      const my = alongX ? y : y + (n - 1) / 2;
+      // the piece covers k tiles centred on the run: mark them so the plain wall does not draw over it
+      for (let j = 0; j < k; j++) {
+        const off = j - (k - 1) / 2;
+        const tx = Math.round(alongX ? mx + off : mx);
+        const ty = Math.round(alongX ? my : my + off);
+        if (tx >= 0 && ty >= 0 && tx < W && ty < c.h) used[ty * W + tx] = 1;
+      }
+      for (let j = 0; j < n; j++) used[alongX ? i + j : i + j * W] = 1;
+      band(pic, k, diag, mx, my, { tile: i, bld: c.sb[i] || undefined });
+    }
+    // everything else: a straight slice where the wall runs on, a pier, post or tower where it turns, joins or ends
+    for (let y = 0; y < c.h; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const v = c.st[i];
+      if (!isRing(v) || used[i] || this.covered[i]) continue;
+      const fam = family(i);
+      const nn = ring(x, y - 1), ss = ring(x, y + 1), ww = ring(x - 1, y), ee = ring(x + 1, y);
+      const meta = { tile: i, bld: c.sb[i] || undefined };
+      const straight = v !== B.CTOWER && ((nn && ss && !ww && !ee) || (ww && ee && !nn && !ss));
+      if (straight) {
+        const diag = ww ? 'B' : 'A';
+        const alt = (ww ? x : y) % 2 ? 'straight' : 'straight2';
+        const pic = (fam === 'town' && hash(i, 21) < 0.08 ? piece(fam, 'ivy', diag, 0) : undefined) ?? piece(fam, alt, diag, 0) ?? piece(fam, 'straight', diag, 0);
+        if (pic) { band(pic, 1, diag, x, y, meta); continue; }
+      }
+      // a run on the sim's diagonal (a staircase of tiles): each tile a little peak, half of each diagonal
+      if (v !== B.CTOWER && !nn && !ss && !ww && !ee && (ring(x - 1, y - 1) || ring(x + 1, y + 1) || ring(x + 1, y - 1) || ring(x - 1, y + 1))) {
+        const a = piece(fam, 'straight', 'A', 0);
+        const bb = piece(fam, 'straight', 'B', 0);
+        if (a && bb) { band(a, 1, 'A', x, y, meta, -HW / 2, HH / 2); band(bb, 1, 'B', x, y, meta, HW / 2, HH / 2); continue; }
+      }
+      const pier = piece(fam, fam === 'palisade' ? 'post' : fam === 'town' ? 'pier' : 'tower', '', Math.floor(hash(i, 22) * 16));
+      if (pier) this.walls.push(this.stand(pier, x + 0.5, y + 0.5, x + y + 1, meta));
+    }
+  }
+
+  /** A door in a wall ring (the castle palisade's gate, a curtain tower's door) rather than in a building. */
+  private ringDoor(i: number): boolean {
+    const b = this.blds.get(this.c.sb[i]);
+    return !!b && (b.k === 'palisade' || b.k === 'curtain');
   }
 
   private dropInside(id: number): void {
@@ -553,6 +692,10 @@ export class IsoView {
       const bot = (cx + cy + 2 * CS) * HH + 10;
       const on = right > p.x0 - m && left < p.x1 + m && bot > p.y0 && top < p.y1 + m;
       if (on !== st.on) { st.on = on; for (const o of st.objs) o.spr.visible = on; }
+    }
+    for (const o of this.walls) {
+      const sp = o.spr;
+      sp.visible = sp.x + o.pic.w > p.x0 - m && sp.x < p.x1 + m && sp.y + o.pic.h > p.y0 - m && sp.y < p.y1 + m;
     }
     for (const f of this.facades.values()) {
       const on = f.rect[2] > p.x0 && f.rect[0] < p.x1 && f.rect[3] > p.y0 && f.rect[1] < p.y1;
@@ -985,7 +1128,7 @@ export class IsoView {
       const label = new Text({ text, resolution: 2, style: { fontFamily: FONT, fontSize: 13, fontWeight: '700', fill, stroke: { color: 0x0a0d14, width: 3, join: 'round' } } });
       label.anchor.set(0.5, 1);
       this.labelLayer.addChild(label);
-      this.signs.push({ g: new Graphics(), label, X, Y, lift: 30, field: false, big: true });
+      this.signs.push({ g: new Container(), label, X, Y, lift: 30, field: false, big: true });
     };
     if (sg) big(`${sg.name}'s camp`, sg.x + 0.5, sg.y + 0.5, 0xffb4a0);
     if (tn) big(tn.st === 2 ? 'The lists' : 'Tournament', tn.x + 0.5, tn.y + 0.5, 0xffe08a);
@@ -999,10 +1142,12 @@ export class IsoView {
       const Y = b.y + b.h / 2;
       // over the roof of a closed building, at the middle of anything else
       const lift = f ? this.sy(X, Y) - f.top + 6 : field ? 0 : 20;
-      const g = new Graphics();
+      const g = new Container();
       if (!field) {
-        g.moveTo(-4, -7).lineTo(-4, -3).moveTo(4, -7).lineTo(4, -3).stroke({ width: 1, color: 0x2a1d12 });
-        g.rect(-9, -3, 18, 13).fill(0x8a6440).stroke({ width: 1, color: 0x2a1d12 });
+        const board = new Graphics();
+        g.addChild(board);
+        board.moveTo(-4, -7).lineTo(-4, -3).moveTo(4, -7).lineTo(4, -3).stroke({ width: 1, color: 0x2a1d12 });
+        board.rect(-9, -3, 18, 13).fill(0x8a6440).stroke({ width: 1, color: 0x2a1d12 });
         const icon = new Graphics();
         drawActivity(icon, BLD_ICON[b.k] ?? '');
         icon.position.set(0, 3.5);
@@ -1218,7 +1363,9 @@ export class IsoView {
   home(): void {
     const [cx, cy] = this.centre();
     this.anim = null;
-    this.zi = Math.max(0, this.zooms.findIndex((z) => z >= 2));
+    // a phone starts a step further out
+    const want = this.app.screen.width < 700 ? 1 : 2;
+    this.zi = Math.max(0, this.zooms.findIndex((z) => z >= want));
     const s = this.zooms[this.zi];
     this.cam.scale.set(s);
     this.cam.position.set(cx - this.sx(this.c.cx + 0.5, this.c.cy + 0.5) * s, cy - this.sy(this.c.cx + 0.5, this.c.cy + 0.5) * s);
