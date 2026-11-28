@@ -27,7 +27,7 @@ export class Ground {
 
   setColony(c: Colony): void {
     this.c = c;
-    for (const ch of this.chunks) { ch.spr.destroy(); ch.spr.texture.destroy(true); }
+    for (const ch of this.chunks) { const t = ch.spr.texture; ch.spr.destroy(); t.destroy(true); }
     this.chunks = [];
     this.layer.removeChildren();
     for (let cy = 0; cy < c.h; cy += CS) for (let cx = 0; cx < c.w; cx += CS) {
