@@ -107,6 +107,7 @@ export class IsoView {
   private beasts = new Map<number, CritV>();
   private herd = new Map<number, CritV>();
   private extras: Obj[] = [];
+  private faded: Obj[] = [];
   private extraKey = '';
   private signs: { g: Graphics; label: Text; X: number; Y: number; lift: number; field: boolean; big?: boolean }[] = [];
   private signKey = '';
@@ -172,7 +173,8 @@ export class IsoView {
     parent.appendChild(this.app.canvas);
     this.app.canvas.style.imageRendering = 'pixelated';
     await this.art.load();
-    this.zooms = [1, 2, 3, 4, 6, 8, 10, 12].map((k) => k / this.res).filter((z) => z >= 0.5 && z <= 8);
+    // whole device pixels per art pixel, plus a half step at the far end for seeing the whole town
+    this.zooms = [...new Set([0.5, ...[1, 2, 3, 4, 6, 8, 10, 12].map((k) => k / this.res)])].filter((z) => z >= 0.5 && z <= 8).sort((a, b) => a - b);
     this.zi = Math.max(0, this.zooms.findIndex((z) => z >= 2));
     this.glowTex = Texture.from(glowCanvas());
     this.rainTex = Texture.from(rainCanvas());
@@ -216,6 +218,7 @@ export class IsoView {
     for (const id of [...this.insides.keys()]) this.dropInside(id);
     for (const o of this.extras) this.dropObj(o);
     this.extras = [];
+    this.faded = [];
     this.extraKey = '';
     for (const s of this.signs) { s.g.destroy(); s.label.destroy(); }
     this.signs = [];
@@ -588,6 +591,18 @@ export class IsoView {
       const alpha = (1 - open) * (1 - 0.65 * ghost);
       for (const o of f.strips) o.spr.alpha = alpha;
     }
+    // trees, walls and props standing in front of an open room go thin too
+    for (const o of this.faded) if (!o.spr.destroyed) o.spr.alpha = 1;
+    this.faded.length = 0;
+    if (rects.length) for (const st of this.statics) {
+      if (!st.on) continue;
+      for (const o of st.objs) {
+        const sp = o.spr;
+        let a = 0;
+        for (const r of rects) if (sp.zIndex > r.d + 1 && sp.x < r.r[2] && sp.x + o.pic.w > r.r[0] && sp.y < r.r[3] && sp.y + o.pic.h > r.r[1] + 30) a = Math.max(a, r.a);
+        if (a > 0) { sp.alpha = 1 - 0.65 * a; this.faded.push(o); }
+      }
+    }
     this.syncInsides(want);
   }
 
@@ -932,8 +947,8 @@ export class IsoView {
       const cs = cartSlots(c);
       m!.carts.forEach((_, i) => { const at = cs[i]; if (at) put(this.art.key('prop', 'cart'), at.x, at.y); });
     } else if (m && m.n > 0) {
-      // between market days: the bare trestles stand in the square (crates for now)
-      for (const sl of stallSlots(c)) { const i = sl.y * c.w + sl.x; if (!c.st[i] && !c.sb[i]) put(this.art.key('prop', 'crates'), sl.x + sl.dx, sl.y + sl.dy); }
+      // between market days: the bare trestles stand in the square (a bench stands in for them for now)
+      for (const sl of stallSlots(c)) { const i = sl.y * c.w + sl.x; if (!c.st[i] && !c.sb[i]) put(this.art.tile(B.SEAT), sl.x + sl.dx, sl.y + sl.dy); }
     }
     void WARES;
     if (store) {
