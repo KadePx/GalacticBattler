@@ -1,7 +1,8 @@
 // Hollow Lands art pipeline: raw PixelLab downloads -> cleaned, measured, packed sheets + manifest.
 //
 //   npm run hl:art                         re-pack everything listed in art/hollow-lands/art.json
-//   npm run hl:art -- <folder> [--set s]   import a folder of downloads, then re-pack
+//   npm run hl:art -- <folder> [--set s] [--only a,b]   import a folder of downloads (or only the named
+//                                          pictures: the accepted ones from the set's NOTES), then re-pack
 //
 // Import copies each PNG (one level of sub-folders is kept, e.g. building/house-0.png) into
 // art/hollow-lands/src/<set>/ and adds a line to art.json for every new file, guessing what it
@@ -41,6 +42,10 @@ export interface Item {
   feats?: string[];
   /** footprint in tiles, buildings only: [w, h] with w along x (the lower-left face) */
   fp?: [number, number];
+  /** buildings: which face the picture's door is on, 'S' (lower left, the default) or 'E' (lower right) */
+  door?: 'S' | 'E';
+  /** the footprint was checked by eye: never turn it from the base line */
+  fpFixed?: boolean;
   /** override of the anchor, in source-canvas pixels */
   anchor?: [number, number];
   /** override of the smallest group kept, as a share of the largest */
@@ -59,6 +64,7 @@ export interface Entry {
   tiles?: number[];
   feats?: number[];
   fp?: [number, number];
+  door?: 'S' | 'E';
   /** sheet index and the trimmed frame on it */
   s: number; x: number; y: number; w: number; h: number;
   /** anchor inside the frame */
@@ -99,12 +105,13 @@ function notesSizes(dir: string): Map<string, [number, number]> {
   for (const line of readFileSync(f, 'utf8').split(/\r?\n/)) {
     const m = /(\d+)\s*[x×]\s*(\d+)/.exec(line);
     if (!m) continue;
-    for (const w of line.toLowerCase().match(/[a-z][a-z0-9_~-]*/g) ?? []) if (!out.has(w)) out.set(w, [Number(m[1]), Number(m[2])]);
+    // the size goes to the building keys named on that line (not to every word on it)
+    for (const w of line.toLowerCase().match(/[a-z][a-z0-9_~-]*/g) ?? []) if (TPL[w] && !out.has(w)) out.set(w, [Number(m[1]), Number(m[2])]);
   }
   return out;
 }
 
-function importDir(dir: string, set: string, list: ListFile): void {
+function importDir(dir: string, set: string, list: ListFile, only: Set<string> | null): void {
   const have = new Set(list.items.map((i) => i.file));
   const sizes = notesSizes(dir);
   let added = 0;
@@ -113,14 +120,17 @@ function importDir(dir: string, set: string, list: ListFile): void {
       const p = join(d, n);
       if (statSync(p).isDirectory()) { if (depth < 1) { for (const [k, v] of notesSizes(p)) if (!sizes.has(k)) sizes.set(k, v); walk(p, depth + 1); } continue; }
       if (extname(n).toLowerCase() !== '.png' || /^check|^sheet|^contact/i.test(n)) continue;
+      if (only && !only.has(basename(n, '.png')) && !only.has(n)) continue;
       const rel = relative(dir, p).replace(/\\/g, '/');
       const file = `${set}/${rel}`;
       const dest = join(SRC, file);
       mkdirSync(dirname(dest), { recursive: true });
+      if (existsSync(dest) && !readFileSync(dest).equals(readFileSync(p))) console.log(`  ! ${file}: replaced by a different picture of the same name`);
       copyFileSync(p, dest);
       if (have.has(file)) continue;
-      const folder = rel.includes('/') ? rel.split('/')[0].toLowerCase() : basename(dir).toLowerCase();
-      const kind = KIND_OF[folder] ?? 'misc';
+      // the kind is the first folder on the way that names one (raw/, mirrored/ and the like are skipped)
+      const segs = [basename(dir), ...rel.split('/').slice(0, -1)].map((q) => q.toLowerCase());
+      const kind = segs.reverse().map((q) => KIND_OF[q]).find(Boolean) ?? 'misc';
       const stem = basename(n, '.png').replace(/[-_]\d+$/, '');
       const it: Item = { file, kind, keys: [stem] };
       if (kind === 'building') {
@@ -197,12 +207,32 @@ function clean(src: Img, cut: number, edges: boolean): Clean {
 function anchorOf(it: Item, c: Clean): [number, number] {
   if (it.anchor) return it.anchor;
   const drop = DROP[it.kind] ?? 2;
-  if (it.kind === 'building' && it.fp) {
-    // the footprint's front corner: along the base, as far across as the lower-left face is long
-    const [w, h] = it.fp;
-    return [c.x0 + Math.round(((c.x1 - c.x0) * w) / (w + h)), c.y1 - drop];
-  }
+  if (it.kind === 'building' && it.fp) { const [x, y] = baseCorner(c, it.fp, drop); return [x, y]; }
   return [Math.round((c.x0 + c.x1) / 2), c.y1 - drop];
+}
+
+/**
+ * A building's front corner, found from its base line rather than its bounding box (an anvil or a cart
+ * beside the building widens the box): the point from which the two front wall feet, running up-left
+ * for w tiles and up-right for h tiles at the 2:1 slope, best follow the picture's lower outline
+ * (opaque just above the line, clear just below it).
+ */
+function baseCorner(c: Clean, fp: [number, number], drop: number): [number, number, number] {
+  const { w: W, h: H, d } = c.img;
+  const op = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < W && y < H && d[(y * W + x) * 4 + 3] > 0;
+  const [w, h] = fp;
+  let best = -1;
+  let bx = c.x0 + Math.round(((c.x1 - c.x0) * w) / (w + h));
+  let by = c.y1 - drop;
+  for (let fy = c.y1 - 40; fy <= c.y1 + 1; fy++) {
+    for (let fx = c.x0; fx <= c.x1; fx++) {
+      let n = 0;
+      for (let t = 0; t <= w * 12 * 0.95; t++) { const x = fx - t, y = Math.round(fy - t / 2); if (op(x, y - 1) && !op(x, y + 2)) n++; }
+      for (let t = 1; t <= h * 12 * 0.95; t++) { const x = fx + t, y = Math.round(fy - t / 2); if (op(x, y - 1) && !op(x, y + 2)) n++; }
+      if (n > best) { best = n; bx = fx; by = fy; }
+    }
+  }
+  return [bx, by, best];
 }
 
 function codes(names: string[] | undefined, table: Record<string, number>, what: string, file: string): number[] | undefined {
@@ -221,12 +251,21 @@ function pack(list: ListFile): void {
   const sprites: Sprite[] = [];
   let dropped = 0;
   const warn: string[] = [];
+  let turnedAny = false;
   for (const it of list.items) {
     if (it.skip) continue;
     const path = join(SRC, it.file);
     if (!existsSync(path)) { warn.push(`missing ${it.file}`); continue; }
     const c = clean(readPng(readFileSync(path)), it.cut ?? (it.kind === 'building' || it.kind === 'wall' ? 0.06 : 0.1), it.kind === 'furniture' || it.kind === 'folk' || it.kind === 'prop' || it.kind === 'base');
     if (c.dropped) dropped++;
+    // a building drawn the other way round from its listed footprint (long side lower right instead of lower
+    // left, say) is found from its base line, and listed the way it is drawn
+    if (it.kind === 'building' && it.fp && it.fp[0] !== it.fp[1] && !it.anchor && !it.fpFixed) {
+      const a = baseCorner(c, it.fp, 2)[2];
+      const turned: [number, number] = [it.fp[1], it.fp[0]];
+      const b = baseCorner(c, turned, 2)[2];
+      if (b > a * 1.1) { warn.push(`${it.file}: drawn ${turned[0]}x${turned[1]}, not ${it.fp[0]}x${it.fp[1]} (base fit ${b} vs ${a}); listed as drawn`); it.fp = turned; turnedAny = true; }
+    }
     const [ax, ay] = anchorOf(it, c);
     if (it.kind === 'building') {
       if (!it.fp) warn.push(`${it.file}: building without a footprint`);
@@ -271,6 +310,7 @@ function pack(list: ListFile): void {
     const f = codes(it.feats, F as unknown as Record<string, number>, 'feature', it.file);
     if (f) e.feats = f;
     if (it.fp) e.fp = it.fp;
+    if (it.kind === 'building') e.door = it.door ?? 'S';
     return e;
   });
   entries.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
@@ -280,6 +320,7 @@ function pack(list: ListFile): void {
   for (const e of entries) kinds[e.kind] = (kinds[e.kind] ?? 0) + 1;
   console.log(`packed ${entries.length} sprites (${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ')}) into ${names.length} sheet(s) of ${SHEET_W}x[${sheets.map((q) => q.h).join(', ')}]; stray pixels removed from ${dropped}`);
   for (const w of warn) console.log('  ! ' + w);
+  if (turnedAny) saveList(list);
 }
 
 // ---------- main ----------
@@ -288,11 +329,12 @@ const args = process.argv.slice(2);
 const list = loadList();
 const setAt = args.indexOf('--set');
 const set = setAt >= 0 ? args[setAt + 1] : '';
-const dirs = args.filter((a, i) => !a.startsWith('--') && (setAt < 0 || i !== setAt + 1));
+const onlyAt = args.indexOf('--only');
+const dirs = args.filter((a, i) => !a.startsWith('--') && (setAt < 0 || i !== setAt + 1) && (onlyAt < 0 || i !== onlyAt + 1));
 for (const d of dirs) {
   const abs = resolve(d);
   if (!existsSync(abs)) throw new Error(`no such folder: ${abs}`);
-  importDir(abs, set || basename(abs), list);
+  importDir(abs, set || basename(abs), list, onlyAt >= 0 ? new Set(args[onlyAt + 1].split(',')) : null);
 }
 mkdirSync(ART, { recursive: true });
 if (dirs.length || !existsSync(LIST)) saveList(list);

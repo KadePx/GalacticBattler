@@ -23,12 +23,14 @@ export interface Pic {
   fy: number;
   /** a building's footprint, when the picture is one */
   fp?: [number, number];
+  /** a building picture's door face: 'S' lower left, 'E' lower right */
+  door?: 'S' | 'E';
   /** vertical slices along tile columns, made on first use (buildings and interiors) */
   strips?: { tex: Texture; k: number; x0: number; w: number }[];
   id: string;
 }
 
-interface ManEntry { id: string; kind: string; keys?: string[]; tiles?: number[]; feats?: number[]; fp?: [number, number]; s: number; x: number; y: number; w: number; h: number; ax: number; ay: number }
+interface ManEntry { id: string; kind: string; keys?: string[]; tiles?: number[]; feats?: number[]; fp?: [number, number]; door?: 'S' | 'E'; s: number; x: number; y: number; w: number; h: number; ax: number; ay: number }
 interface Manifest { v: number; sheets: { file: string; w: number; h: number }[]; sprites: ManEntry[] }
 
 export const opaque = (p: Pic, x: number, y: number): boolean => {
@@ -87,16 +89,16 @@ export class Art {
   async load(base = '/hollow-lands/art/'): Promise<void> {
     const man = (await (await fetch(base + 'manifest.json')).json()) as Manifest;
     const sheets = await Promise.all(man.sheets.map(async (s) => {
+      // (onload rather than decode(): decode() can wait indefinitely in a background tab)
       const im = new Image();
-      im.src = base + s.file;
-      await im.decode();
+      await new Promise<void>((ok, bad) => { im.onload = () => ok(); im.onerror = () => bad(new Error(s.file)); im.src = base + s.file; });
       const [cv, g] = canvas(im.width, im.height);
       g.drawImage(im, 0, 0);
       return { src: new CanvasSource({ resource: cv, scaleMode: 'nearest' }), px: g.getImageData(0, 0, cv.width, cv.height).data, w: cv.width };
     }));
     for (const e of man.sprites) {
       const sh = sheets[e.s];
-      const p: Pic = { tex: new Texture({ source: sh.src, frame: new Rectangle(e.x, e.y, e.w, e.h) }), w: e.w, h: e.h, ax: e.ax, ay: e.ay, px: sh.px, pw: sh.w, fx: e.x, fy: e.y, fp: e.fp, id: e.id };
+      const p: Pic = { tex: new Texture({ source: sh.src, frame: new Rectangle(e.x, e.y, e.w, e.h) }), w: e.w, h: e.h, ax: e.ax, ay: e.ay, px: sh.px, pw: sh.w, fx: e.x, fy: e.y, fp: e.fp, door: e.door, id: e.id };
       const push = <K>(m: Map<K, Pic[]>, k: K): void => { const l = m.get(k); if (l) l.push(p); else m.set(k, [p]); };
       if (e.kind === 'building') { for (const k of e.keys ?? []) push(this.blds, k); continue; }
       for (const k of e.keys ?? []) push(this.byKey, `${e.kind}:${k}`);
@@ -110,15 +112,26 @@ export class Art {
     return list?.length ? list[((n % list.length) + list.length) % list.length] : undefined;
   }
 
-  /** A building's picture for a w x h footprint (mirrored for the turned footprint), or none. */
-  building(k: string, w: number, h: number, n: number): { pic: Pic; flip: boolean } | undefined {
+  /**
+   * A building's picture for a w x h footprint whose door is on `door` ('S' lower left, 'E' lower right, '' out of
+   * sight). The picture or its mirror (which swaps both the footprint and the door face) must fit the footprint;
+   * among those, ones that put the door on the sim's door face win. `doorOk` says whether it landed right.
+   */
+  building(k: string, w: number, h: number, n: number, door: '' | 'S' | 'E' = 'S'): { pic: Pic; flip: boolean; doorOk: boolean } | undefined {
     const all = this.blds.get(k);
     if (!all) return undefined;
-    const same = all.filter((p) => p.fp && p.fp[0] === w && p.fp[1] === h);
-    if (same.length) return { pic: this.pick(same, n)!, flip: false };
-    const turned = all.filter((p) => p.fp && p.fp[0] === h && p.fp[1] === w);
-    if (turned.length) return { pic: this.mirror(this.pick(turned, n)!), flip: true };
-    return undefined;
+    const opts: { pic: Pic; flip: boolean; doorOk: boolean }[] = [];
+    for (const p of all) {
+      if (!p.fp) continue;
+      const d = p.door ?? 'S';
+      if (p.fp[0] === w && p.fp[1] === h) opts.push({ pic: p, flip: false, doorOk: d === door });
+      if (p.fp[0] === h && p.fp[1] === w) opts.push({ pic: p, flip: true, doorOk: (d === 'S' ? 'E' : 'S') === door });
+    }
+    if (!opts.length) return undefined;
+    const good = opts.filter((o) => o.doorOk);
+    const from = good.length ? good : opts;
+    const pickO = from[((n % from.length) + from.length) % from.length];
+    return { pic: pickO.flip ? this.mirror(pickO.pic) : pickO.pic, flip: pickO.flip, doorOk: pickO.doorOk };
   }
 
   /** The same picture flipped left to right (a footprint turned a quarter). */
@@ -130,6 +143,7 @@ export class Art {
     g.scale(-1, 1);
     this.drawPic(g, p, 0, 0);
     m = picFromCanvas(cv, p.w - p.ax, p.ay, p.id + '~m', p.fp ? [p.fp[1], p.fp[0]] : undefined);
+    if (p.door) m.door = p.door === 'S' ? 'E' : 'S';
     this.mirrored.set(p, m);
     return m;
   }

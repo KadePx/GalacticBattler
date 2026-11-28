@@ -73,7 +73,7 @@ export function readPng(buf: Uint8Array): Img {
     else if (type === 2) { d[o] = px[i * 3]; d[o + 1] = px[i * 3 + 1]; d[o + 2] = px[i * 3 + 2]; d[o + 3] = trns && trns.length >= 6 && px[i * 3] === trns[1] && px[i * 3 + 1] === trns[3] && px[i * 3 + 2] === trns[5] ? 0 : 255; }
     else if (type === 3) { const k = px[i]; d[o] = pal![k * 3]; d[o + 1] = pal![k * 3 + 1]; d[o + 2] = pal![k * 3 + 2]; d[o + 3] = trns && k < trns.length ? trns[k] : 255; }
     else if (type === 4) { d[o] = d[o + 1] = d[o + 2] = px[i * 2]; d[o + 3] = px[i * 2 + 1]; }
-    else { d[o] = d[o + 1] = d[o + 2] = px[i]; d[o + 3] = 255; }
+    else { d[o] = d[o + 1] = d[o + 2] = px[i]; d[o + 3] = trns && trns.length >= 2 && px[i] === trns[1] ? 0 : 255; }
   }
   return img;
 }
