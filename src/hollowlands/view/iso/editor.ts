@@ -1,12 +1,10 @@
-// The pixel view's colonist creator: a pixel editor. The heart of it is the colonist themself, big, on a
-// patch of real ground, walking a little square and repainted live as the player picks their people, sex,
-// body and the colours of skin, hair, top and legs (bodies.ts: the colour-key bodies repainted in the
-// browser). The rest of who they are (age, past, traits, skills, passions, faith, heart) is one short
-// second step with "randomise the rest". The rules are the sim's (checkSpec), the spec is the same
-// PawnSpec the classic creator sends (plus the optional look.top / legs / kb), so the server is unchanged.
-// ?look=classic keeps the old creator (view/creator.ts).
+// The pixel view's colonist creator, kept small on purpose: pick a people, woman or man, a name, and go. The
+// figure shown is the very one that will walk the town. Anyone who wants to look like something of their own
+// says so in words, and it is drawn for them later (the look request, view/asks.ts). Who they are is rolled, and
+// can be changed on a second, optional page. The rules are the sim's (checkSpec) and the spec is the same
+// PawnSpec the classic creator sends. ?look=classic keeps the old creator (view/creator.ts).
 
-import { FREE_SKILL, GARB_OF_TOP, GOALS, LOOK_PAINT, LOOK_RANGE, MAX_TRAITS, MIN_TRAITS, PHOBIAS, PT, SECRETS, baseSkills, checkSpec, type PawnSpec } from '../../sim/create';
+import { FREE_SKILL, GOALS, MAX_TRAITS, MIN_TRAITS, PHOBIAS, PT, SECRETS, baseSkills, checkSpec, type PawnSpec } from '../../sim/create';
 import { ADULTHOODS, BACKS, CHILDHOODS, type BackDef } from '../../sim/data/backstories';
 import { PLAYABLE, RACES } from '../../sim/data/races';
 import { SKILL_INFO } from '../../sim/data/skills';
@@ -14,25 +12,13 @@ import { TRAITS, TRAIT_LIST } from '../../sim/data/traits';
 import { FAITHS } from '../../sim/faith';
 import { familyName, givenName } from '../../sim/names';
 import { SKILLS, SKILL_NAMES, type Colony, type RaceK } from '../../sim/types';
+import { LOOK_MAX, LOOK_MIN } from '../asks';
 import {
-  BEARD_NAMES, BODY_NAMES, DEV_NAMES, EPITHETS, GROUPS, HAIR_NAMES, MARK_NAMES, ORIENT_NAMES, WORK_NAMES, ageRange, backsFor, beardless, blocked,
-  face, faithsOpen, forcedTraits, fullOf, pick, randomLook, randomSpec, rnd, skillList, tidy, type CreatorHooks,
+  DEV_NAMES, EPITHETS, GROUPS, ORIENT_NAMES, WORK_NAMES, ageRange, backsFor, blocked,
+  faithsOpen, forcedTraits, fullOf, pick, randomLook, randomSpec, rnd, skillList, tidy, type CreatorHooks,
 } from '../creator';
-import { EYES, HAIR, SKIN, css } from '../look';
 import { esc } from '../words';
-import { CLOTH, CLOTH_NAMES, paintOf } from './bodies';
-import { BodyStage, TownStrip, likelyTrade, loadSheet, paintedBody, sheetBody, skillOf, thumb, tradeName, type Sheet } from './creatorIso';
-
-const PEOPLE_COL = ['Skin', 'Hair', 'Top', 'Legs'] as const;
-
-/** A pixel look for a stranger: the classic random look plus cloth colours and (half the time) another body. */
-function pxLook(race: RaceK, sex: 0 | 1, age: number, bodies: number): PawnSpec['look'] {
-  const L = randomLook(race, sex, age);
-  const top = rnd.int(LOOK_PAINT.top);
-  // trousers mostly in the plainer colours
-  const legs = rnd.chance(0.7) ? pick([3, 7, 11, 0, 2, 1]) : rnd.int(LOOK_PAINT.legs);
-  return { ...L, top, legs, garb: GARB_OF_TOP[top] ?? L.garb, kb: bodies > 1 && rnd.chance(0.5) ? rnd.int(Math.min(bodies, LOOK_PAINT.kb)) : 0 };
-}
+import { FigStage, likelyTrade, loadSheet, newcomerFig, thumb, tradeName, type Sheet } from './creatorIso';
 
 export class PixelCreator {
   private el: HTMLElement;
@@ -46,11 +32,12 @@ export class PixelCreator {
   private full = false;
   private back: HTMLElement | null = null;
   private sheet: Sheet | null = null;
-  private stage = new BodyStage();
-  private strip = new TownStrip();
+  private stage = new FigStage();
+  /** what the player wrote about how they should look */
+  private want = '';
 
   constructor(private hooks: CreatorHooks) {
-    this.spec = this.stranger();
+    this.spec = randomSpec();
     const el = (this.el = document.createElement('div'));
     el.id = 'creator';
     el.className = 'pe hidden';
@@ -58,8 +45,8 @@ export class PixelCreator {
     el.setAttribute('aria-modal', 'true');
     el.setAttribute('aria-label', 'Make your colonist');
     el.innerHTML =
-      '<div class="pew"><header class="pehead"><div class="pet">Make your colonist</div><nav class="petabs"></nav><button class="icon" data-cr="close" title="Close" aria-label="Close">&times;</button></header>' +
-      '<div class="pebody"><section class="pelook"><div class="pefig"><div class="pewho"></div></div><div class="pectl"></div></section><section class="pelife"><div class="pestriphost"></div><div class="pelifebody"></div></section></div>' +
+      '<div class="pew"><header class="pehead"><div class="pet">Make your colonist</div><button class="icon" data-cr="close" title="Close" aria-label="Close">&times;</button></header>' +
+      '<div class="pebody"><section class="pelook"><div class="pefig"><div class="pewho"></div></div><div class="pectl"></div></section><section class="pelife"></section></div>' +
       '<footer class="pefoot"></footer></div>';
     document.body.appendChild(el);
     this.part('pefig').prepend(this.stage.el);
@@ -77,10 +64,8 @@ export class PixelCreator {
     style();
     void loadSheet().then((s) => {
       this.sheet = s;
-      // a stranger rolled before the art came gets a body choice now
-      if (!this.touched.has('look')) this.spec.look.kb = pxLook(this.spec.race, this.spec.sex, this.spec.age, this.bodies()).kb;
-      if (this.isOpen) this.draw(false);
-    }).catch(() => {});
+      if (this.isOpen) this.drawFig();
+    }).catch(() => this.el.classList.add('noart'));
   }
 
   get isOpen(): boolean {
@@ -94,22 +79,21 @@ export class PixelCreator {
     this.full = full;
     if (this.fresh) {
       this.fresh = false;
-      this.spec = this.stranger();
+      this.spec = randomSpec();
       this.touched.clear();
+      this.want = '';
       this.step = 0;
     }
     this.el.classList.remove('hidden');
     this.draw(true);
     this.stage.start();
-    this.strip.start();
-    (this.el.querySelector('.petabs button.on') as HTMLElement | null)?.focus({ preventScroll: true });
+    (this.el.querySelector('.pepeople button.on') as HTMLElement | null)?.focus({ preventScroll: true });
   }
 
   close(): void {
     if (!this.isOpen) return;
     this.el.classList.add('hidden');
     this.stage.stop();
-    this.strip.stop();
     const b = this.back;
     this.back = null;
     if (b?.isConnected) b.focus({ preventScroll: true });
@@ -135,24 +119,12 @@ export class PixelCreator {
     return this.el.querySelector('.' + cls) as HTMLElement;
   }
 
-  /** How many body pictures this people and sex have (the outfit choice). */
-  private bodies(race = this.spec.race, sex = this.spec.sex): number {
-    return this.sheet ? sheetBody(this.sheet, race, sex, 0)?.count ?? 1 : 1;
-  }
-
-  private stranger(race?: RaceK): PawnSpec {
-    const s = randomSpec(race);
-    s.look = pxLook(s.race, s.sex, s.age, this.bodies(s.race, s.sex));
-    return s;
-  }
-
   // ---------- Input ----------
 
   private click(e: MouseEvent): void {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-cr]');
     if (!t || (t as HTMLButtonElement).disabled || t.classList.contains('off')) return;
     const s = this.spec;
-    const L = s.look;
     const v = t.dataset.v ?? '';
     const n = Number(v);
     let top = false;
@@ -160,35 +132,16 @@ export class PixelCreator {
       case 'close': this.close(); return;
       case 'step': this.step = n ? 1 : 0; top = true; break;
       case 'send': this.send(); return;
-      case 'roll': this.spec = this.stranger(); this.touched.clear(); top = true; break;
+      case 'roll': this.spec = randomSpec(); this.touched.clear(); break;
       case 'race': this.setRace(v as RaceK); break;
       case 'sex':
         if ((n ? 1 : 0) === s.sex) return;
         s.sex = n ? 1 : 0;
-        L.kb = 0;
+        s.look = randomLook(s.race, s.sex, s.age);
         if (!this.touched.has('first')) s.first = givenName(rnd, s.race, s.sex);
         break;
-      case 'kb': L.kb = Math.max(0, Math.min(LOOK_PAINT.kb - 1, n)); this.touched.add('look'); break;
-      case 'col': {
-        const k = t.dataset.k as 'skin' | 'hairCol' | 'top' | 'legs' | 'eyes';
-        L[k] = n;
-        if (k === 'top') L.garb = GARB_OF_TOP[n] ?? L.garb;
-        this.touched.add('look');
-        break;
-      }
-      case 'look': {
-        const k = t.dataset.k as 'hair' | 'beard' | 'body' | 'face';
-        const size = LOOK_RANGE[k];
-        L[k] = v === '+' ? (L[k] + 1) % size : (L[k] + size - 1) % size;
-        break;
-      }
-      case 'mark':
-        if (L.marks.includes(n)) L.marks = L.marks.filter((m) => m !== n);
-        else if (L.marks.length < 3) L.marks.push(n);
-        break;
-      case 'randlook': s.look = pxLook(s.race, s.sex, s.age, this.bodies()); break;
       case 'name':
-        if (!this.touched.has('fam') || v === 'both') s.fam = familyName(rnd, s.race);
+        s.fam = familyName(rnd, s.race);
         s.first = givenName(rnd, s.race, s.sex);
         this.touched.delete('first');
         this.touched.delete('fam');
@@ -232,7 +185,11 @@ export class PixelCreator {
       tidy(s);
       const out = this.el.querySelector('[data-out="age"]');
       if (out) out.textContent = this.ageLine();
-      this.paintBody();
+    } else if (f === 'want') {
+      this.want = t.value;
+      this.drawCount();
+      this.drawFoot();
+      return;
     } else {
       const v = t.value.trim();
       if (f === 'first') s.first = v;
@@ -263,7 +220,6 @@ export class PixelCreator {
     else return;
     tidy(s);
     this.draw(false);
-    (this.el.querySelector(`select[data-f="${f}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
   }
 
   private setRace(race: RaceK): void {
@@ -274,7 +230,7 @@ export class PixelCreator {
     s.race = race;
     const [a, b] = ageRange(race);
     s.age = Math.round(a + Math.max(0, Math.min(1, f)) * (b - a));
-    s.look.kb = 0;
+    s.look = randomLook(race, s.sex, s.age);
     if (!backsFor(CHILDHOODS, race).some((x) => x.k === s.bc)) s.bc = pick(backsFor(CHILDHOODS, race)).k;
     if (!backsFor(ADULTHOODS, race).some((x) => x.k === s.ba)) s.ba = pick(backsFor(ADULTHOODS, race)).k;
     if (!this.touched.has('first')) s.first = givenName(rnd, race, s.sex);
@@ -282,7 +238,7 @@ export class PixelCreator {
     if (!this.touched.has('faith')) s.faith = RACES[race].faiths.find((k) => FAITHS[k] && !FAITHS[k].cult) ?? s.faith;
   }
 
-  /** Everything but the looks, the name, the people, sex and age rolled again (valid, within budget). */
+  /** Everything but the name, the people, sex and age rolled again (valid, within budget). */
   private randomRest(): void {
     const s = this.spec;
     for (let tries = 0; tries < 60; tries++) {
@@ -293,15 +249,27 @@ export class PixelCreator {
     }
   }
 
+  /** What still stops them being sent, or ''. */
+  private stops(): string {
+    if (this.full) return 'The colony is full.';
+    const chk = checkSpec(this.spec);
+    if (!chk.ok) return chk.errors[0] ?? 'Something does not fit.';
+    const n = this.wantText().length;
+    if (n && n < LOOK_MIN) return `Say a little more about their look (${LOOK_MIN} letters), or leave it empty.`;
+    return '';
+  }
+
+  private wantText(): string {
+    return this.hooks.looks?.() ? this.want.trim().replace(/\s+/g, ' ') : '';
+  }
+
   private send(): void {
     const s = this.spec;
+    if (this.stops()) { this.draw(false); return; }
     const spec: PawnSpec = { ...s, look: { ...s.look, marks: s.look.marks.slice() }, traits: s.traits.slice(), sk: s.sk.slice(), pas: s.pas.slice(), epi: s.epi || undefined, heirloom: s.heirloom || undefined };
-    // a body choice past what this people has is the same picture as its remainder: send that
-    spec.look.kb = (spec.look.kb ?? 0) % Math.max(1, this.bodies());
-    if (!checkSpec(spec).ok || this.full) { this.step = 1; this.draw(true); return; }
-    this.fresh = true;
     this.close();
-    this.hooks.send(spec);
+    // the next visit starts from a new stranger, unless these were turned away: then they are still here to try again
+    void Promise.resolve(this.hooks.send(spec, this.wantText())).then((err) => { this.fresh = !err; });
   }
 
   // ---------- Drawing ----------
@@ -309,75 +277,59 @@ export class PixelCreator {
   private draw(top: boolean): void {
     const body = this.part('pebody');
     const y = body.scrollTop;
+    // the controls are drawn again below: remember which one was in use, and give it back
+    const at = document.activeElement as HTMLElement | null;
+    const d = at && this.el.contains(at) ? at.dataset : undefined;
+    const sel = d?.f ? `[data-f="${d.f}"]` : d?.cr ? `[data-cr="${d.cr}"]${d.k !== undefined ? `[data-k="${d.k}"]` : ''}${d.v !== undefined ? `[data-v="${d.v}"]` : ''}` : '';
     this.el.classList.toggle('s1', this.step === 1);
-    this.part('petabs').innerHTML = ['Looks', 'Their life'].map((name, i) => `<button class="${i === this.step ? 'on' : ''}" data-cr="step" data-v="${i}"${i === this.step ? ' aria-current="step"' : ''}>${i + 1}. ${name}</button>`).join('');
-    if (this.step === 0) {
-      this.part('pectl').innerHTML = this.looks();
-      this.part('pefig').append(this.strip.el);
-      this.thumbs();
-    } else {
-      this.part('pelifebody').innerHTML = this.life();
-      this.part('pestriphost').append(this.strip.el);
-    }
-    this.paintBody();
+    this.part('pectl').innerHTML = this.step === 0 ? this.looks() : '';
+    this.part('pelife').innerHTML = this.step === 1 ? this.life() : '';
+    this.drawFig();
     this.drawWho();
-    this.drawTrade();
+    this.drawCount();
     this.drawFoot();
     body.scrollTop = top ? 0 : y;
+    if (sel) ((this.el.querySelector(sel) ?? this.el.querySelector('.pefoot .go')) as HTMLElement | null)?.focus({ preventScroll: true });
   }
 
-  /** The body on the stage and in the strip, painted as chosen. */
-  private paintBody(): void {
-    if (!this.sheet) return;
-    const s = this.spec;
-    const b = paintedBody(this.sheet, s.race, s.sex, s.look.kb ?? 0, paintOf(s.race, s.look, s.age));
-    this.stage.setBody(b);
-    this.strip.setBody(b);
-  }
-
-  /** Small standing figures on the people and body buttons, in the chosen colours. */
-  private thumbs(): void {
+  /** The figure on the stage, and the small ones on the people buttons. */
+  private drawFig(): void {
     const sh = this.sheet;
     if (!sh) return;
     const s = this.spec;
-    for (const cv of Array.from(this.el.querySelectorAll<HTMLCanvasElement>('canvas[data-thumb]'))) {
-      const [k, v] = (cv.dataset.thumb ?? '').split(':');
-      if (k === 'race') {
-        const r = v as RaceK;
-        thumb(cv, paintedBody(sh, r, s.sex, 0, paintOf(r, s.look, RACES[r].adult)), 2);
-      } else thumb(cv, paintedBody(sh, s.race, s.sex, Number(v), paintOf(s.race, s.look, s.age)), 2);
-    }
+    this.stage.show(sh, newcomerFig(sh, s.race, s.sex));
+    for (const cv of Array.from(this.el.querySelectorAll<HTMLCanvasElement>('canvas[data-race]'))) thumb(cv, sh, newcomerFig(sh, cv.dataset.race as RaceK, s.sex));
   }
 
   private drawWho(): void {
     const s = this.spec;
-    this.part('pewho').innerHTML = `<b>${esc(fullOf(s))}</b><span>${esc(RACES[s.race].name)} ${s.sex ? 'man' : 'woman'}, ${s.age}</span><small>Tap the picture: walk, stand, sit.</small>`;
+    this.part('pewho').innerHTML = `<b>${esc(fullOf(s))}</b><span>${esc(RACES[s.race].name)} ${s.sex ? 'man' : 'woman'}, ${s.age}</span>`;
   }
 
-  /** The line under the town strip: which trade they will likely have (a player's colonist keeps their own look at any trade). */
-  private drawTrade(): void {
-    const s = this.spec;
+  private drawCount(): void {
+    const out = this.el.querySelector('.pecount');
+    if (!out) return;
+    const n = this.wantText().length;
+    out.textContent = `${n} of ${LOOK_MAX}`;
+  }
+
+  /** "Will work as a farmer ...": from the colony they would join. */
+  private tradeLine(): string {
     const col = this.hooks.colony?.() ?? null;
-    const g = likelyTrade(col, s);
-    const why = (k: string): string => { const i = skillOf(k); return `${esc(tradeName(k))} (${SKILL_NAMES[i]} ${baseSkills(s)[i] + s.sk[i]})`; };
-    let cap = 'At game size, among townsfolk. ';
-    if (!col) cap += '<b>Unskilled</b> until the colony gives them a trade.';
-    else if (g.prof && g.soon) cap += `Will work as a <b>${esc(tradeName(g.prof))}</b> from their first day.`;
-    else if (g.prof) cap += `Likely trade: <b>${esc(tradeName(g.prof))}</b>, from the weekly re-sort in ${g.days} ${g.days === 1 ? 'day' : 'days'}.`;
-    else cap += `<b>Unskilled</b> at first: every trade here has someone better.${g.best ? ` Best suited to ${why(g.best)}.` : ''}`;
-    this.strip.caption(cap, s.race.length * 7 + s.sex, s.race);
+    if (!col) return '';
+    const g = likelyTrade(col, this.spec);
+    if (g.prof) return `Likely trade: ${tradeName(g.prof)}.`;
+    return g.best ? `No trade at first; best suited to ${tradeName(g.best)}.` : 'No trade at first.';
   }
 
   private drawFoot(): void {
-    const ok = checkSpec(this.spec).ok;
+    const why = this.stops();
     const f = this.part('pefoot');
-    if (this.step === 0) {
-      f.innerHTML = `<button class="btn" data-cr="roll">Roll a stranger</button><span class="grow"></span><button class="btn go" data-cr="step" data-v="1">Their life &rsaquo;</button>`;
-    } else {
-      const chk = checkSpec(this.spec);
-      f.innerHTML = `<button class="btn" data-cr="step" data-v="0">&lsaquo; Looks</button><span class="grow hint">${ok ? (this.full ? 'The colony is full.' : 'Ready to send.') : `${chk.errors.length} ${chk.errors.length === 1 ? 'thing' : 'things'} to fix`}</span><button class="btn go" data-cr="send"${ok && !this.full ? '' : ' disabled'}>Send them in</button>`;
-    }
+    const html = (this.step === 0 ? '<button class="btn" data-cr="roll">Roll a stranger</button>' : '<button class="btn" data-cr="step" data-v="0">&lsaquo; Back</button>') +
+      `<span class="grow hint">${esc(why)}</span><button class="btn go" data-cr="send"${why ? ' disabled' : ''}>Send them in</button>`;
+    if (html !== this.foot) { this.foot = html; f.innerHTML = html; }
   }
+  private foot = '';
 
   private ageLine(): string {
     const s = this.spec;
@@ -386,46 +338,26 @@ export class PixelCreator {
     return `${s.age} years: ${f < 0.25 ? 'barely grown' : f < 0.6 ? 'in their prime' : f < 0.85 ? 'getting on' : 'close to old'}`;
   }
 
-  // ---------- Step 1: looks ----------
+  // ---------- The one page that matters ----------
 
   private looks(): string {
     const s = this.spec;
-    const L = s.look;
-    const sw = (k: string, cols: number[], cur: number, names?: string[]): string =>
-      `<div class="sw" role="group">${cols.map((col, i) => `<button class="${cur === i ? 'on' : ''}" style="background:${css(col)}" data-cr="col" data-k="${k}" data-v="${i}" aria-pressed="${cur === i}" aria-label="${k === 'hairCol' ? 'hair' : k} ${names?.[i] ?? i + 1}" title="${names?.[i] ?? ''}"></button>`).join('')}</div>`;
-    const stepper = (k: string, label: string): string => `<div class="stepper"><button class="icon" data-cr="look" data-k="${k}" data-v="-" aria-label="Previous ${k}">&lsaquo;</button><span>${esc(label)}</span><button class="icon" data-cr="look" data-k="${k}" data-v="+" aria-label="Next ${k}">&rsaquo;</button></div>`;
-    const grey = s.age >= RACES[s.race].old * 0.85;
     let h = this.full || this.room ? `<div class="crroom${this.full ? ' full' : ''}">${this.room}</div>` : '';
-    h += `<h3>Name</h3><div class="pename"><input type="text" data-f="first" value="${esc(s.first)}" maxlength="16" placeholder="First name" aria-label="First name" autocomplete="off" spellcheck="false" /><input type="text" data-f="fam" value="${esc(s.fam)}" maxlength="16" placeholder="Family name" aria-label="Family name" autocomplete="off" spellcheck="false" /><button class="icon" data-cr="name" data-v="both" title="Suggest a name" aria-label="Suggest a name">&#9860;</button></div>`;
     h += '<h3>People</h3><div class="pepeople">';
-    for (const k of PLAYABLE) h += `<button class="${k === s.race ? 'on' : ''}" data-cr="race" data-v="${k}" aria-pressed="${k === s.race}" title="${esc(RACES[k].blurb)}"><canvas width="48" height="64" data-thumb="race:${k}" aria-hidden="true"></canvas><span>${esc(RACES[k].name)}</span></button>`;
-    h += `</div><div class="hint">${esc(RACES[s.race].blurb)} ${esc(skillList(RACES[s.race].sk) || '')}</div>`;
+    for (const k of PLAYABLE) h += `<button class="${k === s.race ? 'on' : ''}" data-cr="race" data-v="${k}" aria-pressed="${k === s.race}" title="${esc(RACES[k].blurb)}"><canvas width="26" height="36" data-race="${k}" aria-hidden="true"></canvas><span>${esc(RACES[k].name)}</span></button>`;
+    h += `</div><div class="hint">${esc(RACES[s.race].blurb)}</div>`;
     h += '<div class="pesex seg fit">' + ['Woman', 'Man'].map((name, i) => `<button class="${s.sex === i ? 'on' : ''}" data-cr="sex" data-v="${i}" aria-pressed="${s.sex === i}">${name}</button>`).join('') + '</div>';
-    const nb = this.bodies();
-    if (nb > 1) {
-      h += `<h3>Outfit <span class="legend">${nb} to choose from</span></h3><div class="pebodies">`;
-      for (let i = 0; i < nb; i++) h += `<button class="${(L.kb ?? 0) % nb === i ? 'on' : ''}" data-cr="kb" data-v="${i}" aria-pressed="${(L.kb ?? 0) % nb === i}" aria-label="Outfit ${i + 1}"><canvas width="48" height="64" data-thumb="kb:${i}" aria-hidden="true"></canvas></button>`;
-      h += '</div>';
+    h += `<h3>Name</h3><div class="pename"><input type="text" data-f="first" value="${esc(s.first)}" maxlength="16" placeholder="First name" aria-label="First name" autocomplete="off" spellcheck="false" /><input type="text" data-f="fam" value="${esc(s.fam)}" maxlength="16" placeholder="Family name" aria-label="Family name" autocomplete="off" spellcheck="false" /><button class="icon" data-cr="name" title="Suggest a name" aria-label="Suggest a name">&#9860;</button></div>`;
+    if (this.hooks.looks?.()) {
+      h += `<h3>Their own look <span class="legend">optional</span></h3><div class="pewant"><p>Everyone starts in plain clothes. Describe how you want them to look, and we may draw it for you later.</p><textarea data-f="want" maxlength="${LOOK_MAX}" rows="3" aria-label="How they should look" placeholder="e.g. Wild red hair in two braids, a soot-stained apron, a burn scar on one cheek, always has a pipe.">${esc(this.want)}</textarea><div class="pewantf"><span>Read by a person. Nothing sexual or hateful, no known characters.</span><span class="pecount"></span></div></div>`;
     }
-    const skins = SKIN[s.race] ?? SKIN.human;
-    h += `<div class="pecols"><div><h3>${PEOPLE_COL[0]}</h3>${sw('skin', skins, L.skin % skins.length)}</div>`;
-    h += `<div><h3>${PEOPLE_COL[1]}${grey ? ' <span class="legend">grey at this age</span>' : ''}</h3>${sw('hairCol', HAIR, L.hairCol)}</div>`;
-    h += `<div><h3>${PEOPLE_COL[2]}</h3>${sw('top', CLOTH, L.top ?? 0, CLOTH_NAMES)}</div>`;
-    h += `<div><h3>${PEOPLE_COL[3]}</h3>${sw('legs', CLOTH, L.legs ?? 0, CLOTH_NAMES)}</div></div>`;
-    h += `<div class="perow"><button class="btn sm" data-cr="randlook">Shuffle the looks</button></div>`;
-    // what the pixel body does not show yet: the face on their card
-    h += `<details class="pedet"><summary>Face and card portrait</summary><div class="pedetin"><div class="pebust">${face(s, 96)}</div><div class="pedetc">`;
-    h += `<div class="field"><span class="l">Eyes</span>${sw('eyes', EYES, L.eyes)}</div>`;
-    h += `<div class="field"><span class="l">Hair</span>${stepper('hair', HAIR_NAMES[L.hair] ?? `Style ${L.hair + 1}`)}</div>`;
-    if (!beardless(s)) h += `<div class="field"><span class="l">Beard</span>${stepper('beard', BEARD_NAMES[L.beard] ?? '')}</div>`;
-    h += `<div class="field"><span class="l">Build</span>${stepper('body', BODY_NAMES[L.body] ?? '')}</div>`;
-    h += `<div class="field"><span class="l">Face</span>${stepper('face', `Face ${L.face + 1} of ${LOOK_RANGE.face}`)}</div>`;
-    h += `<div class="field"><span class="l">Marks</span><div class="chips">${MARK_NAMES.map((name, i) => (i ? `<button class="chip${L.marks.includes(i) ? ' on' : ''}" data-cr="mark" data-v="${i}"${!L.marks.includes(i) && L.marks.length >= 3 ? ' disabled' : ''}>${name}</button>` : '')).join('')}</div></div>`;
-    h += '</div></div></details>';
+    const traits = [...forcedTraits(s), ...s.traits].map((k) => TRAITS[k]?.name ?? k);
+    const trade = this.tradeLine();
+    h += `<h3>Who they are</h3><div class="pesum"><p>${esc([BACKS[s.bc]?.name, BACKS[s.ba]?.name].filter(Boolean).join(', then '))}. ${esc(traits.join(', '))}. ${esc(trade)}</p><div class="perow"><button class="btn sm" data-cr="rest">Roll again</button><button class="btn sm" data-cr="step" data-v="1">Change the details</button></div></div>`;
     return h;
   }
 
-  // ---------- Step 2: their life ----------
+  // ---------- Optional: their life ----------
 
   private budget(): string {
     const chk = checkSpec(this.spec);
@@ -461,8 +393,7 @@ export class PixelCreator {
     const chk = checkSpec(s);
     const [lo, hi] = ageRange(s.race);
     const opt = (v: string, label: string, cur: string | undefined): string => `<option value="${v}"${v === (cur ?? '') ? ' selected' : ''}>${esc(label)}</option>`;
-    let h = `<div class="pebudget"><div class="pemeters">${this.budget()}</div><button class="btn" data-cr="rest" title="Everything on this step rolled again, valid and within the points">Randomise the rest</button></div>`;
-    if (this.room) h += `<div class="crroom${this.full ? ' full' : ''}">${this.room}</div>`;
+    let h = `<div class="pebudget"><div class="pemeters">${this.budget()}</div><button class="btn" data-cr="rest" title="Everything on this page rolled again, within the points">Roll again</button></div>`;
     h += '<div class="pecols2"><div>';
     h += `<div class="pef"><label>Age <span class="legend" data-out="age">${this.ageLine()}</span></label><input type="range" min="${lo}" max="${hi}" step="1" value="${s.age}" data-f="age" aria-label="Age" /></div>`;
     h += `<div class="pef"><label>Childhood</label>${this.backSel('bc', backsFor(CHILDHOODS, s.race))}</div>`;
@@ -536,27 +467,20 @@ const CSS = `
 #creator.pe :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #creator.pe h3 { margin: 14px 0 6px; letter-spacing: 0.12em; }
 .pehead { display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 18px; border-bottom: 1px solid var(--line); }
-.pet { font-size: 17px; font-weight: 700; white-space: nowrap; }
-.petabs { flex: 1; display: flex; gap: 2px; justify-content: center; }
-.petabs button { height: 34px; padding: 0 14px; font-size: 13px; font-weight: 600; color: var(--faint); border-bottom: 3px solid transparent; white-space: nowrap; }
-.petabs button.on { color: var(--ink); border-color: var(--accent); }
+.pet { flex: 1; font-size: 17px; font-weight: 700; white-space: nowrap; }
 .pebody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 #creator.pe .pelife { display: none; }
 #creator.pe.s1 .pelook { display: none; }
 #creator.pe.s1 .pelife { display: block; }
 .pelook { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; padding: 16px 18px 24px; align-items: start; }
-.pefig { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 10px; }
-.pestage { height: min(46vh, 400px); display: grid; place-items: center; background: #80b48d; cursor: pointer; overflow: hidden; touch-action: manipulation; box-shadow: 0 -2px 0 0 #2a3a33, 0 2px 0 0 #2a3a33, -2px 0 0 0 #2a3a33, 2px 0 0 0 #2a3a33, 3px 4px 0 0 var(--pxsh); }
-.pestage canvas, .pestripwin canvas, .pepeople canvas, .pebodies canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
-.pestage.noart, .pestrip.noart .pestripwin { display: none; }
+.pefig { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pestage { position: relative; height: min(46vh, 380px); background: #80b48d; overflow: hidden; box-shadow: 0 -2px 0 0 #2a3a33, 0 2px 0 0 #2a3a33, -2px 0 0 0 #2a3a33, 2px 0 0 0 #2a3a33, 3px 4px 0 0 var(--pxsh); }
+.pestage canvas { position: absolute; left: 0; top: 0; display: block; max-width: none; image-rendering: pixelated; }
+.pepeople canvas { display: block; image-rendering: pixelated; }
+#creator.pe.noart .pestage, #creator.pe.noart .pepeople canvas { display: none; }
 .pewho { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .pewho b { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .pewho span { color: var(--dim); font-size: 13px; }
-.pewho small { flex-basis: 100%; color: var(--faint); font-size: 11.5px; }
-.pestrip { display: flex; flex-direction: column; gap: 6px; }
-.pestripwin { width: 100%; line-height: 0; background: #80b48d; overflow: hidden; box-shadow: 0 -2px 0 0 #2a3a33, 0 2px 0 0 #2a3a33, -2px 0 0 0 #2a3a33, 2px 0 0 0 #2a3a33; }
-.pestripcap { font-size: 12px; line-height: 1.4; color: var(--dim); }
-.pestripcap b { color: var(--ink); font-weight: 600; }
 .pectl h3:first-child, .pectl .crroom + h3 { margin-top: 0; }
 .pename { display: flex; gap: 6px; }
 .pename input { flex: 1; min-width: 0; }
@@ -565,30 +489,20 @@ const CSS = `
 #creator.pe input[type='range'] { width: 100%; accent-color: var(--accent); }
 #creator.pe .icon { width: 38px; height: 38px; font-size: 18px; }
 .pepeople { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.pepeople button, .pebodies button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px 5px; background: var(--raise); border: 2px solid var(--line); font-size: 11.5px; font-weight: 600; color: var(--dim); min-width: 0; }
-.pepeople button.on, .pebodies button.on { border-color: var(--accent); color: var(--ink); background: var(--accentSoft); box-shadow: 2px 2px 0 0 var(--pxsh); }
-.pepeople canvas { width: 48px; height: 64px; }
+.pepeople button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px 5px; background: var(--raise); border: 2px solid var(--line); font-size: 11.5px; font-weight: 600; color: var(--dim); min-width: 0; }
+.pepeople button.on { border-color: var(--accent); color: var(--ink); background: var(--accentSoft); box-shadow: 2px 2px 0 0 var(--pxsh); }
+.pepeople canvas { width: 52px; height: 72px; }
 .pepeople span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pebodies { display: flex; flex-wrap: wrap; gap: 6px; }
-.pebodies canvas { width: 36px; height: 48px; }
+.pewant p, .pesum p { margin: 0 0 8px; color: var(--dim); font-size: 13px; line-height: 1.5; }
+.pewant textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; min-height: 76px; padding: 9px 10px; background: var(--raise); border: 1px solid var(--line); border-radius: 0; color: var(--ink); font: inherit; font-size: 14.5px; line-height: 1.45; }
+.pewant textarea:focus { outline: none; border-color: var(--accent); }
+.pewantf { display: flex; justify-content: space-between; gap: 12px; margin-top: 5px; color: var(--faint); font-size: 11.5px; }
+.pecount { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pesex { margin-top: 10px; }
 #creator.pe .seg.fit { display: flex; }
 #creator.pe .seg.fit button { flex: 1; height: 34px; }
-.pecols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
-#creator.pe .sw { display: flex; flex-wrap: wrap; gap: 5px; }
-#creator.pe .sw button { width: 34px; height: 34px; border: 3px solid transparent; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
-#creator.pe .sw button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--pxsh); }
-.perow { margin-top: 12px; }
-.pedet { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
-.pedet summary { cursor: pointer; color: var(--dim); font-size: 13px; font-weight: 600; padding: 6px 0; }
-.pedetin { display: flex; gap: 14px; align-items: flex-start; margin-top: 6px; }
-.pebust svg { width: 96px; height: 96px; }
-.pedetc { flex: 1; min-width: 0; }
-#creator.pe .field { grid-template-columns: 56px minmax(0, 1fr); margin-bottom: 8px; }
-#creator.pe .stepper span { min-width: 104px; }
-#creator.pe .stepper .icon { width: 32px; height: 32px; }
+.perow { display: flex; flex-wrap: wrap; gap: 6px; }
 .pelife { padding: 0 18px 24px; }
-.pestriphost { padding-top: 14px; }
 .pebudget { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; background: var(--solid); border-bottom: 1px solid var(--line); }
 .pemeters { flex: 1; display: flex; gap: 8px; min-width: 0; }
 #creator.pe .pemeters .meter { flex: 1; padding: 5px 10px; min-width: 0; }
@@ -627,17 +541,17 @@ const CSS = `
   #creator.pe { padding: 0; }
   #creator.pe .pew { box-shadow: none; }
   .pehead { padding: 6px 6px 6px 12px; gap: 6px; }
-  .pet { display: none; }
-  .petabs { justify-content: flex-start; }
-  .petabs button { padding: 0 10px; }
   .pelook { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 12px 18px; }
-  .pefig { top: 0; z-index: 3; margin: 0 -12px; padding: 8px 12px 6px; background: var(--solid); border-bottom: 1px solid var(--line); gap: 6px; }
-  .pestage { height: 190px; }
-  .pefig .pestrip { display: none; }
+  .pefig { position: static; padding-top: 8px; gap: 6px; }
+  .pestage { height: 180px; }
+  #creator.pe input[type='text'], #creator.pe select, .pewant textarea { font-size: 16px; }
+  .pefoot { flex-wrap: wrap; }
+  .pefoot .hint { order: -1; flex-basis: 100%; }
+  .pefoot .hint:empty { display: none; }
+  .pefoot .btn { flex: 1; justify-content: center; }
   .pewho b { font-size: 15px; }
-  .pewho small { display: none; }
   .pepeople { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .pecols, .pecols2, .pesk { grid-template-columns: minmax(0, 1fr); }
+  .pecols2, .pesk { grid-template-columns: minmax(0, 1fr); }
   .pelife { padding: 0 12px 18px; }
   .pemeters { flex-basis: 100%; }
   .pebudget .btn { flex: 1; justify-content: center; }

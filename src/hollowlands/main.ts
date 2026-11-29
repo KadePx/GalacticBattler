@@ -20,11 +20,13 @@ import { forceScene } from './dev/scenes';
 import type { Dead, Pawn, XSite } from './sim/types';
 import { callParty } from './sim/exped';
 import { WEIGHT, dateText, evText, raceName } from './text';
-import { askOpen, fetchLook, openLookDialog, openWishDialog, wishButton, type LookInfo } from './view/asks';
+import { askOpen, fetchLook, openLookDialog, openWishDialog, sendLook, wishButton, type LookInfo } from './view/asks';
 import { Creator, randomSpec } from './view/creator';
 import { PixelCreator } from './view/iso/editor';
 import { MapView } from './view/map';
+import { loadFaces, pixelFace } from './view/iso/faces';
 import { IsoView } from './view/iso/isoView';
+import { usePixelFaces } from './view/card';
 import { Panels, type Sel } from './view/panels';
 import { causeText, esc } from './view/words';
 
@@ -133,30 +135,34 @@ function myDead(): Dead | null {
   return null;
 }
 
-// the pixel view's editor by default; ?look=classic keeps the classic creator
-const creatorHooks = { send: (spec: PawnSpec): void => join(spec), colony: (): Colony | null => c ?? null };
+// the pixel view's portraits are the map's own figures
+if (map instanceof IsoView) { usePixelFaces(pixelFace); loadFaces(() => ui?.touch()); }
+
+// the pixel view's creator by default; ?look=classic keeps the classic creator
+const creatorHooks = { send: (spec: PawnSpec, want = ''): Promise<string> => { if (live) wishLook(want); return join(spec); }, looks: (): boolean => !!live, colony: (): Colony | null => c ?? null };
 const creator = new URLSearchParams(location.search).get('look') !== 'classic' ? new PixelCreator(creatorHooks) : new Creator(creatorHooks);
 
 /** Send a colonist in: they walk in off the road on the tick given (the next one by default). */
-function join(spec: PawnSpec, at = c.tick + 1, remember = true): void {
+function join(spec: PawnSpec, at = c.tick + 1, remember = true): Promise<string> {
   if (live) {
     // the server decides; the colonist reaches every browser through the sync
     pending = true;
     pendingAt = performance.now();
     syncMine();
     const lv = live;
-    void (lv.humanKey ? humanCheck(lv.humanKey) : Promise.resolve(undefined)).then((token) => lv.join(spec, token)).then((err) => {
-      if (!err) return;
+    return human().then((token) => lv.join(spec, token)).then((err) => {
+      if (!err) return '';
       pending = false;
       toast(err);
       syncMine();
+      return err;
     });
-    return;
   }
   c.inq.push({ t: at, k: 'join', spec, owner: me });
   pending = true;
   if (remember) store.set(mineKey, JSON.stringify({ spec, t: at }));
   syncMine();
+  return Promise.resolve('');
 }
 
 function goToMine(): void {
@@ -217,6 +223,7 @@ function watchMine(now: number): void {
       syncMine();
       goToMine();
       toast(`${p.first} walks in from the road`);
+      void refreshLook();
     } else if (live) {
       // the server accepted them; they reach this browser with the next sync. Only if they are
       // long overdue, ask the server what became of them.
@@ -346,7 +353,30 @@ async function refreshLook(): Promise<void> {
   if (!live || !here || !p) { lookInfo = null; lookFor = 0; ui?.setLook(undefined); return; }
   lookFor = p.id;
   const r = await fetchLook(here);
-  if (r.ok) { lookInfo = r.v; ui?.setLook(r.v); }
+  if (r.ok) { lookInfo = r.v; ui?.setLook({ ...r.v, draft: store.get(DRAFT) ?? '' }); }
+  void sendDraft();
+}
+
+/**
+ * How the player asked (in the creator) for their colonist to look. The request needs a living colonist, so it is
+ * kept in this browser and sent once they have walked in; if it cannot go through, it waits in the dialog on their card.
+ */
+const DRAFT = 'hl.lookdraft';
+/** It has been tried once, and waits for the player to send it themselves. */
+const TRIED = 'hl.lookdraft.tried';
+function wishLook(text: string): void {
+  store.del(TRIED);
+  if (text) store.set(DRAFT, text);
+  else store.del(DRAFT);
+}
+async function sendDraft(): Promise<void> {
+  const text = store.get(DRAFT);
+  const p = myPawn();
+  if (!text || store.get(TRIED) || !p || !live || !here) return;
+  store.set(TRIED, '1');
+  const r = await sendLook(here, text, human);
+  if (r.ok) { wishLook(''); lookInfo = r.v; lookFor = p.id; ui?.setLook({ ...r.v, draft: '' }); toast(`Your description of ${p.first} was sent.`); }
+  else { toast(`${r.error} Your description is kept on ${p.first}'s card.`); void refreshLook(); }
 }
 
 function openLook(): void {
@@ -354,8 +384,8 @@ function openLook(): void {
   if (!p || !live) return;
   const age = Math.floor(ageYears(c, p));
   openLookDialog({
-    colony: here, first: p.first, who: `${raceName(p.race)} · ${p.sex ? 'male' : 'female'} · ${age} ${age === 1 ? 'year' : 'years'}`, info: lookInfo, human,
-    done: (info) => { lookInfo = info; ui?.setLook(info); toast('Sent. A person will read it.'); },
+    colony: here, first: p.first, who: `${raceName(p.race)} · ${p.sex ? 'male' : 'female'} · ${age} ${age === 1 ? 'year' : 'years'}`, info: lookInfo, human, draft: store.get(DRAFT) ?? '',
+    done: (info) => { wishLook(''); lookInfo = info; ui?.setLook(info); toast('Sent. A person will read it.'); },
   });
 }
 

@@ -1,0 +1,32 @@
+// Which hand-drawn figure (art kind 'person') stands for a colonist: shared by the map, the creator and the
+// pixel portraits, so a person looks the same in all three. Display only.
+
+import type { RaceK } from '../../sim/types';
+import { STAGE } from '../../sim/pawn';
+
+/** Trades that share a figure. */
+export const FIG_OF: Record<string, string> = { baker: 'baker-cook', cook: 'baker-cook', builder: 'carpenter-builder', carpenter: 'carpenter-builder', miner: 'miner-mason', mason: 'miner-mason' };
+/** Which people's set of figures each people uses (humans: the main set); half-elves and half-orcs use the elf and orc sets. */
+export const RACE_SET: Partial<Record<RaceK, string>> = { dwarf: 'dwarf', elf: 'elf', halfling: 'halfling', orc: 'orc', goblin: 'goblin', halfelf: 'elf', halforc: 'orc' };
+
+export interface FigWho { race: RaceK; sex: 0 | 1; stage: number; prof?: string; ruler?: boolean; /** made by a player: plain clothes at any trade, so they keep one look of their own sex */ player?: boolean }
+
+/** The figure for someone, or '' where nothing is drawn for them (a baby, say). `has` tells whether a figure is drawn. */
+export function figureFor(has: (fig: string) => boolean, w: FigWho): string {
+  if (w.stage === STAGE.BABY) return '';
+  const sx = w.sex ? 'man' : 'woman';
+  let f: string;
+  if (w.stage === STAGE.CHILD) f = w.sex ? 'child-boy' : 'child-girl';
+  else if (w.stage === STAGE.TEEN) f = w.sex ? 'teen-boy' : 'teen-girl';
+  else if (w.ruler) f = `ruler-${sx}`;
+  else if (w.prof && !w.player) f = FIG_OF[w.prof] ?? w.prof;
+  else if (w.stage === STAGE.ELDER) f = `elder-${sx}`;
+  else f = `unskilled-${sx}`;
+  // other peoples: their own version of the figure, else their people's unskilled body (never the human one)
+  const set = RACE_SET[w.race];
+  if (set) {
+    if (has(`${set}/${f}`)) return `${set}/${f}`;
+    if (has(`${set}/unskilled-${sx}`)) return `${set}/unskilled-${sx}`;
+  }
+  return has(f) ? f : '';
+}

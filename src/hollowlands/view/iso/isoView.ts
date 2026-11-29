@@ -29,8 +29,8 @@ import { TS, lightOf, paletteAt } from '../tiles';
 import { actText } from '../words';
 import { yearsAt } from '../look';
 import { Art, HH, HW, hash, opaque, picFromCanvas, stripsOf, type Pic } from './art';
-import { bodyOf, grown, paintOf, paintSig, repaint, westward } from './bodies';
 import { campParts, drawCamp, drawLists, joustRiders, listParts, type Part } from './flat';
+import { figureFor } from './figs';
 import { Ground } from './ground';
 import { PAL, doorOf, paintBlock, paintFigure, paintInside, paintPart, paintSmall, paintWallTile, seedOf } from './paint';
 
@@ -51,8 +51,6 @@ const SKY: number[][] = [
 ];
 const WX: number[][] = [[1, 1, 1, 0, 0], [0.93, 0.94, 0.96, 0.03, 0.02], [0.82, 0.86, 0.92, 0.1, 0.06], [0.64, 0.68, 0.78, 0.28, 0.1], [0.95, 0.97, 1, 0.03, 0.1], [0.92, 0.94, 0.95, 0.06, 0.28]];
 
-/** Trades that share a figure. */
-export const FIG_OF: Record<string, string> = { baker: 'baker-cook', cook: 'baker-cook', builder: 'carpenter-builder', carpenter: 'carpenter-builder', miner: 'miner-mason', mason: 'miner-mason' };
 /** The work loop of each figure (by 'figure:trade' where one body has two). */
 export const WORK_VERB: Record<string, string> = {
   'baker-cook:baker': 'work-kneading', 'baker-cook:cook': 'work-stirring', 'carpenter-builder:builder': 'work-hammering', 'carpenter-builder:carpenter': 'work-sawing',
@@ -66,8 +64,6 @@ export const WORK_VERB: Record<string, string> = {
   'ruler-man': 'work-addressing', 'ruler-woman': 'work-addressing', 'teen-boy': 'work-carrying', 'teen-girl': 'work-sweeping', 'unskilled-man': 'work-hauling', 'unskilled-woman': 'work-hauling',
   'child-boy': 'work-playing', 'child-girl': 'work-playing', 'elder-man': 'work-resting', 'elder-woman': 'work-resting',
 };
-/** Which people's set of figures each people uses (humans: the main set); half-elves and half-orcs use the elf and orc sets. */
-export const RACE_SET: Partial<Record<RaceK, string>> = { dwarf: 'dwarf', elf: 'elf', halfling: 'halfling', orc: 'orc', goblin: 'goblin', halfelf: 'elf', halforc: 'orc' };
 /** What they do sitting down, where the figure has a sitting pose. */
 const SITTING = new Set(['eat', 'relax', 'drink', 'listen', 'chess', 'dice', 'read', 'rest', 'mourn', 'stargaze']);
 
@@ -978,31 +974,17 @@ export class IsoView {
 
   /** Which animated figure (B10) stands for a colonist, or '' (babies are carried; no art: the old sprite). */
   private figureOf(c: Colony, p: Pawn): string {
-    const st = stage(c, p);
-    if (st === STAGE.BABY) return '';
-    const sx = p.sex ? 'man' : 'woman';
-    let f: string;
-    if (st === STAGE.CHILD) f = p.sex ? 'child-boy' : 'child-girl';
-    else if (st === STAGE.TEEN) f = p.sex ? 'teen-boy' : 'teen-girl';
-    else if (c.gov?.ruler === p.id) f = `ruler-${sx}`;
-    else if (p.prof) f = FIG_OF[p.prof] ?? p.prof;
-    else if (st === STAGE.ELDER) f = `elder-${sx}`;
-    else f = `unskilled-${sx}`;
-    // other peoples: their own version of the figure, else their people's unskilled body (never the human one)
-    const set = RACE_SET[p.race];
-    if (set) {
-      if (this.art.has('person', `${set}/${f}/face/south`)) return `${set}/${f}`;
-      if (this.art.has('person', `${set}/unskilled-${sx}/face/south`)) return `${set}/unskilled-${sx}`;
-    }
-    return this.art.has('person', `${f}/face/south`) ? f : '';
+    return figureFor((f) => this.art.has('person', `${f}/face/south`), { race: p.race, sex: p.sex, stage: stage(c, p), prof: p.prof, ruler: c.gov?.ruler === p.id, player: !!p.owner });
   }
 
   /**
    * A people's unskilled body standing in for a figure that people has no version of (a smith, a priest, a
    * teen girl, an elder, a ruler): at work it stands with the work's tool in hand (the held icon) rather than
-   * playing the hauling loop, which would read as the wrong job.
+   * playing the hauling loop, which would read as the wrong job. A player's colonist with a trade is the same:
+   * they keep their plain clothes and take up the tool.
    */
   private standIn(c: Colony, p: Pawn, fig: string): boolean {
+    if (p.owner && p.prof && stage(c, p) >= STAGE.ADULT && c.gov?.ruler !== p.id) return true;
     if (!fig.includes('/unskilled-')) return false;
     const st = stage(c, p);
     return !!p.prof || st !== STAGE.ADULT || c.gov?.ruler === p.id;
@@ -1044,52 +1026,6 @@ export class IsoView {
     }
     const pic = art.key('person', `${fig}/face/${d}`) ?? art.key('person', `${fig}/face/south`);
     return pic ? { pic, lying: false } : null;
-  }
-
-  /**
-   * A player's colonist, grown: their people's body painted in the colours they chose (bodies.ts). Animated bodies
-   * walk SE/NE (mirrored for SW/NW) by the distance walked, sit down where the act is a sitting one, and loop their
-   * idle otherwise when settled; static ones hop to walk and turn by the mirror. At work they idle (the trade's tool
-   * is held up in their hand, as for anyone without a figure): the body stays the one the player painted, and the
-   * tool says what they are doing. Asleep, the standing picture is laid down.
-   */
-  private bodyPic(c: Colony, p: Pawn, moving: boolean, along: number, dir: string | undefined, tf: number): { pic: Pic; hop: number; flip: boolean } | null {
-    const years = yearsAt(p.born, c.tick);
-    if (!grown(p.race, years)) return null;
-    const art = this.art;
-    const body = bodyOf<Pic>((k, key, n) => art.key(k, key, n), (k, key) => art.count(k, key), p.race, p.sex, p.look.kb ?? 0);
-    if (!body) return null;
-    const d = dir ?? 'south';
-    let src: Pic | undefined;
-    let hop = 0;
-    const flip = westward(d);
-    if (body.animated) {
-      if (moving) src = body.walk(d === 'south-east' || d === 'south-west', Math.floor(along * 4) % 8);
-      else if (tf >= p.act.ta) {
-        // sitting where the act is a sitting one (once through, the last frame held), else the idle loop (front view)
-        if (p.act.k === 'sleep') return this.bodyFace(body.face('south'), p, years, false);
-        if (SITTING.has(p.act.k)) src = body.sit(Math.max(0, Math.min(7, Math.floor((tf - p.act.ta) * 48))));
-        if (src) return this.bodyFace(src, p, years, false);
-        src = body.idle(Math.floor(tf * 48 + p.id) % 8);
-        if (src) return this.bodyFace(src, p, years, false);
-      }
-      // (the mirror stands for the west-facing walks; standing, the body has all eight facings)
-      if (!src) return this.bodyFace(body.face(d), p, years, false);
-    } else {
-      src = body.face('south');
-      hop = moving && Math.floor(along * 2) % 2 === 1 ? 1 : 0;
-    }
-    const out = this.bodyFace(src, p, years, flip);
-    if (out) out.hop = hop;
-    return out;
-  }
-
-  private bodyFace(src: Pic | undefined, p: Pawn, years: number, flip: boolean): { pic: Pic; hop: number; flip: boolean } | null {
-    if (!src) return null;
-    const paint = paintOf(p.race, p.look, years);
-    const key = `kb:${src.id}:${paintSig(paint)}`;
-    const pic = this.art.paint(key, () => picFromCanvas(repaint(src.tex.source.resource as CanvasImageSource, src.fx, src.fy, src.w, src.h, paint), src.ax, src.ay, key));
-    return { pic: flip ? this.art.mirror(pic) : pic, hop: 0, flip };
   }
 
   /** The picture for a colonist: their trade's, or their age's, or a plain one; babies are carried. */
@@ -1207,14 +1143,8 @@ export class IsoView {
       let face = at.dx < 0 ? -1 : at.dx > 0 ? 1 : ((p.id >> 1) & 1 ? 1 : -1);
       // (facing comes from the pawn's own state, so every browser shows the same: the step being walked, else the last step of the walk)
       v.dir = moving && (at.dx || at.dy) ? screenDir(at.dx, at.dy) : standDir(p, c.w);
-      // a player's colonist: their own painted body instead of the trade's figure
-      const bpic = p.owner ? this.bodyPic(c, p, moving, at.f, v.dir, tf) : null;
-      const fpic = !bpic && fig ? this.figurePic(fig, p, moving, at.f, v.dir, tf, asleep) : null;
-      if (bpic) {
-        pic = bpic.pic;
-        hop = bpic.hop;
-        face = bpic.flip ? -1 : 1;
-      } else if (fpic) {
+      const fpic = fig ? this.figurePic(fig, p, moving, at.f, v.dir, tf, asleep) : null;
+      if (fpic) {
         pic = fpic.pic;
         laid = asleep && !fpic.lying;
         face = 1;
@@ -1239,7 +1169,7 @@ export class IsoView {
       v.behind = !v.hidden && this.behindBuilding(X, Y);
       v.over.visible = !v.hidden && !v.behind;
       // in hand: the tool for the work, a weapon in a fight, a guard's spear
-      const hk = v.hidden || asleep || stage(c, p) <= 1 || p.brk?.k === 'seized' ? '' : p.act.k === 'trek' ? trekHeld(c, p) : fig && !bpic && !this.standIn(c, p, fig) && p.act.k !== 'fight' && p.act.k !== 'lamps' && p.act.k !== 'duel' ? '' : heldFor(p, this.blds);
+      const hk = v.hidden || asleep || stage(c, p) <= 1 || p.brk?.k === 'seized' ? '' : p.act.k === 'trek' ? trekHeld(c, p) : fig && !this.standIn(c, p, fig) && p.act.k !== 'fight' && p.act.k !== 'lamps' && p.act.k !== 'duel' ? '' : heldFor(p, this.blds);
       if (hk !== v.heldKey) { v.heldKey = hk; drawHeld(v.held, hk); }
       v.held.visible = !!hk;
       if (hk) {

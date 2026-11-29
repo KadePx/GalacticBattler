@@ -14,7 +14,7 @@ export const WISH_MAX = 600;
 
 export interface Look { id: number; pawn: number; prompt: string; status: string; note: string | null; created: number; decided: number | null }
 /** What the card knows of my look prompt: the latest (or null), how many more I may send today. */
-export interface LookInfo { look: Look | null; left: number; max: number; pawn: number }
+export interface LookInfo { look: Look | null; left: number; max: number; pawn: number; /** written in the creator, not sent yet */ draft?: string }
 export interface Wish { id: number; kind: string; text: string; status: string; reply: string | null; created: number; decided: number | null }
 export interface WishInfo { wishes: Wish[]; left: number; max: number }
 
@@ -34,6 +34,8 @@ async function call<T>(url: string, body?: unknown): Promise<{ ok: true; v: T } 
 }
 
 export const fetchLook = (colony: string) => call<LookInfo>(`/api/hl/c/${colony}/look`);
+/** Send a description of how my colonist should look. */
+export const sendLook = (colony: string, text: string, human: Human) => human().then((token) => call<LookInfo>(`/api/hl/c/${colony}/look`, { f: myId(), text, token }));
 export const fetchWishes = () => call<WishInfo>('/api/hl/wish');
 
 /** Is one of these dialogs open (the game's own shortcuts wait while it is)? */
@@ -63,9 +65,10 @@ export function lookBlock(first: string, pawn: number, info: LookInfo | null | u
   if (l) {
     const [label, tone] = STATUS[l.status] ?? [l.status, 'dim'];
     h += `<div class="lookst ${tone}"><b>${esc(label)}${l.status === 'rejected' ? ':' : ''}</b>${l.status === 'rejected' ? ' ' + esc(l.note ?? 'no reason given') : ''}</div><div class="lookq">“${esc(l.prompt)}”</div>`;
-  } else h += `<div class="hint" style="margin:0">Tell us how ${esc(first)} looks: hair, clothes, scars, colours, what they carry. A person reads it and may draw them their own sprite in a later art run.</div>`;
+  } else if (info.draft) h += `<div class="lookst"><b>Not sent yet</b></div><div class="lookq">“${esc(info.draft)}”</div>`;
+  else h += `<div class="hint" style="margin:0">Tell us how ${esc(first)} looks: hair, clothes, scars, colours, what they carry. A person reads it and may draw them their own sprite in a later art run.</div>`;
   const can = !l || l.status === 'pending' || l.status === 'rejected';
-  if (can) h += `<div class="nudges"><button class="btn sm${l ? '' : ' go'}" data-act="look">${l ? 'Change the description' : 'Describe how they look'}</button></div>`;
+  if (can) h += `<div class="nudges"><button class="btn sm${l ? '' : ' go'}" data-act="look">${l ? 'Change the description' : info.draft ? 'Send the description' : 'Describe how they look'}</button></div>`;
   return h + '</div>';
 }
 
@@ -155,7 +158,7 @@ function counter(ta: HTMLTextAreaElement, out: HTMLElement, min: number, max: nu
   upd();
 }
 
-export interface LookDialog { colony: string; first: string; who: string; info: LookInfo | null; human: Human; done: (info: LookInfo) => void }
+export interface LookDialog { colony: string; first: string; who: string; info: LookInfo | null; human: Human; /** written in the creator but not sent yet */ draft?: string; done: (info: LookInfo) => void }
 
 /** "Describe how they look": the rules, the box, and what became of the last one. */
 export function openLookDialog(o: LookDialog): void {
@@ -177,13 +180,14 @@ export function openLookDialog(o: LookDialog): void {
   const ta = box.querySelector('textarea') as HTMLTextAreaElement;
   const btn = box.querySelector('.send') as HTMLButtonElement;
   const msg = box.querySelector('.msg') as HTMLElement;
-  if (l && l.status === 'pending') ta.value = l.prompt;
+  if (o.draft) ta.value = o.draft;
+  else if (l && l.status === 'pending') ta.value = l.prompt;
   counter(ta, box.querySelector('.cnt') as HTMLElement, LOOK_MIN, LOOK_MAX, btn, () => left > 0);
   ta.focus();
   btn.addEventListener('click', () => {
     btn.disabled = true;
     msg.innerHTML = '';
-    void o.human().then((token) => call<LookInfo>(`/api/hl/c/${o.colony}/look`, { f: myId(), text: ta.value, token })).then((r) => {
+    void sendLook(o.colony, ta.value, o.human).then((r) => {
       if (!r.ok) { msg.innerHTML = `<div class="aerr">${esc(r.error)}</div>`; btn.disabled = false; return; }
       o.done(r.v);
       close();

@@ -153,8 +153,10 @@ export function costTag(pts: number): string {
 }
 
 export interface CreatorHooks {
-  /** The player pressed "Send them in" with a spec that passes checkSpec. */
-  send(spec: PawnSpec): void;
+  /** The player pressed "Send them in" with a spec that passes checkSpec (and said how they should look, or ''). Resolves with why they were turned away, if they were. */
+  send(spec: PawnSpec, want?: string): void | Promise<string>;
+  /** Can look requests be sent here (the live world)? */
+  looks?(): boolean;
   /** The colony they would join (for the trade they are likely to get), if there is one yet. */
   colony?(): Colony | null;
 }

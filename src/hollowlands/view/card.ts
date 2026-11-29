@@ -39,7 +39,12 @@ export interface CardUi { open: Set<string>; allRel: boolean; following: boolean
 
 // Portrait SVG text is cached per person and size; it only changes when their looks do.
 const faces = new Map<string, { key: string; svg: string }>();
+/** The pixel view's portraits (view/iso/faces.ts), when that is the look. */
+let pixel: ((c: Colony, p: Who | Visitor, size: number) => string | null) | null = null;
+export const usePixelFaces = (f: (c: Colony, p: Who | Visitor, size: number) => string | null): void => { pixel = f; };
 export function face(c: Colony, p: Who, size: number): string {
+  const px = pixel?.(c, p, size);
+  if (px) return px;
   const id = p.id + ':' + size;
   const key = portraitKey(c, p);
   const hit = faces.get(id);
@@ -493,7 +498,7 @@ const FAITH_OF: Record<string, string> = { hearth: 'the Hearth', iron: 'the Iron
 /** A small portrait of a visitor (a bust, like a colonist's). */
 export function guestFace(c: Colony, v: Visitor, size: number): string {
   if (v.k === 'mule') return `<div class="face" style="width:${size}px;height:${size}px"></div>`;
-  return bustSvg(v, yearsAt(v.born, c.tick), size);
+  return pixel?.(c, v, size) ?? bustSvg(v, yearsAt(v.born, c.tick), size);
 }
 
 /** Who a visitor is, what they are here for, and what they have done so far. */
