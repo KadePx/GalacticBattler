@@ -22,6 +22,7 @@ import { callParty } from './sim/exped';
 import { WEIGHT, dateText, evText, raceName } from './text';
 import { askOpen, fetchLook, openLookDialog, openWishDialog, wishButton, type LookInfo } from './view/asks';
 import { Creator, randomSpec } from './view/creator';
+import { PixelCreator } from './view/iso/editor';
 import { MapView } from './view/map';
 import { IsoView } from './view/iso/isoView';
 import { Panels, type Sel } from './view/panels';
@@ -132,7 +133,9 @@ function myDead(): Dead | null {
   return null;
 }
 
-const creator = new Creator({ send: (spec) => join(spec), colony: () => c ?? null });
+// the pixel view's editor by default; ?look=classic keeps the classic creator
+const creatorHooks = { send: (spec: PawnSpec): void => join(spec), colony: (): Colony | null => c ?? null };
+const creator = new URLSearchParams(location.search).get('look') !== 'classic' ? new PixelCreator(creatorHooks) : new Creator(creatorHooks);
 
 /** Send a colonist in: they walk in off the road on the tick given (the next one by default). */
 function join(spec: PawnSpec, at = c.tick + 1, remember = true): void {

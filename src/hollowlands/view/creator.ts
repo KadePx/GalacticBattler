@@ -15,27 +15,26 @@ import { SKILL_INFO, SKILL_LEVELS } from '../sim/data/skills';
 import { EYES, GARB, HAIR, SKIN, css } from './look';
 import { bustSvg } from './portrait';
 import { esc } from './words';
-import { CreatorPreview, figureFor, likelyTrade, pixelStyle, skillOf, tradeName } from './iso/creatorIso';
 
-/** The pixel view's creator (the default); ?look=classic keeps the old one as it was. */
-const PX = new URLSearchParams(location.search).get('look') !== 'classic';
+// (this is the classic look's creator, ?look=classic; the pixel view has its editor in iso/editor.ts, which
+// shares the rules and helpers exported here)
 
 // The viewer's own dice: nothing here is part of the deterministic sim.
-const rnd = new Rand(Math.floor(Math.random() * 2 ** 31), Date.now() % 2 ** 31);
-const pick = <T>(list: readonly T[]): T => list[rnd.int(list.length)];
+export const rnd = new Rand(Math.floor(Math.random() * 2 ** 31), Date.now() % 2 ** 31);
+export const pick = <T>(list: readonly T[]): T => list[rnd.int(list.length)];
 
 // everything that costs or gives points comes first; skills, where what is left gets spent, last
 const STEPS = ['People', 'Looks', 'Name', 'Past', 'Heart', 'Nature', 'Skills', 'Arrive'] as const;
-const HAIR_NAMES = ['Bald', 'Cropped', 'Fringe', 'Long', 'Bun', 'Crest', 'Ponytail', 'Braids', 'Shaggy', 'Topknot'];
-const BODY_NAMES = ['Slight', 'Lean', 'Average', 'Broad', 'Heavy'];
-const BEARD_NAMES = ['Clean-shaven', 'Stubble', 'Short beard', 'Long beard', 'Great beard'];
-const MARK_NAMES = ['', 'Scar over the eye', 'Scarred cheek', 'Scar across the nose', 'Brow tattoo', 'Chin tattoo', 'Burn mark'];
-const DEV_NAMES = ['Lax', 'Observant', 'Devout', 'Zealous'];
-const ORIENT_NAMES = ['The other sex', 'Either', 'Their own sex'];
-const PAS_NAMES = ['No passion', 'Interested', 'Burning'];
-const GROUPS: [TraitDef['group'], string][] = [['temper', 'Temperament'], ['social', 'With other people'], ['body', 'Body'], ['appetite', 'Appetites'], ['mind', 'Mind and work'], ['faith', 'Faith'], ['odd', 'Oddities']];
-const WORK_NAMES: Record<string, string> = { farm: 'farm', forage: 'forage', hunt: 'hunt', fish: 'fish', wood: 'cut wood', mine: 'mine', cook: 'cook', build: 'build', craft: 'craft', smith: 'smith', brew: 'brew', heal: 'heal', teach: 'teach', preach: 'preach', guard: 'stand guard', herbs: 'gather herbs' };
-const EPITHETS = ['the Bold', 'the Quiet', 'Twice-Burned', 'the Lucky', 'the Grey', 'Longstride', 'the Unwashed', 'Half-Ear', 'the Patient', 'Oakenhand', 'the Younger', 'Far-Walker', 'the Stubborn', 'Barrel-Friend', 'the Lean'];
+export const HAIR_NAMES = ['Bald', 'Cropped', 'Fringe', 'Long', 'Bun', 'Crest', 'Ponytail', 'Braids', 'Shaggy', 'Topknot'];
+export const BODY_NAMES = ['Slight', 'Lean', 'Average', 'Broad', 'Heavy'];
+export const BEARD_NAMES = ['Clean-shaven', 'Stubble', 'Short beard', 'Long beard', 'Great beard'];
+export const MARK_NAMES = ['', 'Scar over the eye', 'Scarred cheek', 'Scar across the nose', 'Brow tattoo', 'Chin tattoo', 'Burn mark'];
+export const DEV_NAMES = ['Lax', 'Observant', 'Devout', 'Zealous'];
+export const ORIENT_NAMES = ['The other sex', 'Either', 'Their own sex'];
+export const PAS_NAMES = ['No passion', 'Interested', 'Burning'];
+export const GROUPS: [TraitDef['group'], string][] = [['temper', 'Temperament'], ['social', 'With other people'], ['body', 'Body'], ['appetite', 'Appetites'], ['mind', 'Mind and work'], ['faith', 'Faith'], ['odd', 'Oddities']];
+export const WORK_NAMES: Record<string, string> = { farm: 'farm', forage: 'forage', hunt: 'hunt', fish: 'fish', wood: 'cut wood', mine: 'mine', cook: 'cook', build: 'build', craft: 'craft', smith: 'smith', brew: 'brew', heal: 'heal', teach: 'teach', preach: 'preach', guard: 'stand guard', herbs: 'gather herbs' };
+export const EPITHETS =['the Bold', 'the Quiet', 'Twice-Burned', 'the Lucky', 'the Grey', 'Longstride', 'the Unwashed', 'Half-Ear', 'the Patient', 'Oakenhand', 'the Younger', 'Far-Walker', 'the Stubborn', 'Barrel-Friend', 'the Lean'];
 
 /** The youngest and oldest a new arrival may be. */
 export function ageRange(race: RaceK): [number, number] {
@@ -43,15 +42,15 @@ export function ageRange(race: RaceK): [number, number] {
   return [R.adult, Math.floor(R.old * 0.9)];
 }
 
-const backsFor = (list: BackDef[], race: RaceK): BackDef[] => list.filter((b) => !b.races || b.races.includes(race));
+export const backsFor = (list: BackDef[], race: RaceK): BackDef[] => list.filter((b) => !b.races || b.races.includes(race));
 /** No beard to choose: the portrait gives beards to men only, and elves and goblins grow none. */
-const beardless = (s: PawnSpec): boolean => s.sex === 0 || s.race === 'elf' || s.race === 'goblin';
+export const beardless = (s: PawnSpec): boolean => s.sex === 0 || s.race === 'elf' || s.race === 'goblin';
 /** Traits a past leaves them with, whatever else they pick. */
-const forcedTraits = (s: PawnSpec): string[] => [s.bc, s.ba].map((k) => BACKS[k]?.trait ?? '').filter((k) => k);
-const faithsOpen = (): string[] => Object.keys(FAITHS).filter((k) => !FAITHS[k].cult);
+export const forcedTraits = (s: PawnSpec): string[] => [s.bc, s.ba].map((k) => BACKS[k]?.trait ?? '').filter((k) => k);
+export const faithsOpen = (): string[] => Object.keys(FAITHS).filter((k) => !FAITHS[k].cult);
 
 /** Why a trait cannot be picked right now, or '' if it can. */
-function blocked(s: PawnSpec, k: string): string {
+export function blocked(s: PawnSpec, k: string): string {
   for (const key of [s.bc, s.ba]) {
     const b = BACKS[key];
     if (b?.trait === k) return `Already theirs, from life as a ${b.name.toLowerCase()}`;
@@ -63,7 +62,7 @@ function blocked(s: PawnSpec, k: string): string {
 }
 
 /** Keep the spec consistent after a change: no skill past 14, no trait that no longer fits. */
-function tidy(s: PawnSpec): void {
+export function tidy(s: PawnSpec): void {
   const base = baseSkills(s);
   for (let i = 0; i < s.sk.length; i++) while (s.sk[i] > 0 && base[i] + s.sk[i] > 14) s.sk[i]--;
   const keep: string[] = [];
@@ -75,7 +74,7 @@ function tidy(s: PawnSpec): void {
   if (beardless(s)) s.look.beard = 0;
 }
 
-function randomLook(race: RaceK, sex: 0 | 1, age: number): PawnSpec['look'] {
+export function randomLook(race: RaceK, sex: 0 | 1, age: number): PawnSpec['look'] {
   const noBeard = sex === 0 || race === 'elf' || race === 'goblin';
   return {
     skin: rnd.int(LOOK_RANGE.skin), hair: rnd.int(LOOK_RANGE.hair), hairCol: age > RACES[race].old * 0.8 ? 7 : rnd.int(7),
@@ -133,11 +132,11 @@ export function randomSpec(race?: RaceK): PawnSpec {
   return s;
 }
 
-const fullOf = (s: PawnSpec): string => [s.first || 'Nameless', s.fam, s.epi].filter((x) => x).join(' ');
-const face = (s: PawnSpec, size: number, race: RaceK = s.race): string => bustSvg({ race, sex: s.sex, look: race === s.race ? s.look : { ...s.look, beard: 0 } }, s.age, size);
+export const fullOf = (s: PawnSpec): string => [s.first || 'Nameless', s.fam, s.epi].filter((x) => x).join(' ');
+export const face = (s: PawnSpec, size: number, race: RaceK = s.race): string => bustSvg({ race, sex: s.sex, look: race === s.race ? s.look : { ...s.look, beard: 0 } }, s.age, size);
 
 /** "+3 Mining, +1 Animals" for a people's or a backstory's skill bonuses. */
-function skillList(sk: Partial<Record<string, number>>): string {
+export function skillList(sk: Partial<Record<string, number>>): string {
   const out: string[] = [];
   SKILLS.forEach((k, i) => {
     const v = sk[k];
@@ -147,7 +146,7 @@ function skillList(sk: Partial<Record<string, number>>): string {
 }
 
 /** A points tag: costs are red, flaws that give points back are green. */
-function costTag(pts: number): string {
+export function costTag(pts: number): string {
   if (!pts) return '<span class="cost">free</span>';
   const n = Math.abs(pts * PT);
   return pts > 0 ? `<span class="cost pay">costs ${n}</span>` : `<span class="cost gain">gives ${n}</span>`;
@@ -171,8 +170,6 @@ export class Creator {
   /** a line about room in the colony (HTML), and whether it is full */
   private room = '';
   private full = false;
-  /** the pixel figure among townsfolk (pixel view only) */
-  private preview: CreatorPreview | null = null;
   /** what had focus before the creator opened, given it back on close */
   private back: HTMLElement | null = null;
 
@@ -197,11 +194,6 @@ export class Creator {
     document.addEventListener('focusin', (e) => {
       if (this.isOpen && !this.el.contains(e.target as Node)) this.focusables()[0]?.focus({ preventScroll: true });
     });
-    if (PX) {
-      el.classList.add('px');
-      pixelStyle();
-      this.preview = new CreatorPreview();
-    }
   }
 
   get isOpen(): boolean {
@@ -222,14 +214,12 @@ export class Creator {
     }
     this.el.classList.remove('hidden');
     this.draw(true);
-    this.preview?.start();
     (this.el.querySelector('.crrail button.on') as HTMLElement | null)?.focus({ preventScroll: true });
   }
 
   close(): void {
     if (!this.isOpen) return;
     this.el.classList.add('hidden');
-    this.preview?.stop();
     // focus goes back where it was before the creator opened
     const b = this.back;
     this.back = null;
@@ -418,23 +408,6 @@ export class Creator {
     h += `<div class="chips">${traits.map((k) => `<span class="chip">${esc(TRAITS[k]?.name ?? k)}</span>`).join('')}</div>`;
     h += `<button class="state ${chk.ok ? 'ok' : 'bad'}" data-cr="step" data-v="${STEPS.length - 1}">${chk.ok ? 'Ready to send' : `${chk.errors.length} ${chk.errors.length === 1 ? 'thing' : 'things'} to fix`}</button>`;
     this.part('crsum').innerHTML = h;
-    if (this.preview) {
-      this.part('crsum').querySelector('.who')?.after(this.preview.el);
-      this.drawFigure();
-    }
-  }
-
-  /** Which pixel figure they will be in town, the way the view will pick it, and why. */
-  private drawFigure(): void {
-    const s = this.spec;
-    const g = likelyTrade(this.hooks.colony?.() ?? null, s);
-    const why = (k: string): string => { const i = skillOf(k); return `${esc(tradeName(k))} (${SKILL_NAMES[i]} ${baseSkills(s)[i] + s.sk[i]})`; };
-    let cap: string;
-    if (!this.hooks.colony?.()) cap = '<b>Unskilled</b> until the colony gives them a trade.';
-    else if (g.prof && g.soon) cap = `Will work as a <b>${esc(tradeName(g.prof))}</b> from their first day.<small>Trades go to whoever is best at them; a place is open that they fit.</small>`;
-    else if (g.prof) cap = `Likely trade: <b>${esc(tradeName(g.prof))}</b>, from the weekly re-sort in ${g.days} ${g.days === 1 ? 'day' : 'days'}.<small>${g.first ? `Probably a ${esc(tradeName(g.first).toLowerCase())} until then` : 'Until then, any open place they fit, or unskilled'}. Trades go to whoever is best at them.</small>`;
-    else cap = `<b>Unskilled</b> at first: every trade here has someone better.${g.best ? `<small>Best suited to ${why(g.best)}. Trades are re-sorted every week.</small>` : ''}`;
-    this.preview?.set(figureFor(s.sex, g.prof), g.prof, cap);
   }
 
   private ageLine(): string {
@@ -466,8 +439,7 @@ export class Creator {
     const stepper = (k: string, label: string): string => `<div class="stepper"><button class="icon" data-cr="look" data-k="${k}" data-v="-" aria-label="Previous">&lsaquo;</button><span>${esc(label)}</span><button class="icon" data-cr="look" data-k="${k}" data-v="+" aria-label="Next">&rsaquo;</button></div>`;
     const row = (label: string, control: string): string => `<div class="field"><span class="l">${label}</span>${control}</div>`;
     const grey = s.age >= RACES[s.race].old * 0.85;
-    let h = `<h2>How do they look?</h2><p class="lead">Every choice shows in ${PX ? 'their portrait and on their card' : 'the portrait and on the map'}. <button class="btn sm" data-cr="randlook">Randomise</button></p>`;
-    if (PX) h += `<div class="crpxnote">Your colonist's pixel look comes from their trade for now. After they arrive you can describe how they look from their card.</div>`;
+    let h = `<h2>How do they look?</h2><p class="lead">Every choice shows in the portrait and on the map. <button class="btn sm" data-cr="randlook">Randomise</button></p>`;
     h += row('Skin', swatches('skin', SKIN[s.race] ?? SKIN.human));
     h += row('Hair', stepper('hair', HAIR_NAMES[L.hair] ?? `Style ${L.hair + 1}`));
     h += row('Hair colour', swatches('hairCol', HAIR) + (grey ? '<div class="hint">At this age their hair has already gone grey.</div>' : ''));

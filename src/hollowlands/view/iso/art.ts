@@ -156,6 +156,8 @@ export class Art {
 
   key(kind: string, k: string, n = 0): Pic | undefined { return this.pick(this.byKey.get(`${kind}:${k}`), n); }
   has(kind: string, k: string): boolean { return this.byKey.has(`${kind}:${k}`); }
+  /** How many pictures stand for a key (a body's choices). */
+  count(kind: string, k: string): number { return this.byKey.get(`${kind}:${k}`)?.length ?? 0; }
   tile(code: number, n = 0): Pic | undefined { return this.pick(this.byTile.get(code), n); }
   furniture(code: number, n = 0): Pic | undefined { return this.pick(this.furnByTile.get(code), n); }
   feat(code: number, n = 0): Pic | undefined { return this.pick(this.byFeat.get(code), n); }
