@@ -5,6 +5,7 @@
 import { HARD_CAP, SOFT_CAP, TICKS_PER_DAY, dayOf, seasonOf } from '../config';
 import { bump, log, note } from './events';
 import { approval } from './gov';
+import { fillPaint } from './create';
 import { ask } from './ask';
 import { isDown } from './health';
 import { depart } from './life';
@@ -141,6 +142,8 @@ export function importPawns(c: Colony, msg: SettlerMsg, r: Rand): Id {
     // (a copy all the way down: the message is kept by whoever carried it, and must not change as the newcomer's skills grow)
     const p = normPawn(JSON.parse(JSON.stringify(old)) as Pawn);
     p.id = m(old.id);
+    // a player's colonist sent by an older colony arrives without the painted look: fill it now, as a reload would
+    if (p.owner) fillPaint(p.look, p.id);
     p.mo = m(p.mo); p.fa = m(p.fa); p.sp = m(p.sp); p.crush = m(p.crush);
     const rel: Pawn['rel'] = {};
     for (const key in p.rel) { const id = m(+key); if (id) rel[id] = p.rel[key]; }

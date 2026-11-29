@@ -480,7 +480,8 @@ export class ColonyHost {
     }
     const clean: PawnSpec = {
       first: spec.first, fam: spec.fam, epi: spec.epi || undefined, race: spec.race, sex: spec.sex ? 1 : 0, age: Math.round(spec.age * 10) / 10,
-      look: { skin: spec.look.skin, hair: spec.look.hair, hairCol: spec.look.hairCol, body: spec.look.body, face: spec.look.face, eyes: spec.look.eyes, beard: spec.look.beard, marks: spec.look.marks.slice(0, 3), garb: spec.look.garb },
+      look: { skin: spec.look.skin, hair: spec.look.hair, hairCol: spec.look.hairCol, body: spec.look.body, face: spec.look.face, eyes: spec.look.eyes, beard: spec.look.beard, marks: spec.look.marks.slice(0, 3), garb: spec.look.garb,
+        ...(spec.look.top !== undefined && { top: spec.look.top }), ...(spec.look.legs !== undefined && { legs: spec.look.legs }), ...(spec.look.kb !== undefined && { kb: spec.look.kb }) },
       bc: spec.bc, ba: spec.ba, traits: spec.traits.slice(), sk: spec.sk.slice(), pas: spec.pas.slice(), faith: spec.faith, dev: spec.dev, goal: spec.goal,
       orient: spec.orient === 1 ? 1 : spec.orient === 2 ? 2 : 0, phobia: spec.phobia || undefined, secret: spec.secret || undefined, heirloom: spec.heirloom || undefined,
     };
