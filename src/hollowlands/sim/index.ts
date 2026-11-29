@@ -1,6 +1,7 @@
 // Public face of the colony sim: make a colony, advance it, save and load it, fingerprint it.
 
 import { blankTech } from './tech';
+import { fillPaint } from './create';
 import { MAP_H, MAP_W, SIM_V, START_POP, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_YEAR } from '../config';
 import { RACES, PLAYABLE, childRace } from './data/races';
 import { emptyStock, mouths } from './econ';
@@ -247,4 +248,14 @@ function upgrade(c: Colony): void {
 
   // players who chose to leave before that choice was dated: the clock starts now
   for (const p of c.pawns) if (p.owner && p.roots === -1 && p.leaveT === undefined) p.leaveT = c.tick;
+
+  // (SIM_V 16) players' colonists carry the pixel editor's look fields; those made before get them from their id,
+  // the same on every load, so nobody's look changes between loads. Nobody else has them.
+  const owned: Pawn[] = c.pawns.filter((p) => p.owner);
+  if (c.exp) {
+    for (const q of c.exp.l) for (const p of q.pw) if (p.owner) owned.push(p);
+    for (const l of c.exp.late) if (l.pw.owner) owned.push(l.pw);
+  }
+  if (c.nb) for (const a of c.nb.away) if (a.pw.owner) owned.push(a.pw);
+  for (const p of owned) fillPaint(p.look, p.id);
 }

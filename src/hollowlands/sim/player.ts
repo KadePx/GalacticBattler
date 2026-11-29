@@ -7,6 +7,7 @@ import { TICKS_PER_DAY } from '../config';
 import { log, note } from './events';
 import { think } from './mood';
 import { awayPawns, volunteer } from './exped';
+import { fillPaint } from './create';
 import { STAGE, ownedPawn, pawnById, stage } from './pawn';
 import { SKILLS, type Colony, type Dead, type Input, type Pawn } from './types';
 
@@ -127,6 +128,8 @@ export function takeHeir(c: Colony, e: Input): void {
   if (!d || !heir) return;
   heir.owner = owner;
   heir.prev = d.id;
+  // a player's colonist carries the pixel editor's look fields (every player's colonist has them, so a reload adds none)
+  fillPaint(heir.look, heir.id);
   grantResolve(c, heir);
   log(c, 'heir', heir.id, d.id);
   note(c, heir, 'heir', d.id);

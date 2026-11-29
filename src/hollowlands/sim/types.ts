@@ -88,6 +88,14 @@ export interface Look {
   marks: number[];
   /** outfit colour index */
   garb: number;
+  /**
+   * The pixel editor's choices (players' colonists only; others never have them): top and legs colour
+   * (indices into the view's cloth palette, LOOK_PAINT ranges) and which body picture of their people
+   * and sex (kb, taken modulo the pictures there are). Older colonists get them from their id on load.
+   */
+  top?: number;
+  legs?: number;
+  kb?: number;
 }
 
 /** A memory that weighs on (or lifts) mood for a while. */

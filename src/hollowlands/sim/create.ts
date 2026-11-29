@@ -7,10 +7,29 @@ import { PLAYABLE, RACES } from './data/races';
 import { TRAITS, traitsClash } from './data/traits';
 import { FAITHS } from './faith';
 import { mkAct, normPawn } from './pawn';
+import { hash32 } from './rng';
 import { AX_N, SKILLS, type Colony, type Look, type Pawn, type RaceK } from './types';
 
 /** How many choices each part of a face has. */
 export const LOOK_RANGE = { skin: 6, hair: 10, hairCol: 8, body: 5, face: 6, eyes: 6, beard: 5, garb: 8 } as const;
+/** The pixel editor's optional choices (a spec without them is still valid): cloth colours and the body picture. */
+export const LOOK_PAINT = { top: 12, legs: 12, kb: 16 } as const;
+/** The cloth colour nearest each outfit colour (the first eight cloth colours are the outfit colours, brighter). */
+export const TOP_OF_GARB = [0, 1, 2, 3, 4, 5, 6, 7];
+/** And back: the outfit colour (portrait, classic map) closest to each cloth colour. */
+export const GARB_OF_TOP = [0, 1, 2, 3, 4, 5, 6, 7, 1, 3, 7, 7];
+/** Trouser colours an older colonist is given: browns, greys, dark, blue, green, wine. */
+const LEGS_OF_ID = [3, 7, 11, 0, 2, 1];
+
+/**
+ * Give a player's colonist the pixel editor's look fields they lack, from their id alone (never from a
+ * random stream): the top in their outfit colour, trousers from the id, the first body picture.
+ */
+export function fillPaint(look: Look, id: number): void {
+  if (look.top === undefined) look.top = TOP_OF_GARB[look.garb] ?? 0;
+  if (look.legs === undefined) look.legs = LEGS_OF_ID[hash32(id, 0x1e95) % LEGS_OF_ID.length];
+  if (look.kb === undefined) look.kb = 0;
+}
 
 export const GOALS: Record<string, string> = {
   love: 'Marry for love', dynasty: 'Found a dynasty', rule: 'Rule the colony', craft: 'Master a craft', faith: 'Find faith', rich: 'Get rich',
@@ -118,6 +137,8 @@ export function checkSpec(spec: PawnSpec): SpecCheck {
   const L = spec.look;
   if (!L) errors.push('Bad looks.');
   else for (const k of Object.keys(LOOK_RANGE) as (keyof typeof LOOK_RANGE)[]) if (!(L[k] >= 0 && L[k] < LOOK_RANGE[k]) || Math.floor(L[k]) !== L[k]) errors.push('Bad looks.');
+  // (the editor's fields are optional: a spec from before them, or from the classic creator, has none)
+  if (L) for (const k of Object.keys(LOOK_PAINT) as (keyof typeof LOOK_PAINT)[]) if (L[k] !== undefined && (!(L[k] >= 0 && L[k] < LOOK_PAINT[k]) || Math.floor(L[k]) !== L[k])) errors.push('Bad looks.');
   if (L && (!Array.isArray(L.marks) || L.marks.length > 3 || L.marks.some((m) => !(m >= 1 && m <= 6)))) errors.push('Bad looks.');
   const name = /^[\p{L}][\p{L}'-]{1,15}$/u;
   if (!name.test(spec.first ?? '')) errors.push('Give them a first name (2 to 16 letters).');
@@ -151,5 +172,10 @@ export function pawnFromSpec(c: Colony, spec: PawnSpec, owner: string): Pawn {
     know: [], bio: [], coin: 8, inj: [], perm: [], booze: 0,
     owner, res: 2, resT: c.tick, phobia: spec.phobia || undefined, secret: spec.secret || undefined, heirloom: spec.heirloom || undefined,
   };
+  const L = spec.look;
+  if (L.top !== undefined) p.look.top = L.top;
+  if (L.legs !== undefined) p.look.legs = L.legs;
+  if (L.kb !== undefined) p.look.kb = L.kb;
+  fillPaint(p.look, p.id);
   return normPawn(p);
 }
