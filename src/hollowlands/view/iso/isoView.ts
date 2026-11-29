@@ -16,7 +16,7 @@ import { PROFS } from '../../sim/data/professions';
 import { marketOpen, cartSlots } from '../../sim/market';
 import { NB_INFO } from '../../sim/neigh';
 import { STAGE, stage } from '../../sim/pawn';
-import { B, F, type Bld, type Colony, type Id, type Pawn, type Visitor } from '../../sim/types';
+import { B, F, type Bld, type Colony, type Id, type Pawn, type RaceK, type Visitor } from '../../sim/types';
 import { VIS_INFO, VIS_SAY } from '../../sim/visit';
 import { BLD_ICON, SWINGING, SWINGS, TECH_HELD, WORK_HELD, activityKey, drawActivity, drawBeast, drawBubble, drawFoe, drawHeld, drawMark } from '../figures';
 import { Fx, type FxPawn } from '../fx';
@@ -66,6 +66,8 @@ export const WORK_VERB: Record<string, string> = {
   'ruler-man': 'work-addressing', 'ruler-woman': 'work-addressing', 'teen-boy': 'work-carrying', 'teen-girl': 'work-sweeping', 'unskilled-man': 'work-hauling', 'unskilled-woman': 'work-hauling',
   'child-boy': 'work-playing', 'child-girl': 'work-playing', 'elder-man': 'work-resting', 'elder-woman': 'work-resting',
 };
+/** Which people's set of figures each people uses (humans: the main set); half-elves and half-orcs use the elf and orc sets. */
+export const RACE_SET: Partial<Record<RaceK, string>> = { dwarf: 'dwarf', elf: 'elf', halfling: 'halfling', orc: 'orc', goblin: 'goblin', halfelf: 'elf', halforc: 'orc' };
 /** What they do sitting down, where the figure has a sitting pose. */
 const SITTING = new Set(['eat', 'relax', 'drink', 'listen', 'chess', 'dice', 'read', 'rest', 'mourn', 'stargaze']);
 
@@ -986,7 +988,24 @@ export class IsoView {
     else if (p.prof) f = FIG_OF[p.prof] ?? p.prof;
     else if (st === STAGE.ELDER) f = `elder-${sx}`;
     else f = `unskilled-${sx}`;
+    // other peoples: their own version of the figure, else their people's unskilled body (never the human one)
+    const set = RACE_SET[p.race];
+    if (set) {
+      if (this.art.has('person', `${set}/${f}/face/south`)) return `${set}/${f}`;
+      if (this.art.has('person', `${set}/unskilled-${sx}/face/south`)) return `${set}/unskilled-${sx}`;
+    }
     return this.art.has('person', `${f}/face/south`) ? f : '';
+  }
+
+  /**
+   * A people's unskilled body standing in for a figure that people has no version of (a smith, a priest, a
+   * teen girl, an elder, a ruler): at work it stands with the work's tool in hand (the held icon) rather than
+   * playing the hauling loop, which would read as the wrong job.
+   */
+  private standIn(c: Colony, p: Pawn, fig: string): boolean {
+    if (!fig.includes('/unskilled-')) return false;
+    const st = stage(c, p);
+    return !!p.prof || st !== STAGE.ADULT || c.gov?.ruler === p.id;
   }
 
   /** The frame of a figure for this moment: walk, work loop, sit, sleep or standing. */
@@ -1007,14 +1026,19 @@ export class IsoView {
     const once = (pose: string): Pic | undefined => at(pose, Math.max(0, Math.min(7, Math.floor((tf - a.ta) * 48))));
     if (asleep) { const pic = once('sleep'); if (pic) return { pic, lying: true }; }
     else if (settled) {
-      const verb = WORK_VERB[`${fig}:${p.prof}`] ?? WORK_VERB[fig];
+      // (a people's figure is '<people>/<figure>': the work loops are looked up by the figure's own name; the shared
+      // bodies of other peoples have one loop, which stands in for the other trade's: hammering for the carpenter,
+      // kneading for the cook)
+      const base = fig.slice(fig.lastIndexOf('/') + 1);
+      let verb = WORK_VERB[`${base}:${p.prof}`] ?? WORK_VERB[base];
+      if (verb && base !== fig && !at(verb, 0)) verb = WORK_VERB[base];
       const loop = (pose: string): Pic | undefined => at(pose, Math.floor(tf * 48 + p.id) % 8);
       let pic: Pic | undefined;
-      const trade = !!PROFS[p.prof] && !/^(ruler|teen|unskilled|child|elder)/.test(fig);
-      if (a.k === 'work' && verb && (trade ? a.w === PROFS[p.prof].work : true)) pic = loop(verb);
-      else if (a.k === 'play' && fig.startsWith('child')) pic = loop('work-playing');
-      else if ((a.k === 'music' || a.k === 'perform') && fig === 'bard') pic = loop('work-playing');
-      else if ((a.k === 'relax' || a.k === 'idle' || a.k === 'rest') && fig.startsWith('elder')) pic = loop('work-resting');
+      const trade = !!PROFS[p.prof] && !/^(ruler|teen|unskilled|child|elder)/.test(base);
+      if (a.k === 'work' && verb && !this.standIn(this.c, p, fig) && (trade ? a.w === PROFS[p.prof].work : true)) pic = loop(verb);
+      else if (a.k === 'play' && base.startsWith('child')) pic = loop('work-playing');
+      else if ((a.k === 'music' || a.k === 'perform') && base === 'bard') pic = loop('work-playing');
+      else if ((a.k === 'relax' || a.k === 'idle' || a.k === 'rest') && base.startsWith('elder')) pic = loop('work-resting');
       else if (SITTING.has(a.k)) pic = once('sit');
       if (pic) return { pic, lying: false };
     }
@@ -1215,7 +1239,7 @@ export class IsoView {
       v.behind = !v.hidden && this.behindBuilding(X, Y);
       v.over.visible = !v.hidden && !v.behind;
       // in hand: the tool for the work, a weapon in a fight, a guard's spear
-      const hk = v.hidden || asleep || stage(c, p) <= 1 || p.brk?.k === 'seized' ? '' : p.act.k === 'trek' ? trekHeld(c, p) : fig && !bpic && p.act.k !== 'fight' && p.act.k !== 'lamps' && p.act.k !== 'duel' ? '' : heldFor(p, this.blds);
+      const hk = v.hidden || asleep || stage(c, p) <= 1 || p.brk?.k === 'seized' ? '' : p.act.k === 'trek' ? trekHeld(c, p) : fig && !bpic && !this.standIn(c, p, fig) && p.act.k !== 'fight' && p.act.k !== 'lamps' && p.act.k !== 'duel' ? '' : heldFor(p, this.blds);
       if (hk !== v.heldKey) { v.heldKey = hk; drawHeld(v.held, hk); }
       v.held.visible = !!hk;
       if (hk) {

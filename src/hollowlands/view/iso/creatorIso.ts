@@ -13,6 +13,7 @@ import type { Colony, Pawn, RaceK } from '../../sim/types';
 import { HH, HW, hash } from './art';
 import { bodyOf, paintSig, repaint, type Body, type Paint } from './bodies';
 import { cornerTile } from './ground';
+import { RACE_SET } from './isoView';
 
 // ---------- Which trade ----------
 
@@ -328,6 +329,8 @@ const WALK = 1.7; // tiles a second
 const STOP_S = 3;
 /** Townsfolk in their trade figures. */
 const FOLK: [string, string][] = [['guard', ''], ['farmer', 'work-hoeing'], ['smith', 'work-hammering'], ['woodcutter', 'work-chopping'], ['herder', 'work-tending'], ['bard', 'work-playing']];
+/** The same, from the figures every other people has a version of. */
+const RACE_FOLK: [string, string][] = [['guard', ''], ['farmer', 'work-hoeing'], ['carpenter-builder', 'work-hammering'], ['woodcutter', 'work-chopping'], ['hunter', 'work-drawing'], ['miner-mason', 'work-mining']];
 
 const LEGS = ROUND.map((a, i) => {
   const b = ROUND[(i + 1) % ROUND.length];
@@ -357,11 +360,13 @@ export class TownStrip extends Anim {
     this.cv = el.querySelector('canvas') as HTMLCanvasElement;
   }
 
-  /** The line under the strip (HTML), and a seed for which townsfolk stand by. */
-  caption(html: string, seed: number): void {
+  /** The line under the strip (HTML), a seed for which townsfolk stand by, and the colonist's people (townsfolk of it, in its own figures). */
+  caption(html: string, seed: number, race: RaceK): void {
     (this.el.querySelector('.pestripcap') as HTMLElement).innerHTML = html;
-    const h = Math.floor(hash(seed, 7) * FOLK.length);
-    this.folk = [FOLK[h % FOLK.length], FOLK[(h + 2) % FOLK.length]];
+    const set = RACE_SET[race];
+    const list = set ? RACE_FOLK.map(([f, v]): [string, string] => [`${set}/${f}`, v]) : FOLK;
+    const h = Math.floor(hash(seed, 7) * list.length);
+    this.folk = [list[h % list.length], list[(h + 2) % list.length]];
   }
 
   private fit(): boolean {

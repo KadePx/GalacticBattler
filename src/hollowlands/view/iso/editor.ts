@@ -365,7 +365,7 @@ export class PixelCreator {
     else if (g.prof && g.soon) cap += `Will work as a <b>${esc(tradeName(g.prof))}</b> from their first day.`;
     else if (g.prof) cap += `Likely trade: <b>${esc(tradeName(g.prof))}</b>, from the weekly re-sort in ${g.days} ${g.days === 1 ? 'day' : 'days'}.`;
     else cap += `<b>Unskilled</b> at first: every trade here has someone better.${g.best ? ` Best suited to ${why(g.best)}.` : ''}`;
-    this.strip.caption(cap, s.race.length * 7 + s.sex);
+    this.strip.caption(cap, s.race.length * 7 + s.sex, s.race);
   }
 
   private drawFoot(): void {
