@@ -7,6 +7,7 @@ compatibility_date = "2026-09-01"
 
 [vars]
 HL_MS_PER_DAY = "1440000" # one game day every 24 real minutes = one game year per real day
+TURNSTILE_SITEKEY = "0x4AAAAAAGY5f2gk2Fwpw1Z9" # the public half of the person check; the secret half is the TURNSTILE_SECRET secret
 
 [[durable_objects.bindings]]
 name = "COLONY"
