@@ -321,22 +321,82 @@ async function digest(force = false): Promise<void> {
   document.body.appendChild(el);
 }
 
-/** Cloudflare's are-you-a-person check, shown only when the server asks for it. Resolves with the token. */
+interface Turnstile { render(el: HTMLElement, o: object): string; remove(id: string): void }
+const turnstile = (): Turnstile | undefined => (window as unknown as { turnstile?: Turnstile }).turnstile;
+
+/**
+ * Cloudflare's are-you-a-person check, shown only when the server asks for it. Resolves with the token, or '' when the
+ * player closes it (the server then says the check is needed). If it cannot load or fails, it says so and offers another try.
+ */
 function humanCheck(siteKey: string): Promise<string> {
   return new Promise((done) => {
     const el = document.createElement('div');
-    el.id = 'world';
-    el.innerHTML = '<div class="wbox panel" style="width:auto"><div class="whead"><b>One moment</b><span>Checking you are a person</span></div><div id="human"></div></div>';
-    document.body.appendChild(el);
-    const show = (): void => {
-      (window as unknown as { turnstile: { render(sel: string, o: object): void } }).turnstile.render('#human', { sitekey: siteKey, theme: 'dark', callback: (t: string) => { el.remove(); done(t); } });
+    el.id = 'world'; el.className = 'humanck';
+    el.innerHTML = '<div class="wbox panel" role="dialog" aria-modal="true" aria-label="Checking you are a person" style="width:min(380px,100%)"><div class="whead"><b>One moment</b><span>Checking you are a person</span><button class="icon" data-x title="Close" aria-label="Close">&times;</button></div><div class="human" style="min-height:66px"></div><div class="hfail" hidden><p class="hint" role="alert"></p><button class="btn sm go" data-again>Try again</button></div></div>';
+    const box = el.querySelector('.human') as HTMLElement;
+    const fail = el.querySelector('.hfail') as HTMLElement;
+    const before = document.activeElement as HTMLElement | null;
+    let widget = '';
+    let over = false;
+    let wait = 0;
+    const clear = (): void => {
+      clearTimeout(wait);
+      if (widget) { try { turnstile()?.remove(widget); } catch { /* already gone */ } widget = ''; }
+      box.innerHTML = '';
     };
-    if ((window as unknown as { turnstile?: unknown }).turnstile) { show(); return; }
-    const s = document.createElement('script');
-    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    s.onload = show;
-    s.onerror = () => { el.remove(); done(''); };
-    document.head.appendChild(s);
+    const end = (token: string): void => {
+      if (over) return;
+      over = true;
+      clear();
+      el.remove();
+      window.removeEventListener('keydown', key, true);
+      if (before && document.contains(before)) before.focus({ preventScroll: true });
+      done(token);
+    };
+    const failed = (why: string): void => {
+      if (over) return;
+      clear();
+      (fail.querySelector('p') as HTMLElement).textContent = why;
+      fail.hidden = false;
+      box.hidden = true;
+    };
+    const show = (): void => {
+      if (over || !fail.hidden || widget) return;
+      const ts = turnstile();
+      if (!ts) { failed(BLOCKED); return; }
+      clearTimeout(wait);
+      try {
+        widget = ts.render(box, {
+          sitekey: siteKey, theme: 'dark', callback: end,
+          'error-callback': () => { failed('The check did not work. Reload the page if it keeps failing.'); return true; },
+          'timeout-callback': () => failed('The check ran out of time.'),
+          'unsupported-callback': () => failed('This browser cannot run the check. Try another browser.'),
+        });
+      } catch { failed('The check did not work. Reload the page if it keeps failing.'); }
+    };
+    const BLOCKED = 'The check could not load. An ad blocker or a lost connection can stop it.';
+    const start = (): void => {
+      fail.hidden = true;
+      box.hidden = false;
+      if (turnstile()) { show(); return; }
+      const s = document.createElement('script');
+      s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      s.onload = show;
+      s.onerror = () => { s.remove(); if (fail.hidden) failed(BLOCKED); };
+      document.head.appendChild(s);
+      // (some blockers swallow the request without an error)
+      wait = window.setTimeout(() => { s.remove(); failed(BLOCKED); }, 15_000);
+    };
+    const key = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(''); } };
+    el.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-x]')) end('');
+      else if (t.closest('[data-again]')) start();
+    });
+    window.addEventListener('keydown', key, true);
+    document.body.appendChild(el);
+    (el.querySelector('[data-x]') as HTMLElement).focus({ preventScroll: true });
+    start();
   });
 }
 

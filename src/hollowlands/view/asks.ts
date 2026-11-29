@@ -129,6 +129,8 @@ function modal(title: string, sub: string): { box: HTMLElement; close: () => voi
     if (before && document.contains(before)) before.focus();
   };
   const key = (e: KeyboardEvent): void => {
+    // (the person check showing over it has the keys)
+    if (document.querySelector('.humanck')) return;
     if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
     if (e.key !== 'Tab') return;
     // keep Tab inside the dialog (unless the person check is showing over it)
