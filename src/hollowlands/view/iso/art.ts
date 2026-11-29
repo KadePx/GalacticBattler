@@ -87,7 +87,7 @@ export class Art {
   private painted = new Map<string, Pic>();
 
   async load(base = '/hollow-lands/art/'): Promise<void> {
-    const man = (await (await fetch(base + 'manifest.json')).json()) as Manifest;
+    const man = (await (await fetch(base + 'manifest.json', { cache: 'no-cache' })).json()) as Manifest;
     const sheets = await Promise.all(man.sheets.map(async (s) => {
       // (onload rather than decode(): decode() can wait indefinitely in a background tab)
       const im = new Image();

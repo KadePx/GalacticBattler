@@ -73,7 +73,7 @@ let sheetP: Promise<Sheet> | null = null;
 export function loadSheet(base = '/hollow-lands/art/'): Promise<Sheet> {
   if (sheetP) return sheetP;
   sheetP = (async () => {
-    const man = (await (await fetch(base + 'manifest.json')).json()) as { sheets: { file: string }[]; sprites: (Spr & { kind: string; keys?: string[] })[] };
+    const man = (await (await fetch(base + 'manifest.json', { cache: 'no-cache' })).json()) as { sheets: { file: string }[]; sprites: (Spr & { kind: string; keys?: string[] })[] };
     const imgs = await Promise.all(man.sheets.map((s) => new Promise<HTMLImageElement>((ok, bad) => { const img = new Image(); img.onload = () => ok(img); img.onerror = () => bad(new Error('art sheet')); img.src = base + s.file; })));
     const by = new Map<string, Spr[]>();
     for (const e of man.sprites) {

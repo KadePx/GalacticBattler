@@ -1,4 +1,4 @@
-{"v":1,"sheets":[{"file":"sheet-0.png","w":2048,"h":1912}],"sprites":[{"id":"iso2/building/bighouse-0","kind":"building","s":0,"x":542,"y":385,"w":136,"h":130,"ax":57,"ay":129,"keys":["bighouse"],"fp":[5,7],"door":"S"},
+{"v":1,"sheets":[{"file":"sheet-0.png?v=7f91e29fad2b","w":2048,"h":1912}],"sprites":[{"id":"iso2/building/bighouse-0","kind":"building","s":0,"x":542,"y":385,"w":136,"h":130,"ax":57,"ay":129,"keys":["bighouse"],"fp":[5,7],"door":"S"},
 {"id":"iso2/building/bighouse-1","kind":"building","s":0,"x":138,"y":385,"w":137,"h":133,"ax":57,"ay":132,"keys":["bighouse"],"fp":[5,7],"door":"S"},
 {"id":"iso2/building/bighouse-2","kind":"building","s":0,"x":1,"y":385,"w":136,"h":134,"ax":57,"ay":132,"keys":["bighouse"],"fp":[5,7],"door":"S"},
 {"id":"iso2/building/bighouse-3","kind":"building","s":0,"x":1363,"y":238,"w":136,"h":137,"ax":56,"ay":135,"keys":["bighouse"],"fp":[5,7],"door":"S"},

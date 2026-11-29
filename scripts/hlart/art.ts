@@ -16,6 +16,7 @@
 // the footprint's front corner), and packs all of them into 2048-wide sheets in
 // public/hollow-lands/art/ with manifest.json beside them. The game reads only that manifest.
 
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { TPL } from '../../src/hollowlands/sim/data/buildings';
@@ -301,7 +302,8 @@ function pack(list: ListFile): void {
     }
   }
   const names: string[] = [];
-  sheets.forEach((im, i) => { const n = `sheet-${i}.png`; writeFileSync(join(OUT, n), writePng(im)); names.push(n); });
+  // each sheet's address carries a hash of its bytes, so a browser never pairs a cached old sheet with a new manifest
+  sheets.forEach((im, i) => { const n = `sheet-${i}.png`; const png = writePng(im); writeFileSync(join(OUT, n), png); names.push(`${n}?v=${createHash('sha1').update(png).digest('hex').slice(0, 12)}`); });
   const entries: Entry[] = sprites.map((sp) => {
     const it = sp.it;
     const e: Entry = { id: it.file.replace(/\.png$/i, ''), kind: it.kind, s: sp.s, x: sp.x, y: sp.y, w: sp.w, h: sp.h, ax: sp.ax - sp.c.x0, ay: sp.ay - sp.c.y0 };
