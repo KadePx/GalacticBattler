@@ -4,7 +4,7 @@
 // Each comes out as a Pic, so it is drawn, sorted and clicked exactly like real art.
 
 import { B, type Bld, type Colony } from '../../sim/types';
-import { HH, HW, canvas, hash, picFromCanvas, type Pic } from './art';
+import { HH, HW, canvas, hash, picFromCanvas, type Art, type Pic } from './art';
 
 /** The art's palette (style 07). */
 export const PAL = {
@@ -140,7 +140,7 @@ export function paintInside(c: Colony, b: Bld, site: boolean): Pic {
   const [cv, g] = canvas(cw, chh);
   const ax = w * HW + 2;
   const ay = chh - 2;
-  const { poly } = space(g, ax, ay);
+  const { poly, line } = space(g, ax, ay);
   const stone = b.mat === 1;
   const W = c.w;
   const prism = (u: number, v: number, z: number, top: string, left: string, right: string): void => {
@@ -160,11 +160,50 @@ export function paintInside(c: Colony, b: Bld, site: boolean): Pic {
     if (!mine && !site) continue;
     const wall = st === B.WALL_WOOD || st === B.WALL_STONE || st === B.DOOR;
     const floor = st === B.FLOOR_STONE ? '#b9b2a8' : st === B.FLOOR_FINE ? '#b98a5e' : st === B.FLOOR_BARE || site ? '#b79f7a' : (x + y) % 2 ? PAL.floor : PAL.floorB;
-    if (!wall) { poly([[u, v, 0], [u + 1, v, 0], [u + 1, v + 1, 0], [u, v + 1, 0]], floor); continue; }
+    if (!wall) {
+      poly([[u, v, 0], [u + 1, v, 0], [u + 1, v + 1, 0], [u, v + 1, 0]], floor);
+      if (!site) {
+        // planks run along the room; flags are laid in a broken bond
+        if (st === B.FLOOR_STONE) { line([u, v + 0.5, 0], [u + 1, v + 0.5, 0], '#a39b93'); line([u + (y % 2 ? 0.25 : 0.75), v, 0], [u + (y % 2 ? 0.25 : 0.75), v + 0.5, 0], '#a39b93'); }
+        else if (st !== B.FLOOR_BARE) { line([u, v + 0.5, 0], [u + 1, v + 0.5, 0], '#a97f55'); line([u, v, 0], [u + 1, v, 0], '#9c744d'); if (hash(i, 3) < 0.5) line([u + 0.5, v + (hash(i, 4) < 0.5 ? 0 : 0.5), 0], [u + 0.5, v + (hash(i, 4) < 0.5 ? 0.5 : 1), 0], '#9c744d'); }
+      }
+      continue;
+    }
     const far = x === b.x || y === b.y;
     const z = site ? tall : far ? tall : 4;
-    if (st === B.DOOR) prism(u, v, z, PAL.plum, '#8c4a54', '#8c4a54');
-    else prism(u, v, z, stone ? PAL.stone : PAL.woodL, stone ? PAL.stoneD : PAL.light, stone ? PAL.stoneDD : '#ebefd0');
+    if (st === B.DOOR && !far) {
+      // the way in: a worn threshold between two jambs
+      prism(u, v, 1, '#8a5f45', '#693b4e', '#532a41');
+      continue;
+    }
+    if (st === B.DOOR) prism(u, v, z, PAL.wood, '#8c4a54', '#6b3440');
+    else prism(u, v, z, stone ? PAL.stone : PAL.woodL, stone ? PAL.stoneD : '#d9cfb2', stone ? PAL.stoneDD : '#ebe3cc');
+    if (st === B.DOOR) continue;
+    // the faces into the room: courses of stone, or plaster between posts over a skirting
+    const L = c.st[i + W] !== B.WALL_WOOD && c.st[i + W] !== B.WALL_STONE;
+    const R = c.st[i + 1] !== B.WALL_WOOD && c.st[i + 1] !== B.WALL_STONE;
+    if (far && !site) {
+      if (stone) {
+        for (let k = 1, q = 6; q < z; q += 6, k++) {
+          if (L) { line([u, v + 1, q], [u + 1, v + 1, q], PAL.stoneDD); line([u + ((k + x) % 2 ? 0.3 : 0.8), v + 1, q - 6], [u + ((k + x) % 2 ? 0.3 : 0.8), v + 1, q], PAL.stoneDD); }
+          if (R) { line([u + 1, v, q], [u + 1, v + 1, q], '#49343f'); line([u + 1, v + ((k + y) % 2 ? 0.3 : 0.8), q - 6], [u + 1, v + ((k + y) % 2 ? 0.3 : 0.8), q], '#49343f'); }
+        }
+      } else {
+        const beam = PAL.wood;
+        if (L) { line([u, v + 1, 1], [u + 1, v + 1, 1], beam, 2); line([u, v + 1, z - 1], [u + 1, v + 1, z - 1], beam, 2); if ((x - b.x) % 2 === 0) line([u, v + 1, 0], [u, v + 1, z], beam, 2); }
+        if (R) { line([u + 1, v, 1], [u + 1, v + 1, 1], beam, 2); line([u + 1, v, z - 1], [u + 1, v + 1, z - 1], beam, 2); if ((y - b.y) % 2 === 0) line([u + 1, v, 0], [u + 1, v, z], beam, 2); }
+      }
+    }
+    // dark edges, as the rest of the art has
+    if (!site) {
+      const wallAt = (dx: number, dy: number): boolean => { const j = i + dy * W + dx; const q = c.st[j]; return c.sb[j] === b.id && (q === B.WALL_WOOD || q === B.WALL_STONE) && (x + dx === b.x || y + dy === b.y) === far; };
+      if (!wallAt(0, -1)) line([u, v, z], [u + 1, v, z], PAL.ink);
+      if (!wallAt(-1, 0)) line([u, v, z], [u, v + 1, z], PAL.ink);
+      if (!wallAt(0, 1)) line([u, v + 1, z], [u + 1, v + 1, z], PAL.ink);
+      if (!wallAt(1, 0)) line([u + 1, v, z], [u + 1, v + 1, z], PAL.ink);
+      if (y === b.y + b.h - 1) line([u, v + 1, 0], [u + 1, v + 1, 0], PAL.ink);
+      if (x === b.x + b.w - 1) line([u + 1, v, 0], [u + 1, v + 1, 0], PAL.ink);
+    }
   }
   if (site) {
     // scaffold poles at the corners of a building going up
@@ -317,4 +356,257 @@ export function paintPart(kind: string, hue: number, n = 0): Pic {
   }
   crisp(g, 34, 40);
   return picFromCanvas(cv, ax, ay, `part:${kind}:${hue}:${n}`);
+}
+
+// ---------- pictures made from pictures ----------
+
+/** Copy a picture to a canvas of its own and change its pixels. */
+function remade(art: Art, p: Pic, id: string, change: (d: Uint8ClampedArray, w: number, h: number) => void): Pic {
+  const [cv, g] = canvas(p.w, p.h);
+  art.drawPic(g, p, 0, 0);
+  const im = g.getImageData(0, 0, p.w, p.h);
+  change(im.data, p.w, p.h);
+  g.putImageData(im, 0, 0);
+  return picFromCanvas(cv, p.ax, p.ay, id, p.fp);
+}
+
+/** Leaves by season: [dark, light] ramps for autumn. */
+const LEAF: [number, number, number][][] = [
+  [[96, 48, 40], [232, 170, 70]],
+  [[92, 40, 44], [222, 118, 62]],
+  [[88, 56, 34], [214, 190, 92]],
+];
+
+/** A tree, pine or bush in its season's colours (the art is summer's): gold and rust in autumn, snow-laden in winter. */
+export function seasonPlant(art: Art, p: Pic, season: number, leafy: boolean, n: number): Pic {
+  if (season === 1 || (season === 2 && !leafy)) return p;
+  return art.paint(`plant:${p.id}:${season}:${n % 3}`, () => remade(art, p, `${p.id}~s${season}`, (d, w, h) => {
+    const [a, b] = LEAF[n % 3];
+    const src = d.slice();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if (!d[o + 3]) continue;
+      const r = d[o], g = d[o + 1], bl = d[o + 2];
+      const green = g > r + 6 && g >= bl - 14;
+      if (season === 2 && green) {
+        const t = Math.min(1, Math.max(0, (g - 45) / 120));
+        for (let k = 0; k < 3; k++) d[o + k] = a[k] + (b[k] - a[k]) * t;
+      } else if (season === 0 && green) { d[o] = Math.min(255, r + 14); d[o + 1] = Math.min(255, g + 12); }
+      else if (season === 3) {
+        // snow lies on what catches the light, and thickest where nothing is above
+        const bright = g > 92;
+        let open = 9;
+        for (let q = 1; q <= 5; q++) { const u = o - q * w * 4; if (u < 0 || !src[u + 3]) { open = q; break; } }
+        const dk = src[o] + src[o + 1] + src[o + 2] < 110;
+        if (dk) { /* (the dark lines stay) */ }
+        else if (open <= 3 || (bright && green)) { const v = open <= 2 ? 238 : bright ? 222 : 206; d[o] = v; d[o + 1] = v + 6; d[o + 2] = Math.min(255, v + 12); }
+        else if (green) { d[o] = (r * 3 + 170) >> 2; d[o + 1] = (g * 3 + 188) >> 2; d[o + 2] = (bl * 3 + 200) >> 2; }
+      }
+    }
+  }));
+}
+
+/** Any standing thing with a little snow on its top edges (rocks, reeds, stumps, props). */
+export function snowy(art: Art, p: Pic): Pic {
+  return art.paint(`snowy:${p.id}`, () => remade(art, p, `${p.id}~w`, (d, w, h) => {
+    const src = d.slice();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if (!src[o + 3]) continue;
+      const dk = src[o] + src[o + 1] + src[o + 2] < 100;
+      let open = 9;
+      for (let q = 1; q <= 4; q++) { const u = o - q * w * 4; if (u < 0 || !src[u + 3]) { open = q; break; } }
+      if (open <= 3 && !dk) { const v = open <= 2 ? 240 : 222; d[o] = v; d[o + 1] = v + 5; d[o + 2] = Math.min(255, v + 12); }
+    }
+  }));
+}
+
+/** A building with snow on its roof: the tiles go white, the lines between them stay. */
+export function snowRoof(art: Art, p: Pic): Pic {
+  return art.paint(`roof:${p.id}`, () => remade(art, p, `${p.id}~w`, (d, w, h) => {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if (!d[o + 3] || p.ay - Math.abs(x - p.ax) / 2 - y < 24) continue;
+      const r = d[o], g = d[o + 1], b = d[o + 2];
+      const red = r > g * 1.7 && r > b * 1.35 && r > 122;
+      const slate = b > r + 12 && b >= g && b > 70;
+      const moss = /-mo/.test(p.id) && g > r + 2 && g > b + 14 && g > 60;
+      const brown = /-br|shack/.test(p.id) && r > 92 && r > g * 1.22 && g > b && y < h * 0.62;
+      if (!red && !slate && !moss && !brown) continue;
+      const lum = (r + g + b) / 3;
+      const t = lum > 84 ? 0.93 : 0.6;
+      d[o] = r + (232 - r) * t; d[o + 1] = g + (238 - g) * t; d[o + 2] = b + (246 - b) * t;
+    }
+  }));
+}
+
+/**
+ * A wall piece for a run straight across the screen (the sim's down-left diagonal): the kit's wall, whose courses
+ * climb with the slope, with each column slid back down so the wall faces us square on. One tile is 24 px wide.
+ */
+export function flatWall(art: Art, a: Pic, b: Pic, cols = 24): Pic {
+  return art.paint(`flat:${a.id}:${b.id}:${cols}`, () => {
+    const h = Math.max(a.h, b.h) + 14;
+    const [src, sg] = canvas(24, h);
+    art.drawPic(sg, a, 0, 4);
+    art.drawPic(sg, b, 12, 4 + a.ay - b.ay);
+    const [cv, g] = canvas(cols, h);
+    for (let x = 0; x < cols; x++) g.drawImage(src, (x + (24 - cols) / 2) % 24, 0, 1, h, x, Math.floor(((x + (24 - cols) / 2) % 12) / 2) - 3, 1, h);
+    return picFromCanvas(cv, cols >> 1, Math.round(a.ay) + 4, `flat:${a.id}`);
+  });
+}
+
+const STONE = { out: '#190f1b', top: '#a6938c', topL: '#b5a196', topD: '#826d73', mid: '#826d73', face: '#79626a', faceD: '#715655', dark: '#564048', low: '#4e3943' };
+
+/**
+ * A stone wall seen along its length (a run straight down the screen): a paved walk between two battlements, and
+ * under it the wall's end face, which the next tile's walk covers. One tile, standing on its centre.
+ */
+export function endWall(H: number, n: number): Pic {
+  const [cv, g] = canvas(24, H + 22);
+  const top = 6;
+  const box = (x: number, y: number, w: number, h: number, c: string): void => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  // the end face
+  box(1, top + 8, 22, H + 4, STONE.out);
+  box(2, top + 8, 20, H + 3, STONE.face);
+  for (let y = 0, r = 0; y < H + 2; y += 7, r++) {
+    box(2, top + 9 + y, 20, 1, STONE.dark);
+    for (let x = (r % 2) * 5 - 2 + ((n * 3) % 4); x < 20; x += 10) if (x > 0) box(2 + x, top + 9 + y, 1, 7, STONE.dark);
+    box(3 + ((r * 7 + n * 5) % 12), top + 11 + y, 5, 4, r % 2 ? STONE.faceD : STONE.mid);
+  }
+  box(16, top + 12, 6, H - 1, STONE.faceD);
+  for (let y = 0; y < H; y += 7) box(16, top + 9 + y, 6, 1, STONE.low);
+  // the walk
+  box(1, top, 22, 13, STONE.out);
+  box(2, top, 20, 12, STONE.top);
+  box(6, top, 12, 12, STONE.topD);
+  box(7, top + 1 + (n % 2) * 3, 5, 3, STONE.top);
+  box(12, top + 6 - (n % 2) * 2, 5, 3, STONE.top);
+  box(6, top + 5, 12, 1, STONE.dark);
+  // battlements down either side: one merlon a tile
+  for (const x of [1, 17]) {
+    box(x, top - 4, 6, 10, STONE.out);
+    box(x + 1, top - 3, 4, 3, STONE.topL);
+    box(x + 1, top, 4, 5, x === 1 ? STONE.face : STONE.faceD);
+  }
+  return picFromCanvas(cv, 12, top + H + 8, `endwall:${H}:${n}`);
+}
+
+/**
+ * The front of a building going up: its finished picture's two front walls as high as they have got, scaffold
+ * poles and planks before them, and near the end the lines of the roof.
+ */
+export function paintSite(art: Art, p: Pic, b: Bld): Pic {
+  const up = 4 + Math.round(b.prog * 40);
+  const [cv, g] = canvas(p.w, p.h);
+  art.drawPic(g, p, 0, 0);
+  const im = g.getImageData(0, 0, p.w, p.h);
+  const d = im.data;
+  const foot = (x: number): number => p.ay - Math.abs(x - p.ax) / 2;
+  const x0 = p.ax - b.w * HW, x1 = p.ax + b.h * HW;
+  for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+    const o = (y * p.w + x) * 4;
+    if (!d[o + 3]) continue;
+    const z = foot(x) - y;
+    if (x >= x0 && x < x1 && z <= up) continue;
+    const ink = d[o] + d[o + 1] + d[o + 2] < 150;
+    if (b.prog > 0.7 && ink && z > 0) continue;
+    d[o + 3] = 0;
+  }
+  // the top course of the wall so far
+  for (let x = Math.max(0, x0); x < Math.min(p.w, x1); x++) {
+    const y = Math.round(foot(x) - up);
+    const o = (y * p.w + x) * 4;
+    if (y >= 0 && y < p.h && d[o + 3]) { d[o] = 0x30; d[o + 1] = 0x24; d[o + 2] = 0x36; }
+  }
+  g.putImageData(im, 0, 0);
+  const tall = up + 14;
+  for (let x = x0 + 3; x < x1; x += 18) {
+    const y = Math.round(foot(x));
+    g.fillStyle = PAL.ink; g.fillRect(x - 1, y - tall, 4, tall + 2);
+    g.fillStyle = PAL.woodL; g.fillRect(x, y - tall + 1, 2, tall);
+  }
+  for (const z of tall > 34 ? [tall - 6, Math.round(tall / 2)] : [tall - 6]) for (let x = Math.max(0, x0 + 1); x < Math.min(p.w, x1 - 1); x++) {
+    const y = Math.round(foot(x) - z);
+    g.fillStyle = PAL.ink; g.fillRect(x, y - 1, 1, 4);
+    g.fillStyle = PAL.wood; g.fillRect(x, y, 1, 2);
+  }
+  return picFromCanvas(cv, p.ax, p.ay, `site:${b.id}`, [b.w, b.h]);
+}
+
+export interface Pane { x: number; y: number; runs: [number, number, number][] }
+const PANES = new WeakMap<Pic, Pane[]>();
+/**
+ * The windows of a building's picture: blocks of dark panes in its front walls (lines and shadows are too thin to
+ * count). Positions are in the picture; a run is x, y and length.
+ */
+export function windowsOf(p: Pic): Pane[] {
+  const have = PANES.get(p);
+  if (have) return have;
+  const W = p.w, H = p.h;
+  const sum = (x: number, y: number): number => { if (x < 0 || y < 0 || x >= W || y >= H) return 999; const o = ((p.fy + y) * p.pw + p.fx + x) * 4; return p.px[o + 3] ? p.px[o] + p.px[o + 1] + p.px[o + 2] : 999; };
+  const dark = new Uint8Array(W * H), core = new Uint8Array(W * H), seen = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) dark[y * W + x] = sum(x, y) < 175 ? 1 : 0;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const z = p.ay - Math.abs(x - p.ax) / 2 - y;
+    if (z < 5 || z > 66) continue;
+    let n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) n += dark[(y + dy) * W + x + dx];
+    core[y * W + x] = n === 9 ? 1 : 0;
+  }
+  const out: Pane[] = [];
+  // a picture whose windows are drawn lit already: those are its windows
+  const gold = new Uint8Array(W * H);
+  let golds = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const o = ((p.fy + y) * p.pw + p.fx + x) * 4;
+    const z = p.ay - Math.abs(x - p.ax) / 2 - y;
+    if (p.px[o + 3] && p.px[o] > 195 && p.px[o + 1] > 130 && p.px[o + 2] < 125 && z > 6 && z < 70) { gold[y * W + x] = 1; golds++; }
+  }
+  if (golds > 24) {
+    for (let i = 0; i < W * H; i++) {
+      if (gold[i] !== 1) continue;
+      const pts = [i];
+      gold[i] = 2;
+      for (let q = 0; q < pts.length; q++) { const x = pts[q] % W, y = (pts[q] - x) / W; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const j = (y + dy) * W + x + dx; if (x + dx >= 0 && x + dx < W && j >= 0 && j < W * H && gold[j] === 1) { gold[j] = 2; pts.push(j); } } }
+      if (pts.length < 6) continue;
+      let sx = 0, sy = 0;
+      for (const j of pts) { sx += j % W; sy += Math.floor(j / W); }
+      out.push({ x: Math.round(sx / pts.length), y: Math.round(sy / pts.length), runs: pts.map((j) => [j % W, Math.floor(j / W), 1] as [number, number, number]) });
+    }
+    PANES.set(p, out);
+    return out;
+  }
+  for (let i = 0; i < W * H; i++) {
+    if (!core[i] || seen[i]) continue;
+    const pts: number[] = [i];
+    seen[i] = 1;
+    for (let q = 0; q < pts.length; q++) {
+      const x = pts[q] % W, y = (pts[q] - x) / W;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const j = (y + dy) * W + x + dx; if (x + dx >= 0 && x + dx < W && j >= 0 && j < W * H && core[j] && !seen[j]) { seen[j] = 1; pts.push(j); } }
+    }
+    let x0 = W, x1 = 0, y0 = H, y1 = 0;
+    for (const j of pts) { const x = j % W, y = (j - x) / W; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (pts.length < 5 || w > 11 || h > 17 || h < 3 || w < 2 || pts.length < w * h * 0.42) continue;
+    // the panes: what is dark but not a line, within the block
+    const on = new Set<number>();
+    for (const j of pts) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) on.add(j + dy * W + dx);
+    // (most windows are drawn as near-black panes behind lighter bars; a few as dark glass between black lines)
+    let black = 0;
+    for (const j of on) if (sum(j % W, Math.floor(j / W)) < 80) black++;
+    const panes = black > on.size * 0.35;
+    const runs: [number, number, number][] = [];
+    for (let y = y0 - 1; y <= y1 + 1; y++) for (let x = x0 - 1; x <= x1 + 1; x++) {
+      if (!on.has(y * W + x)) continue;
+      const s = sum(x, y);
+      if (panes ? s >= 80 : s < 60) continue;
+      const last = runs[runs.length - 1];
+      if (last && last[1] === y && last[0] + last[2] === x) last[2]++;
+      else runs.push([x, y, 1]);
+    }
+    if (runs.length) out.push({ x: Math.round((x0 + x1) / 2), y: Math.round((y0 + y1) / 2), runs });
+  }
+  PANES.set(p, out);
+  return out;
 }

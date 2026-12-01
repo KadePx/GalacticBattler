@@ -101,8 +101,8 @@ export class NatureView {
           const h1 = hash2(i, 5, 41);
           const h2 = hash2(i, 6, 41);
           ground.moveTo(x + 2, y + TS * h1).lineTo(x + TS * 0.35, y + TS * h2).lineTo(x + TS * 0.65, y + TS * (1 - h1)).lineTo(x + TS - 2, y + TS * h2)
-            .stroke({ width: 2.4, color: 0x1d1a17, alpha: 0.85, cap: 'round', join: 'round' });
-          ground.moveTo(x + TS * 0.35, y + TS * h2).lineTo(x + TS * 0.3, y + TS * (h2 > 0.5 ? h2 - 0.3 : h2 + 0.3)).stroke({ width: 1.2, color: 0x1d1a17, alpha: 0.7 });
+            .stroke({ width: 2, color: 0x3c302a, alpha: 0.6, cap: 'round', join: 'round' });
+          ground.moveTo(x + TS * 0.35, y + TS * h2).lineTo(x + TS * 0.3, y + TS * (h2 > 0.5 ? h2 - 0.3 : h2 + 0.3)).stroke({ width: 1.1, color: 0x3c302a, alpha: 0.5 });
         }
       }
       // heaps of rubble

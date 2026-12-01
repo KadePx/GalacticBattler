@@ -117,8 +117,10 @@ export class Art {
    * sight). The picture or its mirror (which swaps both the footprint and the door face) must fit the footprint;
    * among those, ones that put the door on the sim's door face win. `doorOk` says whether it landed right.
    */
-  building(k: string, w: number, h: number, n: number, door: '' | 'S' | 'E' = 'S'): { pic: Pic; flip: boolean; doorOk: boolean } | undefined {
-    const all = this.blds.get(k);
+  building(k: string, w: number, h: number, n: number, door: '' | 'S' | 'E' = 'S', stone = false): { pic: Pic; flip: boolean; doorOk: boolean } | undefined {
+    // ('v:' pictures are the view's own: newer art, and stone-built versions; the rest are known to the planner too)
+    const fits = (l: Pic[] | undefined): Pic[] | undefined => { const f = l?.filter((p) => p.fp && ((p.fp[0] === w && p.fp[1] === h) || (p.fp[0] === h && p.fp[1] === w))); return f?.length ? f : undefined; };
+    const all = (stone ? fits(this.blds.get(`v:${k}#stone`)) : undefined) ?? fits(this.blds.get(`v:${k}`)) ?? this.blds.get(k);
     if (!all) return undefined;
     const opts: { pic: Pic; flip: boolean; doorOk: boolean }[] = [];
     for (const p of all) {

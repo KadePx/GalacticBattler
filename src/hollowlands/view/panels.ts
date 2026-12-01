@@ -86,10 +86,15 @@ function dayHead(now: number, tick: number): string {
   return ago === 0 ? `Today <span>· ${date}</span>` : ago === 1 ? `Yesterday <span>· ${date}</span>` : date;
 }
 
+/** Which feed was last read (the notable events, until they choose). */
+function savedFilter(): 'all' | 'notable' | 'mine' {
+  try { const f = localStorage.getItem('hl.feed'); return f === 'all' || f === 'mine' ? f : 'notable'; } catch { return 'notable'; }
+}
+
 export class Panels {
   tab: Tab = 'feed';
   shut = false;
-  private filter: 'all' | 'notable' | 'mine' = 'all';
+  private filter: 'all' | 'notable' | 'mine' = savedFilter();
   private sort: 'mood' | 'name' | 'player' = 'mood';
   private ui: CardUi = { open: new Set(), allRel: false, following: false };
   private last = new Map<HTMLElement, string>();
@@ -183,7 +188,7 @@ export class Panels {
     else if (d.act === 'share') this.hooks.share();
     else if (d.act === 'recap') this.hooks.recap();
     else if (d.act === 'look') this.hooks.look();
-    else if (d.filter === 'all' || d.filter === 'notable' || d.filter === 'mine') { this.filter = d.filter; this.feedKey = ''; }
+    else if (d.filter === 'all' || d.filter === 'notable' || d.filter === 'mine') { this.filter = d.filter; this.feedKey = ''; try { localStorage.setItem('hl.feed', d.filter); } catch { /* private mode */ } }
     else if (d.sort === 'mood' || d.sort === 'name' || d.sort === 'player') this.sort = d.sort;
     this.dirty = true;
   }
@@ -243,13 +248,13 @@ export class Panels {
   // ---------- Feed ----------
 
   private feed(c: Colony, me: Id): string {
-    if (this.filter === 'mine' && !me) this.filter = 'all';
+    if (this.filter === 'mine' && !me) this.filter = 'notable';
     const circle = this.filter === 'mine' ? myCircle(c, me) : null;
     const key = `${c.log.length}|${c.logBase}|${this.filter}|${me}|${circle ? circle.size : 0}|${Math.floor(c.tick / TICKS_PER_DAY)}`;
     if (key === this.feedKey) return this.feedHtml;
     this.feedKey = key;
     const chip = (k: string, label: string): string => `<button class="chip${this.filter === k ? ' on' : ''}" data-filter="${k}">${label}</button>`;
-    let h = `<div class="filters">${chip('all', 'All')}${chip('notable', 'Notable')}${me ? chip('mine', 'My colonist') : '<button class="chip" disabled title="Make a colonist first">My colonist</button>'}</div>`;
+    let h = `<div class="filters">${chip('notable', 'Notable')}${chip('all', 'Everything')}${me ? chip('mine', 'My colonist') : '<button class="chip" disabled title="Make a colonist first">My colonist</button>'}</div>`;
     let n = 0;
     let day = -1;
     for (let i = c.log.length - 1; i >= 0 && n < 250; i--) {

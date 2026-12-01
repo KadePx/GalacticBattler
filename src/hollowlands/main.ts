@@ -97,8 +97,62 @@ function openPerson(id: Id, focus = true): void {
   }
 }
 
+/** a tile just picked, to be brought out from under the card once it is open */
+let showAt: [number, number] | null = null;
+function showNow(): void {
+  if (!showAt || !(map instanceof IsoView)) return;
+  map.reveal(showAt[0], showAt[1]);
+  showAt = null;
+}
+
 function layout(): void {
-  if (ui) map.inset = ui.insets();
+  if (!ui) return;
+  const had = map.inset.right + map.inset.bottom;
+  map.inset = ui.insets();
+  if (map.inset.right + map.inset.bottom > had) showNow();
+  // the map's own buttons keep clear of an open card
+  const mc = document.getElementById('mapctl');
+  if (mc) mc.style.right = `${ui.phone() ? 8 : (map.inset.right || 0) + 12}px`;
+}
+
+/** The map's buttons: zoom, back to the town, and the roofs. */
+function bindMap(): void {
+  const el = document.getElementById('mapctl');
+  if (!el || !(map instanceof IsoView)) return;
+  const iso = map;
+  el.classList.remove('hidden');
+  el.addEventListener('click', (e) => {
+    const k = (e.target as HTMLElement).closest<HTMLElement>('[data-k]')?.dataset.k;
+    if (k) mapKey(iso, k);
+  });
+}
+function mapKey(iso: IsoView, k: string): void {
+  if (k === 'in') iso.zoomBy(1);
+  else if (k === 'out') iso.zoomBy(-1);
+  else if (k === 'home') { setFollow(0); iso.home(); }
+  else if (k === 'roofs') {
+    iso.roofsOff = !iso.roofsOff;
+    const b = document.querySelector('#mapctl [data-k="roofs"]');
+    b?.classList.toggle('on', iso.roofsOff);
+    b?.setAttribute('aria-pressed', String(iso.roofsOff));
+  }
+}
+
+/** A few words for someone who has never been here, once. */
+function hello(): void {
+  if (store.get('hl.hello') || myPawn() || myDead() || q.has('who')) return;
+  const el = document.createElement('div');
+  el.id = 'hello';
+  el.className = 'panel';
+  el.innerHTML = `<b>Welcome to ${esc(c.name)}</b><span>Everyone here lives their own life, whether anyone is watching or not. Click a person or a building to look closer. Make a colonist of your own and they will live here too.</span><div><button class="btn go" data-h="make">Make your colonist</button><button class="btn" data-h="look">Look around</button></div>`;
+  el.addEventListener('click', (e) => {
+    const k = (e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h;
+    if (!k) return;
+    store.set('hl.hello', '1');
+    el.remove();
+    if (k === 'make' && !pending) openCreator();
+  });
+  document.body.appendChild(el);
 }
 
 // ---------- My colonist ----------
@@ -451,6 +505,7 @@ function openLook(): void {
 
 /** Open the creator, saying how much room the colony has and where else there is room if it is full. */
 function openCreator(): void {
+  document.getElementById('hello')?.remove();
   const cap = HARD_CAP;
   const n = c.pawns.length + c.inq.filter((e) => e.k === 'join').length;
   let room = '';
@@ -631,6 +686,10 @@ async function boot(): Promise<void> {
   map.setColony(c);
 
   map.onPick = (hit) => {
+    // (once the card is open, whoever or whatever it is about should not be lying under it)
+    const b = hit.bld ? c.blds.find((x) => x.id === hit.bld) : undefined;
+    const at = hit.pawn && (hit.tile ?? -1) >= 0 ? [hit.tile! % c.w, Math.floor(hit.tile! / c.w)] : b && b.w < 15 ? [b.x + b.w / 2, b.y + b.h / 2] : undefined;
+    if (at) { showAt = [at[0], at[1]]; setTimeout(showNow, 250); }
     if (hit.pawn) { openPerson(hit.pawn, false); return; }
     if (hit.guest) { setSel({ k: 'guest', id: hit.guest }); return; }
     if (hit.grave !== undefined) {
@@ -648,7 +707,11 @@ async function boot(): Promise<void> {
   // a shared link opens straight onto someone's card
   const who = Number(q.get('who'));
   if (who && (pawnById(c, who) || awayById(c, who) || c.dead.some((d) => d.id === who))) openPerson(who);
+  else if (myPawn()) { map.focusPawn(myPawn()!.id, 1.2); void digest(); }
   else void digest();
+  bindMap();
+  layout();
+  if (live) hello();
   if (live) setInterval(() => { if (here && myPawn()) store.set('hl.seen.' + here, String(c.tick)); }, 60_000);
   if (live) {
     // the "Make a wish" button beside World; my look prompt's status, checked now and then (and when my colonist changes)
@@ -666,6 +729,16 @@ async function boot(): Promise<void> {
     if (e.key === ' ') { e.preventDefault(); setSpeed(speed ? 0 : 1); }
     else if (e.key >= '1' && e.key <= '4') setSpeed(SPEEDS[Number(e.key)]);
     else if (e.key === 'Escape') setSel(null);
+    else if (map instanceof IsoView) {
+      const step = 90;
+      const go: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step], a: [-step, 0], d: [step, 0], w: [0, -step], s: [0, step] };
+      const g = go[e.key];
+      if (g) { if (!(e.target as HTMLElement).closest?.('.panel')) { e.preventDefault(); map.panBy(g[0], g[1]); } }
+      else if (e.key === '+' || e.key === '=') mapKey(map, 'in');
+      else if (e.key === '-') mapKey(map, 'out');
+      else if (e.key === 'h') mapKey(map, 'home');
+      else if (e.key === 'r') mapKey(map, 'roofs');
+    }
   });
   window.addEventListener('resize', layout);
 

@@ -12,6 +12,8 @@ export function artFitSource(artJson: string): string {
     const [w, h] = it.fp;
     const d = it.door ?? 'S';
     for (const k of it.keys) {
+      // (a 'v:' picture is only for the view: it does not steer where the planner builds)
+      if (k.startsWith('v:')) continue;
       const s = fit.get(k) ?? new Set<string>();
       // as drawn, and mirrored (the mirror swaps the footprint and the door face)
       s.add(`${w}x${h}${d}`);

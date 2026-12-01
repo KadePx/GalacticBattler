@@ -16,7 +16,7 @@ import { PROFS } from '../../sim/data/professions';
 import { marketOpen, cartSlots } from '../../sim/market';
 import { NB_INFO } from '../../sim/neigh';
 import { STAGE, stage } from '../../sim/pawn';
-import { B, F, type Bld, type Colony, type Id, type Pawn, type RaceK, type Visitor } from '../../sim/types';
+import { B, F, T, type Bld, type Colony, type Id, type Pawn, type RaceK, type Visitor } from '../../sim/types';
 import { VIS_INFO, VIS_SAY } from '../../sim/visit';
 import { BLD_ICON, SWINGING, SWINGS, TECH_HELD, WORK_HELD, activityKey, drawActivity, drawBeast, drawBubble, drawFoe, drawHeld, drawMark } from '../figures';
 import { Fx, type FxPawn } from '../fx';
@@ -32,17 +32,20 @@ import { Art, HH, HW, hash, opaque, picFromCanvas, stripsOf, type Pic } from './
 import { campParts, drawCamp, drawLists, joustRiders, listParts, type Part } from './flat';
 import { figureFor } from './figs';
 import { Ground } from './ground';
-import { PAL, doorOf, paintBlock, paintFigure, paintInside, paintPart, paintSmall, paintWallTile, seedOf } from './paint';
+import { PAL, doorOf, endWall, flatWall, paintBlock, paintFigure, paintInside, paintPart, paintSmall, paintSite, paintWallTile, seasonPlant, seedOf, snowRoof, snowy, windowsOf } from './paint';
 
 const CS = 16;
+/** castle stone keeps its colours in the snow */
+const CASTLE = new Set(['keep', 'gatehouse', 'barracks', 'curtain', 'roundtower']);
 const OPEN_AIR = new Set(['well', 'field', 'graveyard', 'pen']);
+/** where the pillow of each kind of bed is, from the tile's centre */
+const PILLOW: Record<number, [number, number]> = { [B.BED]: [7, -13], [B.COT]: [6, -8], [B.STRAW]: [4, -4] };
+const SEATS = new Set<number>([B.CHAIR, B.PEW, B.SEAT, B.THRONE]);
 const isWall = (s: number): boolean => s === B.FENCE || s === B.LOWWALL;
 const isHeavy = (s: number): boolean => s === B.WALL_STONE || s === B.WALL_WOOD;
 /** The town wall, the palisade and the castle's walls: drawn from the wall kit by syncWalls, not per tile. */
 const isRing = (s: number): boolean => s === B.PALISADE || s === B.CWALL || s === B.CTOWER || s === B.GATE || s === B.RUBBLE;
 const FONT = 'Inter, system-ui, sans-serif';
-/** dev: how walls on the screen-vertical diagonal are drawn (?diag=quarter|full) */
-const DIAG_MODE = new URLSearchParams(location.search).get('diag') ?? 'full';
 
 // Sky colour through the day: [hour, r, g, b, darkness] (as the classic view)
 const SKY: number[][] = [
@@ -77,7 +80,7 @@ const GUEST_FOLK: Record<string, string> = {
 interface Obj { spr: Sprite; pic: Pic; ox: number; tile: number; bld?: number; grave?: number; pawn?: Id; guest?: number; /** part of an open room (floor, walls, furniture): tested after people */ inner?: boolean; /** faded in front of an open room: taps go through */ ghost?: boolean }
 
 interface Facade { b: Bld; key: string; pic: Pic; strips: Obj[]; top: number; cx: number; rect: [number, number, number, number] }
-interface Inside { key: string; pic: Pic; objs: Obj[] }
+interface Inside { key: string; pic: Pic; objs: Obj[]; front?: Pic }
 
 interface PawnV {
   root: Container; spr: Sprite; held: Graphics; heldKey: string; over: Container; bubble: Graphics; bubbleKey: string; mark: Graphics; markKey: string;
@@ -96,6 +99,9 @@ export class IsoView {
   followId: Id = 0;
   mineId: Id = 0;
   selectedGuest = 0;
+  /** every roof in view lifted, to see who is inside */
+  roofsOff = false;
+  private hoverPawn: Id = 0;
 
   private art = new Art();
   private c!: Colony;
@@ -131,16 +137,15 @@ export class IsoView {
   private herd = new Map<number, CritV>();
   private extras: Obj[] = [];
   private faded: Obj[] = [];
+  private heads = new Map<Pic, Texture>();
+  private busts = new Map<Pic, Texture>();
   private walls: Obj[] = [];
   private wallSig = -1;
   private wallStrips = new Map<Pic, Texture[]>();
-  private stairTex = new Map<string, Texture>();
   /** building kinds drawn with the door on another face than the sim's (no picture fits both): for the report */
   doorMiss = new Set<string>();
   /** the static check ran this frame: per-frame keys (signs, sails, market, piles) are rebuilt only then */
   private checked = false;
-  /** dev: how walls running straight down the screen are drawn: 'quarter', 'full' or 'peak' (?diag=) */
-  diagMode = DIAG_MODE;
   private glowG = new Map<number, Graphics>();
   private sceneObjs: Obj[] = [];
   private sceneKey = '';
@@ -151,7 +156,7 @@ export class IsoView {
   private insideCount = new Map<number, number>();
   private awakeIn = new Set<number>();
   private extraKey = '';
-  private signs: { g: Container; label: Text; X: number; Y: number; lift: number; field: boolean; big?: boolean }[] = [];
+  private signs: { g: Container; label: Text; X: number; Y: number; lift: number; field: boolean; big?: boolean; b?: number }[] = [];
   private signKey = '';
   private sails: { g: Graphics; mill: boolean }[] = [];
   private sailKey = '';
@@ -183,7 +188,7 @@ export class IsoView {
   private busy = new Set<number>();
   private homeIn = new Set<number>();
 
-  private fires: { X: number; Y: number; r: number; lamp: number }[] = [];
+  private fires: { X: number; Y: number; r: number; lamp: number; hid?: boolean }[] = [];
   private lights: Sprite[] = [];
   private glowTex!: Texture;
   private drops: { s: Sprite; x: number; y: number; v: number }[] = [];
@@ -380,7 +385,7 @@ export class IsoView {
       let s = 2166136261 ^ gates ^ (season << 3);
       for (let y = Math.max(0, cy - 1); y < Math.min(c.h, cy + CS + 1); y++) for (let x = Math.max(0, cx - 1); x < Math.min(c.w, cx + CS + 1); x++) {
         const i = y * W + x;
-        s = Math.imul(s ^ (c.st[i] | (c.feat[i] << 8) | (this.covered[i] << 13) | (Math.min(3, c.fg[i] >> 5) << 14)), 16777619);
+        s = Math.imul(s ^ (c.st[i] | (c.feat[i] << 8) | (this.covered[i] << 13) | (c.st[i] === B.TILLED ? (c.crop[i] > 180 ? 3 : c.crop[i] >= 60 ? 2 : c.crop[i] > 0 ? 1 : 0) << 14 : 0)), 16777619);
       }
       if (!force && s === st.sig) continue;
       st.sig = s;
@@ -409,17 +414,46 @@ export class IsoView {
       const z = x + y + 1;
       const meta = { tile: i };
       const f = c.feat[i];
+      // a boat drawn up here and there in the shallows
+      if (!f && c.ter[i] === T.SHALLOW && !c.st[i] && hash(i, 61) < 0.008) { const pic = art.key('prop', 'boat'); if (pic) out.push(this.stand(hash(i, 62) < 0.5 ? pic : art.mirror(pic), X, Y, z, meta)); }
       if (f && !this.covered[i]) {
         const n = Math.floor(hash(i, 3) * 97);
         if (f === F.TREE || f === F.PINE || f === F.BUSH || f === F.SAPLING) {
-          const pic = art.feat(f, n);
-          if (pic) out.push(this.stand(hash(i, 4) < 0.5 ? pic : art.mirror(pic), X, Y, z, meta));
-        } else if (f === F.BOULDER || f === F.ORE) out.push(this.stand(art.paint(`small:${f === F.ORE ? 'ore' : 'boulder'}`, () => paintSmall(f === F.ORE ? 'ore' : 'boulder')), X, Y, z, meta));
-        else if (f === F.STUMP || f === F.LOG) out.push(this.stand(art.paint(`small:${f === F.LOG ? 'log' : 'stump'}`, () => paintSmall(f === F.LOG ? 'log' : 'stump')), X, Y, z, meta));
-        else if (f === F.RUIN) { const k = n % 3; out.push(this.stand(art.paint(`small:ruin:${k}`, () => paintSmall('ruin', k)), X, Y, z, meta)); }
+          const leafy = f !== F.PINE;
+          // broad-leaved trees stand bare in winter
+          let pic0 = this.season === 3 && f === F.TREE ? art.key('prop', 'bare', n) ?? art.feat(f, n) : art.feat(f, n);
+          if (pic0) {
+            // (a wide crown by a house would be cut by the house's slices: a narrow tree stands there)
+            if (f === F.TREE && pic0.w > 36) {
+              let near = false;
+              for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) if (this.covered[i + dy * W + dx]) { near = true; break; }
+              for (let t = 1; near && pic0.w > 36 && t < 10; t++) pic0 = (this.season === 3 ? art.key('prop', t < 4 ? 'bare' : 'pine', n + t) : art.feat(f, n + t)) ?? pic0;
+            }
+            const pic = this.season === 3 && f === F.TREE ? pic0 : seasonPlant(art, pic0, this.season, leafy, Math.floor(hash(i, 9) * 3));
+            out.push(this.stand(hash(i, 4) < 0.5 ? pic : art.mirror(pic), X, Y, z, meta));
+          }
+        } else {
+          const old = f === F.ORE ? 'ore' : f === F.BOULDER ? 'boulder' : f === F.LOG ? 'log' : f === F.STUMP ? 'stump' : f === F.RUIN ? 'ruin' : '';
+          const pic = (f === F.REEDS && hash(i, 6) < 0.55) || (f === F.FLOWERS && this.season !== 3 && hash(i, 6) < 0.25) ? (f === F.REEDS ? art.feat(f, n) : art.key('prop', 'flowers', n))
+            : f === F.REEDS || f === F.FLOWERS ? undefined : art.feat(f, n) ?? (old ? art.paint(`small:${old}:${n % 3}`, () => paintSmall(old, n % 3)) : undefined);
+          if (pic) { const q = this.season === 3 ? snowy(art, pic) : pic; out.push(this.stand(hash(i, 4) < 0.5 ? q : art.mirror(q), X, Y, z, meta)); }
+        }
       }
       if (this.covered[i]) continue;
       const s = c.st[i];
+      if (s === B.TILLED && c.crop[i] > 0) {
+        // what is growing: sprouts, then the crop half grown, then ripe
+        const k = this.blds.get(c.sb[i])?.crop ?? 'veg';
+        const g = c.crop[i];
+        if ((k === 'beans' || k === 'hops') && g >= 60 && (x + y) % 2) continue;
+        const pic = g < 60 ? art.key('prop', 'crop:sprout') : art.key('prop', `crop:${k}:${g > 180 ? 2 : 1}`) ?? art.key('prop', `crop:veg:${g > 180 ? 2 : 1}`);
+        if (pic) out.push(this.stand(hash(i, 4) < 0.5 ? pic : art.mirror(pic), X, Y, z - 0.3, meta));
+      }
+      if (s === B.GARDEN && this.season !== 3 && hash(i, 12) < 0.75) {
+        const k = hash(i, 13);
+        const pic = k < 0.3 ? art.key('prop', 'flowers', i) : art.key('prop', k < 0.55 ? 'crop:cabbage:1' : k < 0.8 ? 'crop:herb:1' : 'crop:turnip:2');
+        if (pic) out.push(this.stand(pic, X, Y, z - 0.2, meta));
+      }
       if (!s || s === B.TILLED || s === B.PAVING || s === B.GARDEN || s === B.FLOOR_WOOD || s === B.FLOOR_STONE || s === B.FLOOR_BARE || s === B.FLOOR_FINE || s === B.SAILS || s === B.WHEEL) continue;
       if (isRing(s)) continue;
       if (isWall(s)) {
@@ -434,10 +468,10 @@ export class IsoView {
         const stone = s !== B.WALL_WOOD;
         const shut = s === B.GATE && !!c.walls?.shut;
         out.push(this.stand(art.paint(`wall:${s}:${shut ? 1 : 0}:${stone ? 1 : 0}`, () => paintWallTile(s, shut, stone)), X, Y, z, { tile: i, bld: c.sb[i] || undefined }));
-      } else if (s === B.GRAVE) out.push(this.stand(art.paint('small:grave', () => paintSmall('grave')), X, Y, z, { tile: i, grave: i }));
-      else if (s === B.RELIC) out.push(this.stand(art.paint('small:relic', () => paintSmall('relic')), X, Y, z, { tile: i, bld: c.sb[i] || undefined }));
+      } else if (s === B.GRAVE) out.push(this.stand(art.key('prop', 'grave', Math.floor(hash(i, 3) * 97)) ?? art.paint('small:grave', () => paintSmall('grave')), X, Y, z, { tile: i, grave: i }));
+      else if (s === B.RELIC) out.push(this.stand(art.key('prop', 'relic') ?? art.paint('small:relic', () => paintSmall('relic')), X, Y, z, { tile: i, bld: c.sb[i] || undefined }));
       else {
-        const pic = art.tile(s, i) ?? (s === B.PUMP || s === B.FOUNTAIN ? art.paint(`small:${s === B.PUMP ? 'pump' : 'fountain'}`, () => paintSmall(s === B.PUMP ? 'pump' : 'fountain')) : undefined) ?? art.furniture(s, i) ?? (s >= B.MILLSTONE && s <= B.PRESS ? art.paint(`small:tech:${s}`, () => paintSmall('tech', s)) : undefined);
+        const pic = art.tile(s, i) ?? (s === B.FOUNTAIN ? art.key('prop', 'fountain') : undefined) ?? (s === B.PUMP || s === B.FOUNTAIN ? art.paint(`small:${s === B.PUMP ? 'pump' : 'fountain'}`, () => paintSmall(s === B.PUMP ? 'pump' : 'fountain')) : undefined) ?? art.furniture(s, i) ?? (s >= B.MILLSTONE && s <= B.PRESS ? art.paint(`small:tech:${s}`, () => paintSmall('tech', s)) : undefined);
         if (pic) out.push(this.stand(pic, X, Y, z + 0.05, { tile: i, bld: c.sb[i] || undefined }));
       }
     }
@@ -446,7 +480,7 @@ export class IsoView {
   /** Closed buildings, building sites and their outlines; marks the tiles they cover. */
   private syncBuildings(force: boolean): void {
     const c = this.c;
-    let sig = '';
+    let sig = this.season === 3 ? 'w' : '';
     for (const b of c.blds) sig += `${b.id},${b.k},${b.x},${b.y},${b.w},${b.h},${b.built ? 1 : 0},${b.built ? 0 : Math.floor(b.prog * 6)},${b.mat},${b.s ?? ''};`;
     this.blds.clear();
     for (const b of c.blds) this.blds.set(b.id, b);
@@ -463,7 +497,7 @@ export class IsoView {
       // (a building with its own picture, like the castle gatehouse, stands even without plain walls)
       // (a watermill is matched by its wheel instead of its door: the pictures have the wheel on the east wall)
       const face = b.k === 'watermill' ? wheelFace(b) : doorOf(c, b).face;
-      const real = b.built ? this.art.building(b.k, b.w, b.h, n, face) : undefined;
+      const real = b.built ? this.art.building(b.k, b.w, b.h, n, face, b.mat === 1) : undefined;
       if (real && !real.doorOk) this.doorMiss.add(b.k);
       if (!real && !rows.some((r) => r.includes('#'))) continue;
       if (!b.built) {
@@ -480,7 +514,7 @@ export class IsoView {
       for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) this.covered[y * W + x] = 1;
       let pic: Pic;
       let key: string;
-      if (real) { pic = real.pic; key = pic.id; }
+      if (real) { pic = this.season === 3 && !CASTLE.has(b.k) ? snowRoof(this.art, real.pic) : real.pic; key = pic.id; }
       else {
         const door = doorOf(c, b);
         const home = HOMES.includes(b.k);
@@ -518,10 +552,23 @@ export class IsoView {
     const used = new Uint8Array(W * c.h);
     /** wall tiles at the ends of a gate: always a pier, drawn over the gate's overhang */
     const pierAt = new Set<number>();
+    const piers = new Set<number>();
+    /** a side door in a timber wall: drawn as part of the logs (the stone postern piece would stand there alone) */
+    const logPostern = (i: number): boolean => {
+      if (c.st[i] !== B.GATE || this.blds.get(c.sb[i])?.s !== 'tgate~p') return false;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const j = i + dy * W + dx;
+        if (c.st[j] === B.PALISADE) return true;
+        const n = this.blds.get(c.sb[j] ?? 0);
+        if (n && (n.k === 'twall' || n.k === 'wtower') && n.built && !n.mat && c.st[j]) return true;
+      }
+      return false;
+    };
     const family = (i: number): 'palisade' | 'town' | 'curtain' => {
       const v = c.st[i];
       const b = this.blds.get(c.sb[i]);
       if (v === B.PALISADE) return 'palisade';
+      if (logPostern(i)) return 'palisade';
       if (b && (b.k === 'curtain' || b.k === 'keep' || b.k === 'gatehouse')) return 'curtain';
       if (b?.k === 'palisade') return 'palisade';
       if ((v === B.GATE || v === B.RUBBLE) && b && !b.mat) return 'palisade';
@@ -557,17 +604,32 @@ export class IsoView {
       let ringOk = true;
       for (let dy = 0; dy < 3 && ringOk; dy++) for (let dx = 0; dx < 3; dx++) if ((dx !== 1 || dy !== 1) && st(x + dx, y + dy) !== B.CTOWER && !(st(x + dx, y + dy) === B.DOOR)) { ringOk = false; break; }
       if (!ringOk) continue;
+      const wt = this.blds.get(c.sb[y * W + x]);
+      const timber = wt?.k === 'wtower' && !wt.mat ? art.key('wall', 'palisade:tower', wt.id) : undefined;
+      if (timber) {
+        for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) used[(y + dy) * W + x + dx] = 1;
+        this.walls.push(this.stand(timber, x + 1.5, y + 1.5, x + y + 4, { tile: y * W + x, bld: wt!.id }));
+        continue;
+      }
       const pic = art.building('roundtower', 3, 3, Math.floor(hash(x * 7 + y, 13) * 8), 'E');
       if (!pic) continue;
       for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) used[(y + dy) * W + x + dx] = 1;
       this.walls.push(...this.slices(pic.pic, { x, y, w: 3, h: 3 }, true, { tile: y * W + x, bld: c.sb[y * W + x] || undefined }));
+    }
+    // the smaller towers on the corners of the ring: one tower on its 2x2 plot
+    for (const b of c.blds) {
+      if (b.k !== 'wtower' || b.w !== 2 || b.h !== 2 || !b.built) continue;
+      const pic = (b.mat ? undefined : art.key('wall', 'palisade:tower', b.id)) ?? art.key('wall', 'curtain:tower', b.id);
+      if (!pic || this.covered[b.y * W + b.x]) continue;
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) used[(b.y + dy) * W + b.x + dx] = 1;
+      this.walls.push(this.stand(pic, b.x + 1, b.y + 1, b.x + b.y + 2.6, { tile: b.y * W + b.x, bld: b.id }));
     }
     // gates and breaches: a run of gate (or rubble) tiles gets one piece centred on it; the wall it overlaps is left out
     for (let y = 0; y < c.h; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const v = c.st[i];
       const gate = v === B.GATE || (v === B.DOOR && this.ringDoor(i));
-      if ((!gate && v !== B.RUBBLE) || used[i] || this.covered[i]) continue;
+      if ((!gate && v !== B.RUBBLE) || used[i] || this.covered[i] || logPostern(i)) continue;
       const same = (xx: number, yy: number): boolean => { const q = st(xx, yy); return gate ? q === B.GATE || (q === B.DOOR && this.ringDoor(yy * W + xx)) : q === B.RUBBLE; };
       let alongX = same(x + 1, y) || ((ring(x - 1, y) || ring(x + 1, y)) && !same(x, y + 1));
       let n = 1;
@@ -609,6 +671,7 @@ export class IsoView {
       const fam = family(i);
       const nn = ring(x, y - 1), ss = ring(x, y + 1), ww = ring(x - 1, y), ee = ring(x + 1, y);
       const meta = { tile: i, bld: c.sb[i] || undefined };
+      const z0 = x + y + 0.9;
       const straight = v !== B.CTOWER && !pierAt.has(i) && ((nn && ss && !ww && !ee) || (ww && ee && !nn && !ss));
       if (straight) {
         const diag = ww ? 'B' : 'A';
@@ -623,55 +686,36 @@ export class IsoView {
         const a = piece(fam, 'straight', 'A', 0);
         const bb = piece(fam, 'straight', 'B', 0);
         if (a && bb) {
-          if ((da && !dn) || this.diagMode === 'peak') {
-            // across the screen: each tile a little peak, half of each diagonal
-            band(a, 1, 'A', x, y, meta, -HW / 2, HH / 2);
-            band(bb, 1, 'B', x, y, meta, HW / 2, HH / 2);
-          } else this.stairs(a, bb, x, y, meta, this.diagMode);
+          // across the screen: the wall square on; down the screen: its walk between the battlements
+          if (da && !dn) this.walls.push(this.stand(flatWall(art, a, piece(fam, 'straight2', 'A', 0) ?? a), x + 0.5, y + 0.5, z0, meta));
+          else if (fam === 'palisade') this.logsDown(a, x, y, meta);
+          else this.walls.push(this.stand(art.paint(`endwall:${fam}:${(x * 7) % 3}`, () => endWall(fam === 'curtain' ? 66 : 42, (x * 7) % 3)), x + 0.5, y + 0.5, z0, meta));
           continue;
         }
+      }
+      // a corner of a stepped run: a pier at every step would make a clump, so only one in each three tiles gets one
+      if (v !== B.CTOWER && !pierAt.has(i) && fam !== 'curtain') {
+        let near = false;
+        for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) if (piers.has((y + dy) * W + x + dx)) { near = true; break; }
+        const corner = (nn || ss) && (ww || ee) && !(nn && ss && (ww || ee)) && !(ww && ee && (nn || ss));
+        if (near || (fam === 'palisade' && corner)) {
+          const a = piece(fam, 'straight', 'A', 0);
+          if (a) {
+            this.walls.push(this.stand(flatWall(art, a, piece(fam, 'straight2', 'A', 0) ?? a), x + 0.5, y + 0.5, z0, meta));
+            continue;
+          }
+        }
+        piers.add(i);
       }
       const pier = piece(fam, fam === 'palisade' ? 'post' : fam === 'town' ? 'pier' : 'tower', '', Math.floor(hash(i, 22) * 16));
       if (pier) this.walls.push(this.stand(pier, x + 0.5, y + 0.5, x + y + 1, meta));
     }
   }
 
-  /**
-   * A wall tile on a run going straight down the screen (the sim's down-right diagonal): a staircase of
-   * slices on alternating diagonals from the tile above's join to the next one's, at a normal wall's height.
-   * 'quarter': four half-tile slices (a fine zigzag 6 px wide); 'full': two whole-tile slices (12 px wide).
-   */
-  private stairs(a: Pic, b: Pic, x: number, y: number, meta: { tile: number; bld?: number }, mode: string): void {
-    const cx = (x - y) * HW;
-    const cy = (x + y + 1) * HH;
-    const z = x + y + 0.9;
-    const half = mode !== 'full';
-    const steps = half ? 4 : 2;
-    const w = half ? HW / 2 : HW;
-    const dy = half ? HH / 2 : HH;
-    // start where the run comes in from the tile above (12 px up the screen), zig right then back left
-    let px = cx;
-    let py = cy - HH;
-    for (let s = 0; s < steps; s++) {
-      const right = s % 2 === 0;
-      const pic = right ? b : a;
-      // the slice of the piece whose foot runs from (px, py) one way or the other
-      const fx0 = right ? pic.ax - (half ? w : HW / 2) : pic.ax;
-      const ax = right ? px + (half ? w : HW / 2) : px - (half ? w : HW / 2);
-      const ay = py + HH / 2;
-      const key = `${pic.id}:${half ? 'h' : 'f'}:${right ? 'r' : 'l'}`;
-      let tex = this.stairTex.get(key);
-      const x0 = Math.max(0, Math.round(right ? (half ? pic.ax - w : pic.ax - HW / 2) : (half ? pic.ax : pic.ax - HW / 2)));
-      if (!tex) {
-        const f = pic.tex.frame;
-        tex = new Texture({ source: pic.tex.source, frame: new Rectangle(f.x + x0, f.y, Math.min(w, pic.w - x0), pic.h) });
-        this.stairTex.set(key, tex);
-      }
-      void fx0;
-      this.walls.push(this.addObj(pic, Math.round(ax - pic.ax + x0), Math.round(ay - pic.ay), z + s * 0.01, meta, x0, tex));
-      px += right ? w : -w;
-      py += dy;
-    }
+  /** A palisade running straight down the screen: its logs one behind the other, two to a tile. */
+  private logsDown(a: Pic, x: number, y: number, meta: Omit<Obj, 'spr' | 'pic' | 'ox'>): void {
+    const pic = flatWall(this.art, a, a, 12);
+    for (const k of [0, 1]) this.walls.push(this.stand(pic, x + 0.25 + k * 0.5, y + 0.25 + k * 0.5, x + y + 0.9 + k * 0.01, meta));
   }
 
   /** A door in a wall ring (the castle palisade's gate, a curtain tower's door) rather than in a building. */
@@ -685,6 +729,7 @@ export class IsoView {
     if (!s) return;
     for (const o of s.objs) this.dropObj(o);
     s.pic.tex.destroy(true);
+    if (s.front) s.front.tex.destroy(true);
     this.insides.delete(id);
   }
 
@@ -705,6 +750,17 @@ export class IsoView {
         this.dropInside(b.id);
         const pic = paintInside(c, b, site);
         const objs = this.slices(pic, b, false, { tile: b.y * W + b.x, bld: b.id, inner: true });
+        let front: Pic | undefined;
+        if (site) {
+          // the finished building's own front walls, as far up as they have got, and the builders' things
+          const face = b.k === 'watermill' ? wheelFace(b) : doorOf(c, b).face;
+          const real = this.art.building(b.k, b.w, b.h, Math.floor(hash(b.id, 11) * 64), face, b.mat === 1);
+          if (real) { front = paintSite(this.art, real.pic, b); objs.push(...this.slices(front, b, true, { tile: b.y * W + b.x, bld: b.id })); }
+          for (const [k, dx, dy] of [['blocks', 1, b.h - 2], ['sawhorse', b.w - 2, 1]] as const) {
+            const pp = this.art.key('prop', k);
+            if (pp && b.prog < 0.6 && b.w > 3 && b.h > 3) objs.push(this.stand(pp, b.x + dx + 0.5, b.y + dy + 0.5, b.x + b.y + dx + dy + 1.1, { tile: (b.y + dy) * W + b.x + dx, bld: b.id, inner: true }));
+          }
+        }
         for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
           const i = y * W + x;
           if (c.sb[i] !== b.id) continue;
@@ -712,7 +768,7 @@ export class IsoView {
           const fp = this.art.furniture(s, i) ?? (s >= B.MILLSTONE && s <= B.PRESS && s !== B.SAILS && s !== B.WHEEL ? this.art.paint(`small:tech:${s}`, () => paintSmall('tech', s)) : s === B.RELIC ? this.art.paint('small:relic', () => paintSmall('relic')) : undefined);
           if (fp) objs.push(this.stand(fp, x + 0.5, y + 0.5, x + y + 1.1, { tile: i, bld: b.id, inner: true }));
         }
-        this.insides.set(b.id, { key, pic, objs });
+        this.insides.set(b.id, { key, pic, objs, front });
       }
       const ins = this.insides.get(b.id)!;
       const a = site ? 1 : open;
@@ -822,6 +878,8 @@ export class IsoView {
       const b = c.sb[i];
       if (b && this.facades.has(b)) want.add(b);
     }
+    const vp = this.viewP;
+    if (this.roofsOff) for (const [id, f] of this.facades) if (f.rect[2] > vp.x0 && f.rect[0] < vp.x1 && f.rect[3] > vp.y0 && f.rect[1] < vp.y1) want.add(id);
     const rects: { id: number; a: number; d: number; r: [number, number, number, number] }[] = [];
     for (const [id, f] of this.facades) {
       const a = this.openAmt.get(id) ?? 0;
@@ -838,13 +896,13 @@ export class IsoView {
       const [l, t, r, bt] = f.rect;
       const w = r - l;
       for (const o of rects) if (o.id !== id && d > o.d && l + w * 0.2 < o.r[2] && r - w * 0.2 > o.r[0] && t < o.r[3] && bt > o.r[1]) ghost = Math.max(ghost, o.a);
-      const alpha = (1 - open) * (1 - 0.65 * ghost);
+      const alpha = (1 - open) * (1 - 0.75 * ghost);
       for (const o of f.strips) { o.spr.alpha = alpha; o.ghost = ghost > 0; }
     }
     // trees, walls and props standing in front of an open room go thin too
     for (const o of this.faded) if (!o.spr.destroyed) { o.spr.alpha = 1; o.ghost = false; }
     this.faded.length = 0;
-    if (rects.length) for (const st of this.statics) {
+    if (rects.length && !this.roofsOff) for (const st of this.statics) {
       if (!st.on) continue;
       for (const o of st.objs) {
         const sp = o.spr;
@@ -854,6 +912,32 @@ export class IsoView {
       }
     }
     this.syncInsides();
+  }
+
+  /** Is a point of the picture (world pixels) hidden by another building or a wall that stands nearer than depth d? */
+  private covers(px: number, py: number, d: number, own: number): boolean {
+    for (const f of this.facades.values()) {
+      if (f.b.id === own) continue;
+      const [l, t, r, bt] = f.rect;
+      if (px < l || px >= r || py < t || py >= bt || f.b.x + f.b.y + f.b.w + f.b.h - 0.5 <= d - Math.max(f.b.w, f.b.h)) continue;
+      for (const o of f.strips) {
+        const sp = o.spr;
+        if (px < sp.x || px >= sp.x + sp.width || sp.zIndex <= d - 3) continue;
+        if (opaque(o.pic, o.ox + px - sp.x, py - sp.y) && sp.zIndex > this.stripZ(own, px)) return true;
+      }
+    }
+    for (const o of this.walls) {
+      const sp = o.spr;
+      if (sp.zIndex <= d || px < sp.x || px >= sp.x + sp.width || py < sp.y || py >= sp.y + sp.height) continue;
+      if (opaque(o.pic, o.ox + px - sp.x, py - sp.y)) return true;
+    }
+    return false;
+  }
+
+  /** The depth of a building's own slice at a screen column. */
+  private stripZ(id: number, px: number): number {
+    for (const o of this.facades.get(id)?.strips ?? []) if (px >= o.spr.x && px < o.spr.x + o.spr.width) return o.spr.zIndex;
+    return 0;
   }
 
   /** Is the foot of someone at (X, Y) hidden by a closed building in front of them? */
@@ -918,26 +1002,21 @@ export class IsoView {
         this.winLayer.addChild(wg);
         this.winG.set(id, wg);
       }
-      const key = `${lit ? Math.round(dark * 10) : 0}|${pips ? Math.min(6, n) : 0}|${f.strips[0]?.ghost ? 1 : 0}`;
+      const key = `${lit ? Math.round(dark * 10) : 0}|${pips ? Math.min(6, n) : 0}|${f.strips[0]?.ghost ? 1 : 0}|${this.bldSig.length}`;
       if ((g as unknown as { k?: string }).k !== key) {
         (g as unknown as { k?: string }).k = key;
         g.clear();
         wg.clear();
         const b = f.b;
         if (lit) {
-          // a warm wash over the two front faces, brightest low down where the windows are
-          const a = Math.min(0.55, dark * 0.6);
-          const L = [this.sx(b.x, b.y + b.h), this.sy(b.x, b.y + b.h)];
-          const F = [this.sx(b.x + b.w, b.y + b.h), this.sy(b.x + b.w, b.y + b.h)];
-          const R = [this.sx(b.x + b.w, b.y), this.sy(b.x + b.w, b.y)];
-          for (const [p, q] of [[L, F], [F, R]]) {
-            for (let k = 1; k < 3; k++) {
-              const u = k / 3;
-              const x = p[0] + (q[0] - p[0]) * u;
-              const y = p[1] + (q[1] - p[1]) * u - 20;
-              wg.rect(Math.round(x) - 1, Math.round(y) - 2, 3, 4).fill({ color: 0xffc46a, alpha: a + 0.25 });
-              wg.circle(x, y, 5).fill({ color: 0xffa040, alpha: a * 0.25 });
-            }
+          // the panes of the picture's own windows glow, where no building or wall in front hides them
+          const a = Math.min(0.95, 0.35 + dark * 0.6);
+          const [left, top] = f.rect;
+          const front = b.x + b.y + b.w + b.h - 0.5;
+          for (const win of windowsOf(f.pic)) {
+            if (hash(b.id * 31 + win.x, win.y) < 0.25 || this.covers(left + win.x, top + win.y, front, id)) continue;
+            for (const [x, y, w] of win.runs) wg.rect(left + x, top + y, w, 1).fill({ color: (y - win.y) < 0 ? 0xffd98a : 0xffb75c, alpha: a });
+            wg.ellipse(left + win.x, top + win.y, 8, 8).fill({ color: 0xffa040, alpha: a * 0.1 });
           }
         }
         if (pips) {
@@ -1130,7 +1209,7 @@ export class IsoView {
         const fp = this.folkPic(c, p);
         if (!fp && !(asleep || p.id === this.selected)) { v.hidden = true; v.picKey = ''; v.root.visible = false; v.label.visible = false; v.over.visible = false; if (p.id === this.selected) sel = v; if (p.id === this.mineId) mine = v; continue; }
         // a baby asleep (or the one you picked) shows as a small swaddled bundle; awake, they are carried
-        if (!fp) { v.picKey = 'bundle'; v.pic = this.art.paint('part:bundle', () => paintPart('bundle', 0)); }
+        if (!fp) { v.picKey = 'bundle'; v.pic = this.art.key('prop', 'bundle') ?? this.art.paint('part:bundle', () => paintPart('bundle', 0)); }
         else if (fp.key !== v.picKey) { v.picKey = fp.key; v.pic = fp.pic; }
       }
       // the animated figure (B10) for their trade or age, when there is one: walk frames by the distance walked,
@@ -1158,12 +1237,33 @@ export class IsoView {
       const dance = !fpic && !moving && ((p.act.k === 'attend' && c.gath?.k === 'festival') || (p.act.k === 'play' && stage(c, p) === STAGE.CHILD)) && tf >= p.act.ta && Math.floor(tf * 3 + p.id) % 2 === 0 ? 1 : 0;
       v.spr.position.set(-pic.ax, -pic.ay - hop - dance);
       v.spr.rotation = 0;
+      const bed = asleep && v.picKey !== 'bundle' && this.covered[tile] ? PILLOW[c.st[tile]] : undefined;
+      if (bed && fig) {
+        // abed: a head on the pillow, the rest under the blanket
+        const face0 = this.art.key('person', `${fig}/face/south`);
+        if (face0) {
+          let head = this.heads.get(face0);
+          if (!head) { const fr = face0.tex.frame; head = new Texture({ source: face0.tex.source, frame: new Rectangle(fr.x, fr.y, fr.width, Math.min(9, fr.height)) }); this.heads.set(face0, head); }
+          v.spr.texture = head;
+          v.obj.pic = face0;
+          v.spr.position.set(bed[0] - face0.ax, bed[1] - 5);
+          laid = false;
+        }
+      }
+      // in a chair, in a pew or on a bench, with no sitting picture: the standing one without its legs, at seat height
+      const seat = !asleep && !moving && fpic && SITTING.has(p.act.k) && tf >= p.act.ta && SEATS.has(c.st[tile]) && !this.art.has('person', `${fig}/sit/0`);
+      if (seat) {
+        let bust = this.busts.get(pic);
+        if (!bust) { const fr = pic.tex.frame; bust = new Texture({ source: pic.tex.source, frame: new Rectangle(fr.x, fr.y, fr.width, Math.max(8, fr.height - 7)) }); this.busts.set(pic, bust); }
+        v.spr.texture = bust;
+        v.spr.position.set(-pic.ax, -pic.ay + 2);
+      }
       if (laid) { v.spr.rotation = -Math.PI / 2; v.spr.position.set(-pic.ay + 2, pic.ax - 6); }
       const px = Math.round(this.sx(X, Y));
       const py = Math.round(this.sy(X, Y));
       v.root.position.set(px, py);
       // (asleep in a bed: over the bed, not under it)
-      v.root.zIndex = X + Y + (asleep && (c.st[tile] === B.BED || c.st[tile] === B.COT || c.st[tile] === B.STRAW) ? 0.2 : 0.02);
+      v.root.zIndex = X + Y + (asleep && (c.st[tile] === B.BED || c.st[tile] === B.COT || c.st[tile] === B.STRAW) ? 0.2 : seat ? 0.16 : 0.02);
       v.root.visible = !v.hidden;
       // someone standing behind a closed building: their picture goes behind it, and so do their name and icons
       v.behind = !v.hidden && this.behindBuilding(X, Y);
@@ -1209,7 +1309,7 @@ export class IsoView {
       const isSel = p.id === this.selected;
       if (isSel) sel = v;
       if (p.id === this.mineId) mine = v;
-      v.label.visible = !v.hidden && (!v.behind || isSel || p.id === this.followId || p.id === this.mineId) && ((showNames && !filed) || isSel || p.id === this.followId || p.id === this.mineId || (!!p.owner && z >= 1.5));
+      v.label.visible = !v.hidden && (!v.behind || isSel || p.id === this.followId || p.id === this.mineId) && ((showNames && !filed) || isSel || p.id === this.hoverPawn || p.id === this.followId || p.id === this.mineId || (!!p.owner && z >= 1.5));
       const name = p.owner ? `◆ ${p.first}` : p.first;
       const wantText = isSel || p.id === this.followId ? `${name} · ${actText(c, p).toLowerCase()}` : name;
       if (v.label.text !== wantText) v.label.text = wantText;
@@ -1370,18 +1470,19 @@ export class IsoView {
     const n = (v: number, per: number, max: number): number => Math.max(0, Math.min(max, Math.ceil(v / per)));
     const piles: [string, number][] = [['wood', n(s.wood, 30, 3)], ['stone', n(s.stone, 15, 3)], ['sacks', n(s.grain + s.veg + s.mushrooms, 90, 3)], ['ale', n(s.ale, 12, 3)]];
     const store = c.blds.find((b) => b.k === 'store' && b.built) ?? c.blds.find((b) => b.k === 'hall' && b.built);
-    key += `#${store?.id ?? 0}|${piles.map((p) => p[1]).join(',')}|${c.blds.length}`;
+    key += `#${this.bldSig.length}|${store?.id ?? 0}|${piles.map((p) => p[1]).join(',')}|${c.blds.length}`;
     if (key === this.extraKey) return;
     this.extraKey = key;
     for (const o of this.extras) this.dropObj(o);
     this.extras = [];
     const put = (pic: Pic | undefined, x: number, y: number, bias = 0.05): void => { if (pic) this.extras.push(this.stand(pic, x + 0.5, y + 0.5, x + y + 1 + bias, { tile: y * c.w + x })); };
     if (open) {
-      for (const st of m!.st) if (st.o) put(this.art.key('prop', 'stall'), st.x + st.dx, st.y + st.dy);
+      m!.st.forEach((st, i) => { if (st.o) put(this.art.key('prop', 'stall', Math.floor(hash(st.x * 31 + st.y, i) * 97)), st.x + st.dx, st.y + st.dy); });
       const cs = cartSlots(c);
-      m!.carts.forEach((_, i) => { const at = cs[i]; if (at) put(this.art.key('prop', 'cart'), at.x, at.y); });
+      m!.carts.forEach((_, i) => { const at = cs[i]; if (at) put(this.art.key('prop', i % 2 ? 'wagon' : 'cart'), at.x, at.y); });
     } else if (m && m.n > 0) {
-      // between market days the square stands empty (no trestle art yet)
+      // between market days a few bare trestles stand where the stalls go
+      m.st.forEach((st, i) => { if (i % 3 === 0) put(this.art.key('prop', 'trestle'), st.x + st.dx, st.y + st.dy); });
     }
     if (store) {
       const spots: [number, number][] = [];
@@ -1392,9 +1493,26 @@ export class IsoView {
       for (const [what, cnt] of piles) for (let j = 0; j < cnt; j++) {
         const sp = spots[k++];
         if (!sp) break;
-        const pic = what === 'wood' ? this.art.furniture(B.CRATE) && this.art.key('furniture', 'f48') : what === 'stone' ? this.art.paint('small:boulder', () => paintSmall('boulder')) : what === 'sacks' ? this.art.key('prop', 'hay') && this.art.key('furniture', 'f39') : this.art.key('prop', 'barrel');
+        const pic = what === 'wood' ? this.art.furniture(B.CRATE) && this.art.key('furniture', 'f48') : what === 'stone' ? this.art.key('prop', 'blocks') ?? this.art.paint('small:boulder', () => paintSmall('boulder')) : what === 'sacks' ? this.art.key('prop', 'hay') && this.art.key('furniture', 'f39') : this.art.key('prop', 'barrel');
         put(pic, sp[0], sp[1]);
       }
+    }
+    // by the homes: a stack of firewood, a line of washing, a planter, a coop (only where nothing stands and nobody
+    // treads much), and the notice board by the hall
+    const spare = (x: number, y: number): boolean => { if (x < 1 || y < 1 || x >= c.w - 1 || y >= c.h - 1) return false; const i = y * c.w + x; return !this.covered[i] && !c.st[i] && !c.sb[i] && !c.feat[i] && c.ter[i] !== 5 && c.ter[i] !== 6 && c.wear[i] < 215; };
+    for (const b of c.blds) {
+      if (!b.built || !this.facades.has(b.id)) continue;
+      const hall = b.k === 'hall';
+      if (!hall && (!HOMES.includes(b.k) || hash(b.id, 51) > 0.45)) continue;
+      const face = doorOf(c, b);
+      const side = hash(b.id, 52) < 0.5;
+      const at: [number, number][] = [];
+      for (let k = 0; k < Math.max(b.w, b.h); k++) {
+        const s1: [number, number] = [b.x + b.w, b.y + k], s2: [number, number] = [b.x + k, b.y + b.h];
+        for (const q of side ? [s1, s2] : [s2, s1]) if ((q === s1 ? k < b.h && !(face.face === 'E' && Math.abs(k - face.at) < 2) : k < b.w && !(face.face === 'S' && Math.abs(k - face.at) < 2)) && spare(q[0], q[1])) at.push(q);
+      }
+      const sp = at[Math.floor(hash(b.id, 53) * at.length)];
+      if (sp) put(this.art.key('prop', hall ? 'notice' : ['firewood', 'washing', 'planter', 'planter', 'firewood', 'coop'][Math.floor(hash(b.id, 54) * 6)]), sp[0], sp[1]);
     }
   }
 
@@ -1450,7 +1568,7 @@ export class IsoView {
       const label = new Text({ text: name, resolution: 2, style: { fontFamily: FONT, fontSize: field ? 10 : 11, fontWeight: field ? '500' : '700', fill: field ? 0xdfe8c8 : 0xf6e7c4, stroke: { color: 0x0a0d14, width: 3, join: 'round' }, fontStyle: b.built ? 'normal' : 'italic' } });
       label.anchor.set(0.5, 0);
       this.labelLayer.addChild(label);
-      this.signs.push({ g, label, X, Y, lift: field ? 0 : lift - 4, field });
+      this.signs.push({ g, label, X, Y, lift: field ? 0 : lift - 4, field, b: b.id });
     }
   }
 
@@ -1508,7 +1626,7 @@ export class IsoView {
       const parts: Part[] = [...(sg ? campParts(sg) : []), ...(on ? listParts(on) : [])];
       for (const q of parts) {
         if (q.k === 'fire') continue; // (the fires flicker: drawn each frame below)
-        const pic = this.art.paint(`part:${q.k}:${q.hue}`, () => paintPart(q.k, q.hue));
+        const pic = this.art.key('prop', ({ tent: 'tent', pavilion: 'pavilion', banner: 'campbanner', ladder: 'ladder', ram: 'ram' } as Record<string, string>)[q.k] ?? '') ?? this.art.paint(`part:${q.k}:${q.hue}`, () => paintPart(q.k, q.hue));
         this.sceneObjs.push(this.stand(pic, q.X, q.Y, q.X + q.Y + 0.05, { tile: Math.floor(q.Y) * c.w + Math.floor(q.X) }));
       }
       this.sceneFires = parts.filter((q) => q.k === 'fire');
@@ -1564,16 +1682,43 @@ export class IsoView {
     for (let k = n; k < this.dyn.length; k++) this.dyn[k].visible = false;
   }
 
+  private labelRects: number[] = [];
+  /** Take a name's place on the screen; false when another name is already there (or it is off screen: nothing to take). */
+  private claim(t: Text): boolean {
+    const w = t.width, h = t.height * 0.8;
+    const x0 = t.x - w / 2, y0 = t.y;
+    if (x0 + w < 0 || y0 + h < 0 || x0 > this.app.screen.width || y0 > this.app.screen.height) return true;
+    const r = this.labelRects;
+    for (let i = 0; i < r.length; i += 4) if (x0 < r[i] + r[i + 2] && x0 + w > r[i] && y0 < r[i + 1] + r[i + 3] && y0 + h > r[i + 1]) return false;
+    r.push(x0, y0, w, h);
+    return true;
+  }
+
   private placeLabels(): void {
     const s = this.cam.scale.x;
     const cx = this.cam.x;
     const cy = this.cam.y;
+    const taken = this.labelRects;
+    taken.length = 0;
     for (const sg of this.signs) {
+      // with the roof off, the board hangs low over the room
+      const down = sg.b !== undefined && !sg.field ? (this.openAmt.get(sg.b) ?? 0) : 0;
+      const lift = sg.lift + (Math.min(sg.lift, 22) - sg.lift) * down;
+      if (!sg.field && !sg.big) sg.g.y = Math.round(this.sy(sg.X, sg.Y) - lift - 14);
       sg.label.visible = !!sg.big || s >= (sg.field ? 2 : 1.5);
-      if (sg.label.visible) sg.label.position.set(Math.round(cx + this.sx(sg.X, sg.Y) * s), Math.round(cy + (this.sy(sg.X, sg.Y) - sg.lift) * s + 1));
+      if (sg.label.visible) sg.label.position.set(Math.round(cx + this.sx(sg.X, sg.Y) * s), Math.round(cy + (this.sy(sg.X, sg.Y) - lift) * s + 1));
       sg.g.visible = s >= 1;
     }
-    for (const v of this.pawns.values()) if (v.label.visible) v.label.position.set(Math.round(cx + this.sx(v.X, v.Y) * s), Math.round(cy + (this.sy(v.X, v.Y) + 2) * s + 1));
+    // people's names first (your own and the chosen one before all), then buildings', then fields': a name that
+    // would lie over another is left out
+    for (const pass of [0, 1]) for (const [id, v] of this.pawns) {
+      if (!v.label.visible) continue;
+      const own = id === this.selected || id === this.followId || id === this.mineId || id === this.hoverPawn;
+      if (own !== (pass === 0)) continue;
+      v.label.position.set(Math.round(cx + this.sx(v.X, v.Y) * s), Math.round(cy + (this.sy(v.X, v.Y) + 2) * s + 1));
+      if (!this.claim(v.label) && !own) v.label.visible = false;
+    }
+    for (const field of [false, true]) for (const sg of this.signs) if (sg.field === field && sg.label.visible && !sg.big && !this.claim(sg.label)) sg.label.visible = false;
     for (const g of this.guests.values()) {
       if (g.label.visible) g.label.position.set(Math.round(cx + this.sx(g.X, g.Y) * s), Math.round(cy + (this.sy(g.X, g.Y) + 2) * s + 1));
       if (g.talk.visible) g.talk.position.set(Math.round(cx + this.sx(g.X, g.Y) * s), Math.round(cy + (this.sy(g.X, g.Y) - 26) * s));
@@ -1604,14 +1749,20 @@ export class IsoView {
       for (let i = 0; i < this.fires.length; i++) {
         const f = this.fires[i];
         if (f.X < t.x0 || f.X > t.x1 || f.Y < t.y0 || f.Y > t.y1) continue;
+        // a hearth under a closed roof does not shine through it
+        const ft = Math.floor(f.Y) * c.w + Math.floor(f.X);
+        if (this.covered[ft] && this.facades.has(c.sb[ft]) && (this.openAmt.get(c.sb[ft]) ?? 0) < 0.5) continue;
         // a street lamp gives no light until the lamplighter has been
         if (f.lamp >= 0 && !this.street.lampLit(c, tf, f.lamp)) continue;
-        this.light(n++, f.X, f.Y, f.r, dark * 0.5 * (0.9 + 0.1 * Math.sin(this.time * 0.009 + i * 1.7)), f.lamp >= 0 ? 18 : 6);
+        // (a lamp standing behind a house throws only a little light over its roof)
+        if (f.hid === undefined && f.lamp >= 0) f.hid = this.behindBuilding(f.X, f.Y);
+        this.light(n++, f.X, f.Y, f.hid ? f.r * 0.6 : f.r, (f.hid ? 0.35 : 1) * dark * 0.5 * (0.9 + 0.1 * Math.sin(this.time * 0.009 + i * 1.7)), f.lamp >= 0 ? 18 : 6);
       }
       // rooms with someone awake inside glow from within
       for (const id of this.homeIn) {
         const bl = this.blds.get(id);
-        if (!bl || !bl.built || OPEN_AIR.has(bl.k)) continue;
+        // (a closed building shows its light in its windows, not through its roof)
+        if (!bl || !bl.built || OPEN_AIR.has(bl.k) || (this.facades.has(id) && (this.openAmt.get(id) ?? 0) < 0.5)) continue;
         this.light(n++, bl.x + bl.w / 2, bl.y + bl.h / 2, Math.max(bl.w, bl.h) * 0.75, dark * 0.3, 16);
       }
     }
@@ -1718,11 +1869,29 @@ export class IsoView {
     this.clamp();
   }
 
+  /** If a tile is under a panel or off the screen, slide it into the open part of the view (no change of zoom). */
+  reveal(x: number, y: number): void {
+    const s = this.cam.scale.x;
+    const px = this.cam.x + this.sx(x + 0.5, y + 0.5) * s;
+    const py = this.cam.y + this.sy(x + 0.5, y + 0.5) * s;
+    const i = this.inset;
+    const m = 50;
+    if (px > i.left + m && px < this.app.screen.width - i.right - m && py > i.top + m && py < this.app.screen.height - i.bottom - m) return;
+    const [cx, cy] = this.centre();
+    this.anim = { x: this.cam.x, y: this.cam.y, fx: this.cam.x + cx - px, fy: this.cam.y + cy - py, t: 0 };
+  }
+
+  /** One zoom step in (1) or out (-1). */
+  zoomBy(d: number): void { this.anim = null; this.setZoom(this.zi + d); }
+  canZoom(d: number): boolean { const n = this.zi + d; return n >= 0 && n < this.zooms.length; }
+  /** Move the view by so many screen pixels. */
+  panBy(dx: number, dy: number): void { this.anim = null; this.cam.x -= dx; this.cam.y -= dy; this.clamp(); this.onUserMove(); }
+
   home(): void {
     const [cx, cy] = this.centre();
     this.anim = null;
-    // a phone starts a step further out
-    const want = this.app.screen.width < 700 ? 1 : 2;
+    // the whole town in view to start with (nearer on a very large screen)
+    const want = this.app.screen.width >= 2200 ? 2 : 1;
     this.zi = Math.max(0, this.zooms.findIndex((z) => z >= want));
     const s = this.zooms[this.zi];
     this.cam.scale.set(s);
@@ -1787,7 +1956,9 @@ export class IsoView {
   }
 
   /** What a tap landed on: the frontmost picture with a pixel there, then the nearest person, then the ground. */
-  private pick(px: number, py: number): void {
+  private pick(px: number, py: number): void { this.onPick(this.hitAt(px, py)); }
+
+  private hitAt(px: number, py: number): Pick {
     const c = this.c;
     const s = this.cam.scale.x;
     const wx = (px - this.cam.x) / s;
@@ -1827,10 +1998,9 @@ export class IsoView {
     const tile = inside ? ty * c.w + tx : -1;
     if (hit?.guest !== undefined) {
       const v = (c as { vis?: { l: Visitor[] } }).vis?.l.find((x) => x.id === hit!.guest);
-      this.onPick({ guest: v ? v.g : hit.guest, tile });
-      return;
+      return { guest: v ? v.g : hit.guest, tile };
     }
-    if (hit?.pawn !== undefined) { this.onPick({ pawn: hit.pawn, tile }); return; }
+    if (hit?.pawn !== undefined) return { pawn: hit.pawn, tile };
     // a tree or a prop says nothing by itself: look for a person near the pointer, then at the ground
     if (hit && hit.bld === undefined && hit.grave === undefined) hit = undefined;
     if (!hit) {
@@ -1842,11 +2012,11 @@ export class IsoView {
         const d = (this.sx(v.X, v.Y) - wx) ** 2 + (this.sy(v.X, v.Y) - 10 - wy) ** 2;
         if (d < bd) { bd = d; best = id; }
       }
-      if (best) { this.onPick({ pawn: best, tile }); return; }
+      if (best) return { pawn: best, tile };
     }
-    if (hit) { this.onPick({ bld: hit.bld, grave: hit.grave, tile: hit.tile }); return; }
-    if (inside) this.onPick({ bld: c.sb[tile] || undefined, grave: c.st[tile] === B.GRAVE ? tile : undefined, tile });
-    else this.onPick({ tile });
+    if (hit) return { bld: hit.bld, grave: hit.grave, tile: hit.tile };
+    if (inside) return { bld: c.sb[tile] || undefined, grave: c.st[tile] === B.GRAVE ? tile : undefined, tile };
+    return { tile };
   }
 
   private bindInput(): void {
@@ -1856,6 +2026,8 @@ export class IsoView {
     let start: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
     let pinch: { d0: number; z0: number } | null = null;
     let wheel = 0;
+    let hovered = 0;
+    el.addEventListener('pointerleave', () => { this.hoverPawn = 0; });
     const pos = (e: PointerEvent): { x: number; y: number } => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId);
@@ -1884,6 +2056,13 @@ export class IsoView {
         this.clamp();
         this.onUserMove();
         return;
+      }
+      if (!pts.size && e.pointerType === 'mouse' && e.timeStamp - hovered > 70 && this.c) {
+        // what is under the mouse: a hand over anything with a card, and the name of whoever it is
+        hovered = e.timeStamp;
+        const h = this.hitAt(p.x, p.y);
+        this.hoverPawn = h.pawn ?? 0;
+        el.style.cursor = h.pawn || h.guest || h.bld || h.grave !== undefined ? 'pointer' : '';
       }
       if (start && pts.size === 1) {
         const dx = p.x - start.x;

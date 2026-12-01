@@ -58,6 +58,14 @@ export class Ground {
       }
       m = n;
     }
+    for (let i = 0; i < W * H; i++) if (c.ter[i] === T.PATH && !covered[i]) m[i] = 1;
+    // a path that steps only corner to corner gets the tile between, so it reads as a path and not a row of beads
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      if (!m[i]) continue;
+      const dry = (j: number): boolean => !covered[j] && c.ter[j] !== T.SHALLOW && c.ter[j] !== T.DEEP;
+      for (const s of [1, -1]) if (m[i + W + s] && !m[i + W] && !m[i + s]) { if (dry(i + W)) m[i + W] = 1; else if (dry(i + s)) m[i + s] = 1; }
+    }
     this.road = m;
   }
 
@@ -151,6 +159,10 @@ export class Ground {
           const so = ((p.fy + yy) * p.pw + p.fx + xx) * 4;
           if (!p.px[so + 3]) continue;
           const o = (ty * CW + tx) * 4;
+          // (nothing past the edge of the land)
+          const u = (tx + 0.5 - CS * HW) / HW, v = (ty + 0.5) / HH;
+          const X = ch.cx + (u + v) / 2, Y = ch.cy + (v - u) / 2;
+          if (X < 0 || Y < 0 || X >= c.w || Y >= c.h) continue;
           d[o] = p.px[so]; d[o + 1] = p.px[so + 1]; d[o + 2] = p.px[so + 2]; d[o + 3] = 255;
         }
       }
@@ -205,6 +217,8 @@ export class Ground {
         const x = Math.floor(X);
         const y = Math.floor(Y);
         if (x < 0 || y < 0 || x >= c.w || y >= c.h) continue;
+        // (the corners of the patch's box belong to its neighbours: painting them here would cover their art)
+        if (x < ch.cx || y < ch.cy || x >= ch.cx + CS || y >= ch.cy + CS) continue;
         const fx = X - x;
         const fy = Y - y;
         const i = y * W + x;
@@ -250,6 +264,49 @@ export class Ground {
       d[o + 1] = (col >> 8) & 255;
       d[o + 2] = col & 255;
     };
+    // the ground darkens at the foot of a building's two front walls
+    if (this.art) for (let py = 0; py < CHT; py++) for (let px = 0; px < CW; px++) {
+      const o = (py * CW + px) * 4;
+      if (!d[o + 3]) continue;
+      const u = (px + 0.5 - CS * HW) / HW, v = (py + 0.5) / HH;
+      const X = ch.cx + (u + v) / 2, Y = ch.cy + (v - u) / 2;
+      const x = Math.floor(X), y = Math.floor(Y);
+      if (x < 0 || y < 0 || x >= c.w || y >= c.h || covered[y * W + x]) continue;
+      const fx = X - x, fy = Y - y;
+      // (tapered at the back corners, so no streak sticks out past the wall)
+      const west = x > 0 && covered[y * W + x - 1] && fx < 0.4 && (y === 0 || covered[(y - 1) * W + x - 1] || fy > fx * 2.2);
+      const north = y > 0 && covered[(y - 1) * W + x] && fy < 0.26 && (x === 0 || covered[(y - 1) * W + x - 1] || fx > fy * 3);
+      const k = west ? 0.82 : north ? 0.88 : (x > 0 && y > 0 && covered[(y - 1) * W + x - 1] && !covered[y * W + x - 1] && !covered[(y - 1) * W + x] && fx < 0.4 && fy < 0.26) ? 0.88 : 1;
+      if (k < 1) { d[o] *= k; d[o + 1] *= k; d[o + 2] *= k + (1 - k) * 0.3; }
+    }
+    // the land's edge goes to dark, pixel by pixel
+    const B4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    if (ch.cx === 0 || ch.cy === 0 || ch.cx + CS >= c.w || ch.cy + CS >= c.h) for (let py = 0; py < CHT; py++) for (let px = 0; px < CW; px++) {
+      const o = (py * CW + px) * 4;
+      if (!d[o + 3]) continue;
+      const u = (px + 0.5 - CS * HW) / HW, v = (py + 0.5) / HH;
+      const X = ch.cx + (u + v) / 2, Y = ch.cy + (v - u) / 2;
+      const e = Math.min(X, Y, c.w - X, c.h - Y);
+      if (e < 3.2 && (B4[((py + ch.cy * 12) % 4) * 4 + (px % 4)] + 0.5) / 16 > e / 3) { d[o] = 0x24; d[o + 1] = 0x3b; d[o + 2] = 0x3a; }
+    }
+    // light on the deep water
+    if (this.art) for (let y = ch.cy; y < Math.min(c.h, ch.cy + CS); y++) for (let x = ch.cx; x < Math.min(c.w, ch.cx + CS); x++) {
+      const i = y * W + x;
+      if (c.ter[i] !== T.DEEP || hash(i, 36) > 0.16) continue;
+      const cx = (x - y - ch.cx + ch.cy) * HW + CS * HW - 4 + Math.floor(hash(i, 37) * 6);
+      const cy = (x + y + 1 - ch.cx - ch.cy) * HH - 1 + Math.floor(hash(i, 38) * 3);
+      const n = 3 + Math.floor(hash(i, 39) * 4);
+      for (let k = 0; k < n; k++) dot(cx + k, cy, season === 3 ? 0xd8e8f0 : 0x5a9ac8);
+    }
+    // a few pebbles in the streets
+    if (this.art) for (let y = ch.cy; y < Math.min(c.h, ch.cy + CS); y++) for (let x = ch.cx; x < Math.min(c.w, ch.cx + CS); x++) {
+      const i = y * W + x;
+      if (!road[i] || covered[i] || hash(i, 31) > 0.3) continue;
+      const cx = (x - y - ch.cx + ch.cy) * HW + CS * HW - 5 + Math.floor(hash(i, 32) * 10);
+      const cy = (x + y + 1 - ch.cx - ch.cy) * HH - 2 + Math.floor(hash(i, 33) * 4);
+      dot(cx, cy, season === 3 ? 0xc9ccd0 : 0xb7a582); dot(cx + 1, cy, season === 3 ? 0xd6d9dc : 0xb7a582);
+      if (hash(i, 34) < 0.5) { dot(cx + 5, cy + 2, season === 3 ? 0xc9ccd0 : 0xc2b18c); dot(cx + 6, cy + 2, season === 3 ? 0xc9ccd0 : 0xc2b18c); }
+    }
     // small things painted onto the ground: crops, flowers, herbs, reeds, mushrooms, tufts
     for (let y = ch.cy; y < Math.min(c.h, ch.cy + CS); y++) for (let x = ch.cx; x < Math.min(c.w, ch.cx + CS); x++) {
       const i = y * W + x;
@@ -258,14 +315,15 @@ export class Ground {
       const cy = (x + y + 1 - ch.cx - ch.cy) * HH;
       const f = c.feat[i];
       const st = c.st[i];
-      if (st === B.TILLED && c.crop[i] > 0) {
+      if (st === B.TILLED && c.crop[i] > 0 && !this.art?.has('prop', 'crop:sprout')) {
         const ripe = c.crop[i] > 180;
         const hgt = 1 + Math.floor((c.crop[i] / 255) * 4);
         for (const [ox, oy] of [[-6, 0], [-2, -2], [2, 1], [6, -1], [0, 3]] as const) for (let k = 0; k < hgt; k++) dot(cx + ox, cy + oy - k, ripe ? (k === hgt - 1 ? 0xf3d57a : 0xe9c45a) : k === hgt - 1 ? 0x6fb35a : 0x4f9a52);
       } else if (f === F.FLOWERS || (f === F.NONE && !this.art && t0(c, i) && hash(i, 5) < 0.08)) {
         const col = [0x9a7fb0, 0xe9c45a, 0xf0f0e0, 0xd86a6a][Math.floor(hash(i, 8) * 4)];
         for (let k = 0; k < (f === F.FLOWERS ? 4 : 1); k++) dot(cx - 5 + Math.floor(hash(i, 10 + k) * 10), cy - 2 + Math.floor(hash(i, 20 + k) * 5), season === 3 ? 0xffffff : col);
-      } else if (f === F.HERB) { dot(cx - 1, cy, 0x3f8a50); dot(cx, cy - 1, 0x3f8a50); dot(cx + 1, cy, 0x5fae64); dot(cx, cy - 2, 0xd8e070); }
+      } else if (this.art?.ready && (f === F.HERB || f === F.MUSHROOM || f === F.REEDS)) { /* (these stand as pictures) */ }
+      else if (f === F.HERB) { dot(cx - 1, cy, 0x3f8a50); dot(cx, cy - 1, 0x3f8a50); dot(cx + 1, cy, 0x5fae64); dot(cx, cy - 2, 0xd8e070); }
       else if (f === F.REEDS) { for (const ox of [-3, -1, 1, 3]) for (let k = 0; k < 4; k++) dot(cx + ox, cy + 1 - k, k > 2 ? 0x8a6a3a : 0x5f8a4a); }
       else if (f === F.MUSHROOM) { dot(cx - 1, cy, 0xebe3cc); dot(cx - 1, cy - 1, 0xb5463c); dot(cx, cy - 1, 0xb5463c); dot(cx + 2, cy + 1, 0xebe3cc); dot(cx + 2, cy, 0xc95a45); }
       else if (f === F.NONE && !this.art && t0(c, i) && hash(i, 9) < 0.12) { dot(cx - 3 + Math.floor(hash(i, 6) * 6), cy, 0x518960); dot(cx - 3 + Math.floor(hash(i, 6) * 6), cy - 1, 0x518960); }

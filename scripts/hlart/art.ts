@@ -50,6 +50,8 @@ export interface Item {
   fpFixed?: boolean;
   /** override of the anchor, in source-canvas pixels */
   anchor?: [number, number];
+  /** buildings drawn smaller than their plot: stand them in its middle rather than at its front corner */
+  centre?: boolean;
   /** override of the smallest group kept, as a share of the largest */
   cut?: number;
   /** keep in the source folder but leave out of the game */
@@ -209,7 +211,11 @@ function clean(src: Img, cut: number, edges: boolean): Clean {
 function anchorOf(it: Item, c: Clean): [number, number] {
   if (it.anchor) return it.anchor;
   const drop = DROP[it.kind] ?? 2;
-  if (it.kind === 'building' && it.fp) { const [x, y] = baseCorner(c, it.fp, drop); return [x, y]; }
+  if (it.kind === 'building' && it.fp) { const [x, y] = baseCorner(c, it.fp, drop);
+    if (!it.centre) return [x, y];
+    const wl = it.fp[0] * 12, wr = it.fp[1] * 12, L = x - c.x0, R = c.x1 - x;
+    return [x + Math.round((R - L - (wr - wl)) / 2), y + Math.max(0, Math.round((wl + wr - L - R) / 4))];
+  }
   return [Math.round((c.x0 + c.x1) / 2), c.y1 - drop];
 }
 
