@@ -1,0 +1,153 @@
+// games.json -> the build. One place to add, list, hide or reorder a game:
+//  - a Vite page entry for every game that isn't "off"
+//  - the landing page cards (index.html's <!-- games:<section> --> markers) for "live" games
+//  - the game list in the landing page's description and structured data (%GAME_LIST%, %GAME_PARTS%)
+//  - sitemap.xml, with each page's last-changed date from git
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import type { Plugin } from 'vite';
+
+const SITE = 'https://itskade.space';
+
+export interface Game {
+  slug: string; // URL path and folder: /<slug>/ and <slug>/index.html
+  entry: string; // Vite entry name (keeps asset file names stable)
+  name: string; // "Moto Maze": used in descriptions and structured data
+  display?: string; // card title if it differs from name ("MOTO MAZE")
+  section: string;
+  status: 'live' | 'draft' | 'off';
+  style?: string; // card class for its colours and title font (see index.html)
+  badge?: string;
+  thumb: string;
+  desc: string;
+  tags: string[];
+  cta?: string; // button text, default "Play"
+  note?: string; // small text beside the button ("Phone or desktop")
+  link?: { label: string; href: string }; // or a small link beside the button
+  src?: string[]; // code outside <slug>/, for the sitemap date
+  changefreq?: string;
+}
+
+export interface Manifest {
+  sections: { id: string; heading: string; sub?: string }[];
+  games: Game[];
+}
+
+export function readManifest(root: string): Manifest {
+  const m = JSON.parse(readFileSync(resolve(root, 'games.json'), 'utf8')) as Manifest;
+  const seen = new Set<string>();
+  for (const g of m.games) {
+    for (const k of ['slug', 'entry', 'name', 'section', 'status', 'thumb', 'desc'] as const) {
+      if (!g[k]) throw new Error(`games.json: ${g.slug ?? '?'} has no ${k}`);
+    }
+    if (seen.has(g.slug)) throw new Error(`games.json: ${g.slug} is listed twice`);
+    seen.add(g.slug);
+    if (!m.sections.some((s) => s.id === g.section)) throw new Error(`games.json: ${g.slug} is in unknown section ${g.section}`);
+    if (!['live', 'draft', 'off'].includes(g.status)) throw new Error(`games.json: ${g.slug} has unknown status ${g.status}`);
+  }
+  return m;
+}
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function card(g: Game): string {
+  const cta = g.cta ?? 'Play';
+  const side = g.link
+    ? `<a class="extra" href="${esc(g.link.href)}">${esc(g.link.label)}</a>`
+    : g.note ? `<span class="extra">${esc(g.note)}</span>` : '';
+  const badge = g.badge ? `<span class="badge">${esc(g.badge)}</span>` : '';
+  return `
+        <div class="game${g.style ? ' ' + g.style : ''}">
+          <a class="shot" href="/${g.slug}/" style="background-image: url(${esc(g.thumb)}), var(--shotbg)" aria-label="${esc(cta)} ${esc(g.name)}">${badge}</a>
+          <div class="body">
+            <h2 class="title">${esc(g.display ?? g.name)}</h2>
+            <p class="desc">${esc(g.desc)}</p>
+            <div class="tags">${g.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>
+            <div class="row">
+              <a class="play" href="/${g.slug}/">${esc(cta)}</a>
+              ${side}
+            </div>
+          </div>
+        </div>`;
+}
+
+function section(m: Manifest, id: string): string {
+  const s = m.sections.find((x) => x.id === id)!;
+  const games = m.games.filter((g) => g.section === id && g.status === 'live');
+  if (!games.length) return '';
+  return `<section class="group">
+        <h2 class="gh2">${esc(s.heading)}</h2>${s.sub ? `\n        <p class="gsub">${esc(s.sub)}</p>` : ''}
+        <div class="games">${games.map(card).join('\n')}
+        </div>
+      </section>`;
+}
+
+// "A, B and C"
+const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+// Last commit touching any of these paths, as YYYY-MM-DD; today if git can't say (no history in the build).
+function lastChanged(root: string, paths: string[]): string {
+  try {
+    const out = execFileSync('git', ['log', '-1', '--format=%cs', '--', ...paths], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (out) return out;
+  } catch { /* fall through */ }
+  return new Date().toISOString().slice(0, 10);
+}
+
+function sitemap(root: string, m: Manifest): string {
+  const live = m.games.filter((g) => g.status === 'live');
+  const pages = live.map((g) => ({
+    loc: `${SITE}/${g.slug}/`,
+    lastmod: lastChanged(root, [`${g.slug}/`, `public/${g.slug}/`, ...(g.src ?? [])]),
+    changefreq: g.changefreq ?? 'weekly',
+    priority: '0.8',
+  }));
+  const home = {
+    loc: `${SITE}/`,
+    lastmod: lastChanged(root, ['index.html', 'games.json', 'public/thumbs/']),
+    changefreq: 'daily',
+    priority: '1.0',
+  };
+  const urls = [home, ...pages].map(
+    (p) => `  <url><loc>${p.loc}</loc><lastmod>${p.lastmod}</lastmod><changefreq>${p.changefreq}</changefreq><priority>${p.priority}</priority></url>`,
+  );
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
+}
+
+/** Page entries for Vite's rollupOptions.input. */
+export function gameEntries(root: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const g of readManifest(root).games) {
+    if (g.status !== 'off') out[g.entry] = resolve(root, g.slug, 'index.html');
+  }
+  return out;
+}
+
+export function siteManifest(root: string): Plugin {
+  return {
+    name: 'site-manifest',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html, ctx) {
+        if (resolve(ctx.filename) !== resolve(root, 'index.html')) return html;
+        const m = readManifest(root);
+        const live = m.games.filter((g) => g.status === 'live');
+        const parts = live.map((g) => ({ '@type': 'VideoGame', name: g.name, url: `${SITE}/${g.slug}/` }));
+        return html
+          .replace(/<!-- games:([\w-]+) -->/g, (_, id: string) => section(m, id))
+          .replaceAll('%GAME_LIST%', esc(list(live.map((g) => g.name))))
+          .replace('"%GAME_PARTS%"', JSON.stringify(parts).replace(/,/g, ', ').replace(/":/g, '": '));
+      },
+    },
+    configureServer(server) {
+      server.watcher.add(resolve(root, 'games.json'));
+      server.watcher.on('change', (f) => {
+        if (resolve(f) === resolve(root, 'games.json')) server.ws.send({ type: 'full-reload' });
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap(root, readManifest(root)) });
+    },
+  };
+}
