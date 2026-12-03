@@ -86,13 +86,32 @@ function section(m: Manifest, id: string): string {
 // "A, B and C"
 const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-// Last commit touching any of these paths, as YYYY-MM-DD; today if git can't say (no history in the build).
-function lastChanged(root: string, paths: string[]): string {
+const git = (root: string, args: string[]) =>
+  execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 60_000 }).trim();
+
+// Cloudflare Pages builds from a shallow clone, where every file looks changed in the latest commit.
+// Fetch the full history once (the repo is small); returns false if that isn't possible.
+let historyOk: boolean | undefined;
+function haveHistory(root: string): boolean {
+  if (historyOk === undefined) {
+    try {
+      if (git(root, ['rev-parse', '--is-shallow-repository']) === 'true') git(root, ['fetch', '--unshallow', '--quiet']);
+      historyOk = git(root, ['rev-parse', '--is-shallow-repository']) === 'false';
+    } catch {
+      historyOk = false;
+    }
+  }
+  return historyOk;
+}
+
+// Last commit touching any of these paths, as YYYY-MM-DD; undefined (no <lastmod>) if git can't say.
+function lastChanged(root: string, paths: string[]): string | undefined {
+  if (!haveHistory(root)) return undefined;
   try {
-    const out = execFileSync('git', ['log', '-1', '--format=%cs', '--', ...paths], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    if (out) return out;
-  } catch { /* fall through */ }
-  return new Date().toISOString().slice(0, 10);
+    return git(root, ['log', '-1', '--format=%cs', '--', ...paths]) || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function sitemap(root: string, m: Manifest): string {
@@ -110,7 +129,7 @@ function sitemap(root: string, m: Manifest): string {
     priority: '1.0',
   };
   const urls = [home, ...pages].map(
-    (p) => `  <url><loc>${p.loc}</loc><lastmod>${p.lastmod}</lastmod><changefreq>${p.changefreq}</changefreq><priority>${p.priority}</priority></url>`,
+    (p) => `  <url><loc>${p.loc}</loc>${p.lastmod ? `<lastmod>${p.lastmod}</lastmod>` : ''}<changefreq>${p.changefreq}</changefreq><priority>${p.priority}</priority></url>`,
   );
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
 }
