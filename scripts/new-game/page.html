@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="{{BG}}" />
+    <title>{{NAME}} – Free in Your Browser</title>
+    <meta name="description" content="{{NAME}} is a free browser game. {{DESC}}" />
+    <link rel="canonical" href="https://itskade.space/{{SLUG}}/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="itskade.space" />
+    <meta property="og:url" content="https://itskade.space/{{SLUG}}/" />
+    <meta property="og:title" content="{{NAME}} – Free in Your Browser" />
+    <meta property="og:description" content="{{NAME}} is a free browser game. {{DESC}}" />
+    <meta property="og:image" content="https://itskade.space/thumbs/{{SLUG}}.svg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="{{NAME}} – Free in Your Browser" />
+    <meta name="twitter:description" content="{{NAME}} is a free browser game. {{DESC}}" />
+    <meta name="twitter:image" content="https://itskade.space/thumbs/{{SLUG}}.svg" />
+    <script type="application/ld+json">{{LDJSON}}</script>
+    <!-- Site icons until the game has its own (scripts/make-icons.mjs draws them into public/{{SLUG}}/). -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <style>
+      :root { --ink: #ecebf2; --dim: #9a9cb0; --accent: {{ACCENT}}; --panel: rgba(11, 12, 18, 0.72); }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; height: 100%; background: {{BG}}; color: var(--ink); overflow: hidden; font: 14px/1.4 system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+      #game { position: fixed; inset: 0; touch-action: none; }
+      #game canvas { width: 100%; height: 100%; display: block; }
+      .hud { position: fixed; z-index: 2; background: var(--panel); border-radius: 8px; padding: 6px 12px; }
+      #home { top: max(8px, env(safe-area-inset-top)); left: 8px; color: var(--dim); text-decoration: none; }
+      #home:hover { color: var(--ink); }
+      #score { top: max(8px, env(safe-area-inset-top)); right: 8px; color: var(--accent); font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <a id="home" class="hud" href="/">‹ itskade.space</a>
+    <div id="score" class="hud">0</div>
+    <script type="module" src="/src/{{ENTRY}}/main.ts"></script>
+  </body>
+</html>
