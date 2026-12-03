@@ -42,7 +42,11 @@ const REST_DAYS = 40;
 export const wallR = (c: Colony): number => frame(c).wall + 1;
 
 /** Work out the wall's pieces from the land as it is now. */
-export function planWalls(c: Colony): WallPiece[] {
+/**
+ * The wall's pieces. With `have` (the plan as it stands), only what the line still lacks: ground that was built on
+ * when the wall was first laid out and has since come clear gets its stretch of wall (or a gate or side door).
+ */
+export function planWalls(c: Colony, have?: WallPiece[]): WallPiece[] {
   const W = c.w;
   const H = c.h;
   const R = wallR(c);
@@ -84,6 +88,8 @@ export function planWalls(c: Colony): WallPiece[] {
   const pieces: WallPiece[] = [];
   const claimed = new Set<number>();
   const owner = new Map<number, WallPiece>();
+  for (const p of have ?? []) for (const cell of cells(p.s)) { claimed.add((p.y + cell.dy) * W + p.x + cell.dx); owner.set((p.y + cell.dy) * W + p.x + cell.dx, p); }
+  const allPieces = (): WallPiece[] => (have ? [...have, ...pieces] : pieces);
   // the doors and gates of what is built already: no tower may stand against one
   const doorAt = new Set<number>();
   for (const b of c.blds) {
@@ -102,7 +108,7 @@ export function planWalls(c: Colony): WallPiece[] {
     const cl = cells(sh);
     for (const cell of cl) if (claimed.has((y0 + cell.dy) * W + x0 + cell.dx)) return false;
     if (!fits(sh, x0, y0)) return false;
-    if (k === 'wtower' && byDoor(sh, x0, y0)) return false;
+    if (k === 'wtower' && (have || byDoor(sh, x0, y0))) return false;
     const p: WallPiece = { k, s: sh, x: x0, y: y0, b: 0 };
     for (const cell of cl) { claimed.add((y0 + cell.dy) * W + x0 + cell.dx); owner.set((y0 + cell.dy) * W + x0 + cell.dx, p); }
     pieces.push(p);
@@ -151,7 +157,7 @@ export function planWalls(c: Colony): WallPiece[] {
   const gateTiles: number[] = [];
   const refreshGates = (): void => {
     gateTiles.length = 0;
-    for (const p of pieces) if (p.k === 'tgate') for (const cell of cells(p.s)) if (cell.ch === 'g') gateTiles.push((p.y + cell.dy) * W + p.x + cell.dx);
+    for (const p of allPieces()) if (p.k === 'tgate') for (const cell of cells(p.s)) if (cell.ch === 'g') gateTiles.push((p.y + cell.dy) * W + p.x + cell.dx);
   };
   refreshGates();
   for (let n = 0; n < ring.length; n++) {
@@ -171,7 +177,7 @@ export function planWalls(c: Colony): WallPiece[] {
   for (const [x, y] of ring) if (tileOk(x, y)) ringSet.add(y * W + x);
   const blockedAll = (): Set<number> => {
     const out = new Set<number>(ringSet);
-    for (const p of pieces) for (const cell of cells(p.s)) {
+    for (const p of allPieces()) for (const cell of cells(p.s)) {
       const i = (p.y + cell.dy) * W + p.x + cell.dx;
       if (cell.ch === 'Z' || cell.ch === 'P') out.add(i);
       else out.delete(i);
@@ -352,6 +358,11 @@ export function dailyWalls(c: Colony): void {
     log(c, 'walls', c.gov.ruler || undefined, undefined, 'begun', 1);
   }
   const pl = w.pl;
+  // now and then the line is looked over: where a house stood in its way when it was laid out and is gone now, the gap is closed
+  if (w.done >= 1 && dayOf(c.tick) % 6 === 0) {
+    const more = planWalls(c, pl);
+    if (more.length) pl.push(...more);
+  }
   // a piece pulled down or burned is forgotten, to be laid out again
   for (const p of pl) if (p.b > 0 && !bldById(c, p.b)) p.b = 0;
   if (w.stage === w.done && w.done < 2 && wantsStone(c)) {

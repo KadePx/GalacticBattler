@@ -443,15 +443,34 @@ export function snowRoof(art: Art, p: Pic): Pic {
 /**
  * A wall piece for a run straight across the screen (the sim's down-left diagonal): the kit's wall, whose courses
  * climb with the slope, with each column slid back down so the wall faces us square on. One tile is 24 px wide.
+ * Its foot is cut level and lined; `door` sets a small door in it.
  */
-export function flatWall(art: Art, a: Pic, b: Pic, cols = 24): Pic {
-  return art.paint(`flat:${a.id}:${b.id}:${cols}`, () => {
+export function flatWall(art: Art, a: Pic, b: Pic, cols = 24, door = false): Pic {
+  return art.paint(`flat:${a.id}:${b.id}:${cols}:${door ? 1 : 0}`, () => {
     const h = Math.max(a.h, b.h) + 14;
     const [src, sg] = canvas(24, h);
     art.drawPic(sg, a, 0, 4);
     art.drawPic(sg, b, 12, 4 + a.ay - b.ay);
     const [cv, g] = canvas(cols, h);
     for (let x = 0; x < cols; x++) g.drawImage(src, (x + (24 - cols) / 2) % 24, 0, 1, h, x, Math.floor(((x + (24 - cols) / 2) % 12) / 2) - 3, 1, h);
+    // a level foot with a dark line along it
+    const im = g.getImageData(0, 0, cols, h);
+    const d = im.data;
+    let foot = h;
+    for (let x = 0; x < cols; x++) { let y = h - 1; while (y > 0 && !d[(y * cols + x) * 4 + 3]) y--; if (y < foot) foot = y; }
+    for (let x = 0; x < cols; x++) {
+      for (let y = foot + 1; y < h; y++) d[(y * cols + x) * 4 + 3] = 0;
+      const o = (foot * cols + x) * 4;
+      d[o] = 0x19; d[o + 1] = 0x0f; d[o + 2] = 0x1b; d[o + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    if (door && cols >= 20) {
+      const x0 = (cols >> 1) - 4;
+      g.fillStyle = PAL.ink; g.fillRect(x0, foot - 13, 9, 13); g.fillRect(x0 + 1, foot - 14, 7, 1);
+      g.fillStyle = PAL.wood; g.fillRect(x0 + 1, foot - 12, 7, 12);
+      g.fillStyle = PAL.woodL; g.fillRect(x0 + 2, foot - 12, 2, 12); g.fillRect(x0 + 5, foot - 12, 2, 12);
+      g.fillStyle = PAL.gold; g.fillRect(x0 + 6, foot - 6, 1, 1);
+    }
     return picFromCanvas(cv, cols >> 1, Math.round(a.ay) + 4, `flat:${a.id}`);
   });
 }
@@ -463,33 +482,33 @@ const STONE = { out: '#190f1b', top: '#a6938c', topL: '#b5a196', topD: '#826d73'
  * under it the wall's end face, which the next tile's walk covers. One tile, standing on its centre.
  */
 export function endWall(H: number, n: number): Pic {
-  const [cv, g] = canvas(24, H + 22);
-  const top = 6;
+  // (drawn a tile and a half wide: at one tile a wall running straight away from the eye is a thin strip that reads as a post)
+  const WD = 36;
+  const [cv, g] = canvas(WD, H + 26);
+  const top = 8;
   const box = (x: number, y: number, w: number, h: number, c: string): void => { g.fillStyle = c; g.fillRect(x, y, w, h); };
-  // the end face
-  box(1, top + 8, 22, H + 4, STONE.out);
-  box(2, top + 8, 20, H + 3, STONE.face);
-  for (let y = 0, r = 0; y < H + 2; y += 7, r++) {
-    box(2, top + 9 + y, 20, 1, STONE.dark);
-    for (let x = (r % 2) * 5 - 2 + ((n * 3) % 4); x < 20; x += 10) if (x > 0) box(2 + x, top + 9 + y, 1, 7, STONE.dark);
-    box(3 + ((r * 7 + n * 5) % 12), top + 11 + y, 5, 4, r % 2 ? STONE.faceD : STONE.mid);
+  // the end face (the next tile's walk covers all but the last one's)
+  box(0, top + 8, WD, H + 6, STONE.out);
+  box(1, top + 8, WD - 2, H + 5, STONE.face);
+  for (let y = 0, r = 0; y < H + 4; y += 7, r++) {
+    box(1, top + 9 + y, WD - 2, 1, STONE.dark);
+    for (let x = (r % 2) * 5 + 2 + (n % 3); x < WD - 2; x += 10) box(1 + x, top + 9 + y, 1, 7, STONE.dark);
+    box(3 + ((r * 7 + n * 5) % 20), top + 11 + y, 6, 4, r % 2 ? STONE.faceD : STONE.mid);
   }
-  box(16, top + 12, 6, H - 1, STONE.faceD);
-  for (let y = 0; y < H; y += 7) box(16, top + 9 + y, 6, 1, STONE.low);
-  // the walk
-  box(1, top, 22, 13, STONE.out);
-  box(2, top, 20, 12, STONE.top);
-  box(6, top, 12, 12, STONE.topD);
-  box(7, top + 1 + (n % 2) * 3, 5, 3, STONE.top);
-  box(12, top + 6 - (n % 2) * 2, 5, 3, STONE.top);
-  box(6, top + 5, 12, 1, STONE.dark);
-  // battlements down either side: one merlon a tile
-  for (const x of [1, 17]) {
-    box(x, top - 4, 6, 10, STONE.out);
-    box(x + 1, top - 3, 4, 3, STONE.topL);
-    box(x + 1, top, 4, 5, x === 1 ? STONE.face : STONE.faceD);
+  box(WD - 9, top + 9, 8, H + 4, STONE.faceD);
+  for (let y = 0; y < H + 4; y += 7) box(WD - 9, top + 9 + y, 8, 1, STONE.low);
+  // the walk: broad worn flags between two battlements
+  box(0, top - 1, WD, 14, STONE.out);
+  box(1, top, WD - 2, 12, '#9a8789');
+  for (let x = 8 + (n % 2) * 5; x < WD - 8; x += 10) box(x, top, 1, 12, '#85727a');
+  box(7, top + 5 + (n % 2) * 3, WD - 14, 1, '#85727a');
+  for (const x of [1, WD - 7]) {
+    box(x, top, 6, 12, STONE.mid);
+    box(x - 1, top - 4, 8, 10, STONE.out);
+    box(x, top - 3, 6, 4, STONE.topL);
+    box(x, top + 1, 6, 4, STONE.faceD);
   }
-  return picFromCanvas(cv, 12, top + H + 8, `endwall:${H}:${n}`);
+  return picFromCanvas(cv, WD >> 1, top + H + 8, `endwall:${H}:${n}`);
 }
 
 /**

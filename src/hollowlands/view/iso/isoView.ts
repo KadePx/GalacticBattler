@@ -138,6 +138,7 @@ export class IsoView {
   private extras: Obj[] = [];
   private faded: Obj[] = [];
   private heads = new Map<Pic, Texture>();
+  private cartAt = new Map<number, [number, number]>();
   private busts = new Map<Pic, Texture>();
   private walls: Obj[] = [];
   private wallSig = -1;
@@ -552,7 +553,6 @@ export class IsoView {
     const used = new Uint8Array(W * c.h);
     /** wall tiles at the ends of a gate: always a pier, drawn over the gate's overhang */
     const pierAt = new Set<number>();
-    const piers = new Set<number>();
     /** a side door in a timber wall: drawn as part of the logs (the stone postern piece would stand there alone) */
     const logPostern = (i: number): boolean => {
       if (c.st[i] !== B.GATE || this.blds.get(c.sb[i])?.s !== 'tgate~p') return false;
@@ -629,13 +629,19 @@ export class IsoView {
       const i = y * W + x;
       const v = c.st[i];
       const gate = v === B.GATE || (v === B.DOOR && this.ringDoor(i));
-      if ((!gate && v !== B.RUBBLE) || used[i] || this.covered[i] || logPostern(i)) continue;
+      if ((!gate && v !== B.RUBBLE) || used[i] || this.covered[i]) continue;
+      // a side door in a stretch on the sim's diagonal: the wall as it runs there, with a door in it
+      if (gate && !ring(x - 1, y) && !ring(x + 1, y) && !ring(x, y - 1) && !ring(x, y + 1)) {
+        const ac = ring(x + 1, y - 1) || ring(x - 1, y + 1), dw = ring(x - 1, y - 1) || ring(x + 1, y + 1);
+        if (ac !== dw && this.diagWall(family(i) === 'curtain' ? 'town' : family(i), ac, x, y, { tile: i, bld: c.sb[i] || undefined }, true)) { used[i] = 1; continue; }
+      }
       const same = (xx: number, yy: number): boolean => { const q = st(xx, yy); return gate ? q === B.GATE || (q === B.DOOR && this.ringDoor(yy * W + xx)) : q === B.RUBBLE; };
       let alongX = same(x + 1, y) || ((ring(x - 1, y) || ring(x + 1, y)) && !same(x, y + 1));
       let n = 1;
       if (alongX) while (same(x + n, y)) n++;
       else while (same(x, y + n)) n++;
       if (n === 1 && !same(x + 1, y) && !same(x, y + 1)) alongX = ring(x - 1, y) || ring(x + 1, y);
+      if (logPostern(i)) continue;
       const fam = family(i) === 'curtain' ? 'town' : family(i);
       const b = this.blds.get(c.sb[i]);
       const kind = !gate ? (fam === 'town' ? 'rubble' : 'broken') : b?.s === 'tgate~p' && fam === 'town' ? 'postern' : shut ? 'gate-shut' : 'gate-open';
@@ -679,37 +685,31 @@ export class IsoView {
         const pic = (fam === 'town' && hash(i, 21) < 0.08 ? piece(fam, 'ivy', diag, 0) : undefined) ?? piece(fam, alt, diag, 0) ?? piece(fam, 'straight', diag, 0);
         if (pic) { band(pic, 1, diag, x, y, meta); continue; }
       }
-      // a run on the sim's diagonal (a staircase of tiles)
-      const dn = ring(x - 1, y - 1) || ring(x + 1, y + 1);
-      const da = ring(x + 1, y - 1) || ring(x - 1, y + 1);
-      if (v !== B.CTOWER && !pierAt.has(i) && !nn && !ss && !ww && !ee && (dn || da)) {
-        const a = piece(fam, 'straight', 'A', 0);
-        const bb = piece(fam, 'straight', 'B', 0);
-        if (a && bb) {
-          // across the screen: the wall square on; down the screen: its walk between the battlements
-          if (da && !dn) this.walls.push(this.stand(flatWall(art, a, piece(fam, 'straight2', 'A', 0) ?? a), x + 0.5, y + 0.5, z0, meta));
-          else if (fam === 'palisade') this.logsDown(a, x, y, meta);
-          else this.walls.push(this.stand(art.paint(`endwall:${fam}:${(x * 7) % 3}`, () => endWall(fam === 'curtain' ? 66 : 42, (x * 7) % 3)), x + 0.5, y + 0.5, z0, meta));
-          continue;
-        }
-      }
-      // a corner of a stepped run: a pier at every step would make a clump, so only one in each three tiles gets one
-      if (v !== B.CTOWER && !pierAt.has(i) && fam !== 'curtain') {
-        let near = false;
-        for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) if (piers.has((y + dy) * W + x + dx)) { near = true; break; }
-        const corner = (nn || ss) && (ww || ee) && !(nn && ss && (ww || ee)) && !(ww && ee && (nn || ss));
-        if (near || (fam === 'palisade' && corner)) {
-          const a = piece(fam, 'straight', 'A', 0);
-          if (a) {
-            this.walls.push(this.stand(flatWall(art, a, piece(fam, 'straight2', 'A', 0) ?? a), x + 0.5, y + 0.5, z0, meta));
-            continue;
-          }
-        }
-        piers.add(i);
+      // a run on the sim's diagonal (tiles touching at their corners): straight across the screen, or straight down it.
+      // A tile that also touches a tower or a straight stretch is still part of the run; one where the two kinds
+      // of run meet, or where a run ends in the open, gets a pier.
+      const ne = ring(x + 1, y - 1), sw = ring(x - 1, y + 1), nw = ring(x - 1, y - 1), se = ring(x + 1, y + 1);
+      const across = (ne || sw) && !(nw || se) && !(nn && ss) && !(ww && ee);
+      const down = (nw || se) && !(ne || sw) && !(nn && ss) && !(ww && ee);
+      const lone = (ne ? 1 : 0) + (sw ? 1 : 0) + (nw ? 1 : 0) + (se ? 1 : 0) + (nn ? 1 : 0) + (ss ? 1 : 0) + (ww ? 1 : 0) + (ee ? 1 : 0) <= 1;
+      if (v !== B.CTOWER && !pierAt.has(i) && (across || down) && !(lone && fam === 'town')) {
+        if (this.diagWall(fam, across, x, y, meta, false)) continue;
       }
       const pier = piece(fam, fam === 'palisade' ? 'post' : fam === 'town' ? 'pier' : 'tower', '', Math.floor(hash(i, 22) * 16));
       if (pier) this.walls.push(this.stand(pier, x + 0.5, y + 0.5, x + y + 1, meta));
     }
+  }
+
+  /** One tile of a wall on the sim's diagonal: square on when it runs across the screen, its walk seen from above when it runs down it. */
+  private diagWall(fam: string, across: boolean, x: number, y: number, meta: Omit<Obj, 'spr' | 'pic' | 'ox'>, door: boolean): boolean {
+    const art = this.art;
+    const a = art.key('wall', `${fam}:straight:A`);
+    if (!a) return false;
+    const z0 = x + y + 0.9;
+    if (across) this.walls.push(this.stand(flatWall(art, a, art.key('wall', `${fam}:straight2:A`) ?? a, 24, door), x + 0.5, y + 0.5, z0, meta));
+    else if (fam === 'palisade') this.logsDown(a, x, y, meta);
+    else this.walls.push(this.stand(art.paint(`endwall:${fam}:${(x * 7) % 3}`, () => endWall(fam === 'curtain' ? 66 : 42, (x * 7) % 3)), x + 0.5, y + 0.5, z0, meta));
+    return true;
   }
 
   /** A palisade running straight down the screen: its logs one behind the other, two to a tile. */
@@ -1486,7 +1486,7 @@ export class IsoView {
     }
     if (store) {
       const spots: [number, number][] = [];
-      const free = (x: number, y: number): boolean => x > 0 && y > 0 && x < c.w - 1 && y < c.h - 1 && !c.st[y * c.w + x] && !c.sb[y * c.w + x] && !c.feat[y * c.w + x] && c.ter[y * c.w + x] !== 5 && c.ter[y * c.w + x] !== 6;
+      const free = (x: number, y: number): boolean => x > 0 && y > 0 && x < c.w - 1 && y < c.h - 1 && !c.st[y * c.w + x] && !c.sb[y * c.w + x] && !c.feat[y * c.w + x] && c.ter[y * c.w + x] !== 5 && c.ter[y * c.w + x] !== 6 && c.wear[y * c.w + x] < 90;
       for (let y = store.y; y < store.y + store.h; y++) if (free(store.x + store.w, y)) spots.push([store.x + store.w, y]);
       for (let x = store.x; x < store.x + store.w; x++) if (free(x, store.y + store.h)) spots.push([x, store.y + store.h]);
       let k = 0;
@@ -1499,7 +1499,7 @@ export class IsoView {
     }
     // by the homes: a stack of firewood, a line of washing, a planter, a coop (only where nothing stands and nobody
     // treads much), and the notice board by the hall
-    const spare = (x: number, y: number): boolean => { if (x < 1 || y < 1 || x >= c.w - 1 || y >= c.h - 1) return false; const i = y * c.w + x; return !this.covered[i] && !c.st[i] && !c.sb[i] && !c.feat[i] && c.ter[i] !== 5 && c.ter[i] !== 6 && c.wear[i] < 215; };
+    const spare = (x: number, y: number): boolean => { if (x < 1 || y < 1 || x >= c.w - 1 || y >= c.h - 1) return false; const i = y * c.w + x; return !this.covered[i] && !c.st[i] && !c.sb[i] && !c.feat[i] && c.ter[i] !== 5 && c.ter[i] !== 6 && c.wear[i] < 90; };
     for (const b of c.blds) {
       if (!b.built || !this.facades.has(b.id)) continue;
       const hall = b.k === 'hall';
@@ -1669,14 +1669,31 @@ export class IsoView {
         sp.y -= 10;
       }
     }
-    // carts on the roads (Life moves them; drawn here as the cart picture, facing the way they go)
-    const cart = this.art.key('prop', 'cart');
-    if (cart) for (const ch of this.lifeLayer.children) {
+    // carts on the roads (Life moves them): a mule cart drawn from whichever of eight sides suits the way it is
+    // going, and a carter walking at the mule's head (standing by it while the cart waits)
+    const DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+    let ci = 0;
+    for (const ch of this.lifeLayer.children) {
+      const id = ci++;
       if (!ch.visible || n > 220) continue;
       const X = ch.x / TS;
       const Y = ch.y / TS;
-      const dx = Math.cos(ch.rotation) - Math.sin(ch.rotation);
-      put(dx >= 0 ? cart : this.art.mirror(cart), X, Y, X + Y + 0.06);
+      const ux = Math.cos(ch.rotation), uy = Math.sin(ch.rotation);
+      // the way it goes on the screen (x right, y down), to the nearest eighth of a turn
+      const ang = Math.atan2((ux + uy) * HH, (ux - uy) * HW);
+      const dir = DIRS[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8];
+      const pic = this.art.key('prop', `mulecart:${dir}`) ?? this.art.key('prop', 'cart');
+      if (pic) put(pic, X, Y, X + Y + 0.06);
+      const was = this.cartAt.get(id);
+      const moving = !!was && (Math.abs(was[0] - X) > 0.0005 || Math.abs(was[1] - Y) > 0.0005);
+      this.cartAt.set(id, [X, Y]);
+      const fig = 'farmer';
+      const sd = screenDir(ux - uy, ux + uy);
+      const walk = moving ? this.art.key('person', `${fig}/${sd.startsWith('south') ? 'walk-se' : 'walk-ne'}/${Math.floor(this.time / 110) % 8}`) : undefined;
+      const stand = this.art.key('person', `${fig}/face/${sd}`) ?? this.art.key('folk', 'farmer/m');
+      const man = walk ? (sd.endsWith('west') ? this.art.mirror(walk) : walk) : stand;
+      const mx = X + ux * 1.7 - uy * 0.45, my = Y + uy * 1.7 + ux * 0.45;
+      if (man) put(man, mx, my, mx + my + 0.07);
     }
     this.lifeLayer.visible = false;
     for (let k = n; k < this.dyn.length; k++) this.dyn[k].visible = false;

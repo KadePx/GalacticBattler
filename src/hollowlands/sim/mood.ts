@@ -334,7 +334,7 @@ export function hourly(c: Colony, p: Pawn): void {
     if (p.food < 10 && a.k !== 'eat' && a.k !== 'binge' && hasFood(c)) endNow(c, p);
     else if (p.rest < 4 && a.k !== 'sleep') endNow(c, p);
     if (st >= STAGE.CHILD) maybeTalk(c, p);
-  } else if (asleep && p.rest >= 100) a.t1 = t;
+  } else if (asleep && p.rest >= 100 && a.why !== 'night') a.t1 = t;
 }
 
 const WORK_SKILL: Record<string, number> = { farm: 4, forage: 4, hunt: 1, fish: 9, wood: 2, mine: 3, cook: 5, build: 2, craft: 6, smith: 7, brew: 5, heal: 8, teach: 11, preach: 10, guard: 0, herbs: 8, herd: 9 };

@@ -28,7 +28,7 @@ import { addFact, attracted, favourite, insult, interact, learn, opinion } from 
 import { expAct } from './exped';
 import { neighAct } from './neigh';
 import { benchFor, lampAct, lampDone, processionAct } from './street';
-import { AX, type ActK, type Bld, type Colony, type Pawn, type WorkK } from './types';
+import { AX, B, type ActK, type Bld, type Colony, type Pawn, type WorkK } from './types';
 
 interface ActOpts { adj?: boolean; b?: number; o?: number; w?: WorkK; d?: number }
 
@@ -48,8 +48,30 @@ function moveMult(c: Colony, p: Pawn, st: number): number {
 export function setAct(c: Colony, p: Pawn, k: ActK, x: number, y: number, dur: number, why: string, o: ActOpts = {}): boolean {
   // while a host is camped outside, nobody goes out past the wall but to fight
   if (c.siege && c.siege.phase !== 2 && k !== 'fight' && k !== 'flee' && beyondWall(c, x, y) && !beyondWall(c, p.x, p.y)) return false;
-  const found = findPath(c, p.x, p.y, x, y, !!o.adj);
+  let found = findPath(c, p.x, p.y, x, y, !!o.adj);
   if (!found) return false;
+  // someone is already standing (or headed) where this walk ends: stand beside them, not on them
+  if (ASIDE.has(k) && c.pawns.length > 1) {
+    const end0 = found.path[found.path.length - 1];
+    const ex = end0 % c.w, ey = Math.floor(end0 / c.w);
+    if (taken(c, p, ex, ey)) {
+      const kc = cacheOf(c);
+      const R = c.sb[end0] ? 2 : 3;
+      let best = -1, bd = 1e9;
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+        const nx = ex + dx, ny = ey + dy;
+        if ((!dx && !dy) || nx < 1 || ny < 1 || nx >= c.w - 1 || ny >= c.h - 1) continue;
+        const i = ny * c.w + nx;
+        // the same room (or the same open ground), on the same kind of footing, and still beside what they came for
+        if (!kc.walk[i] || !kc.reach[i] || c.sb[i] !== c.sb[end0] || (c.st[i] !== c.st[end0] && c.st[i] !== B.FLOOR_WOOD && c.st[i] !== B.FLOOR_STONE && c.st[i] !== B.FLOOR_BARE && c.st[i] !== B.FLOOR_FINE && c.st[i] !== 0)) continue;
+        if (o.adj && (Math.abs(nx - x) > 1 || Math.abs(ny - y) > 1)) continue;
+        if (!c.sb[i] && c.feat[i]) continue;
+        const d = dx * dx + dy * dy;
+        if (d < bd && !taken(c, p, nx, ny)) { bd = d; best = i; }
+      }
+      if (best >= 0) { const alt = findPath(c, p.x, p.y, best % c.w, Math.floor(best / c.w), false); if (alt && alt.cost <= found.cost + 900) found = alt; }
+    }
+  }
   const t = c.tick;
   const walk = walkTicks(found.cost, moveMult(c, p, stage(c, p)));
   const end = found.path[found.path.length - 1];
@@ -60,6 +82,9 @@ export function setAct(c: Colony, p: Pawn, k: ActK, x: number, y: number, dur: n
   }
   return true;
 }
+
+/** What people do side by side: for these, nobody ends a walk on a tile someone else has (see setAct). */
+const ASIDE = new Set<ActK>(['work', 'darts', 'shop', 'sell', 'read', 'study', 'pray', 'drink', 'relax', 'bathe', 'music', 'dice', 'hobby', 'play', 'visit', 'stargaze', 'court']);
 
 const bldOf = (c: Colony, k: string): Bld | undefined => c.blds.find((b) => b.k === k && b.built);
 
@@ -475,7 +500,7 @@ export function decide(c: Colony, p: Pawn): void {
 
   if (st === STAGE.BABY) {
     if (p.food < 45 && hasFood(c)) { if (setAct(c, p, 'eat', p.x, p.y, 3, 'hungry')) return; }
-    if (p.rest < 35 || (night && p.rest < 85)) { if (goSleep(c, p, 'tired')) return; }
+    if (p.rest < 35 || night) { if (goSleep(c, p, night ? 'night' : 'tired')) return; }
     const mo = pawnById(c, p.mo);
     const home = p.home ? c.blds.find((b) => b.id === p.home) : undefined;
     if (home) {
@@ -594,7 +619,9 @@ export function decide(c: Colony, p: Pawn): void {
   // a wedding or a funeral walks to its place together
   if (c.gath && (c.gath.k === 'wedding' || c.gath.k === 'funeral') && t < c.gath.t0 && processionAct(c, p, st, (k, x, y, dur, why, o) => setAct(c, p, k, x, y, dur, why, o ?? {}))) return;
   if (c.gath && t >= c.gath.t0 - 12 && t < c.gath.t1 - 4 && wantsToAttend(c, p, st) && attend(c, p, r)) return;
-  if (((night && p.rest < 80) || p.rest < 22) && !p.brk && goSleep(c, p, night ? 'night' : 'tired')) return;
+  // in the dead of night people stay abed even when they have slept their fill (they used to get up and play in the dark)
+  const deep = night && isNight(p, (hour + 1.5) % 24);
+  if (((night && (p.rest < 80 || deep)) || p.rest < 22) && !p.brk && goSleep(c, p, night ? 'night' : 'tired')) return;
   // when food is rationed, only the ruler's table eats its fill
   if (p.food < (c.gov.laws.ration && p.rank < 5 ? 28 : 42) && hasFood(c) && goEat(c, p, r, 'hungry')) return;
   // market day: the stallholders to their stalls, everyone else round the stalls with their silver

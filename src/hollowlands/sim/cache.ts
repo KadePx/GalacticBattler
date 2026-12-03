@@ -96,7 +96,8 @@ export function tileCost(c: Colony, i: number): number {
   if (s === B.FLOOR_WOOD || s === B.FLOOR_STONE || s === B.FLOOR_FINE || s === B.FLOOR_BARE) return 8;
   if (s === B.PAVING) return 7;
   if (s === B.RUG) return 8;
-  if (s >= B.BED) return 26;
+  // furniture and street furniture: walked over only to reach it, or when there is no way round (the search is greedy, so it takes a stiff price to turn it aside)
+  if (s >= B.BED) return 90;
   let cost = t === T.PATH ? 7 : t === T.SAND ? 12 : t === T.MARSH ? 18 : t === T.SHALLOW ? 26 : 10;
   if (s === B.TILLED) cost = 13;
   if (f === F.TREE || f === F.PINE) cost += 8;
