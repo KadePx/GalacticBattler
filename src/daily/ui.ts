@@ -24,7 +24,8 @@ export interface Card {
   streak?: number;
 }
 
-export function showCard(c: Card) {
+/** Shows the card; returns its element. `.dslot` in it is an empty spot for things that load later (a leaderboard). */
+export function showCard(c: Card): HTMLElement {
   closeCard();
   root = document.createElement('div');
   root.className = 'dcard-wrap';
@@ -34,6 +35,7 @@ export function showCard(c: Card) {
       <h1>${esc(c.title)}</h1>
       <div class="dbody">${c.html}</div>
       ${c.share ? `<pre class="dshare">${esc(c.share)}</pre>` : ''}
+      <div class="dslot"></div>
       <div class="dbtns">
         ${c.button ? `<button class="dmain">${esc(c.button.label)}</button>` : ''}
         ${c.share ? `<button class="dsharebtn">Share result</button>` : ''}
@@ -60,6 +62,7 @@ export function showCard(c: Card) {
       if (el) el.textContent = untilNext();
     }, 30_000);
   }
+  return root;
 }
 
 /** A small mute toggle in the top bar. */

@@ -1,9 +1,10 @@
 // Orbit Golf: five holes a day across a starfield. Drag back anywhere and let go to shoot;
 // planets bend the ball, suns burn it, the wormhole takes it. Rules live in ./sim.ts.
-import { blip, currentDay, dayNum, loadDay, saveDay, streak } from '../daily/day';
+import { blip, currentDay, dayNum, hash, loadDay, saveDay, streak } from '../daily/day';
+import { boardHtml, me, nameFormHtml, wireNameForm } from '../daily/online';
 import { closeCard, muteButton, showCard } from '../daily/ui';
 import {
-  type Ball, type Ending, type Hole, BALL_R, CUP_R, DT, H, HOLES, MAX_DRAG, MAX_STROKES, W, launch, makeHoles, preview, step,
+  type Ball, type Ending, type Hole, BALL_R, CUP_R, DT, H, HOLES, MAX_DRAG, MAX_STROKES, MIN_PULL, W, launch, makeHoles, preview, quantize, replayRound, step,
 } from './sim';
 
 const GAME = 'orbit-golf';
@@ -23,6 +24,33 @@ const holes = makeHoles(day);
 const totalPar = holes.reduce((s, h) => s + h.par, 0);
 let save: Save = loadDay<Save>(GAME, day) ?? { holes: [], strokes: 0, ball: null, shots: [] };
 const finished = (s: Save | null) => !!s && s.holes.length >= HOLES;
+
+// ---------- online: the leaderboard, and everyone's shots replayed from their pulls ----------
+interface Trail { name: string; me: boolean; hue: number; holes: { shots: { x: number; y: number }[][]; strokes: number }[] }
+let trails: Trail[] = [];
+const SWARM_T = 3.2; // seconds for everyone's shots on a hole to play out
+
+async function api<T>(url: string, init?: RequestInit): Promise<T | { error: string }> {
+  try {
+    const r = await fetch(url, init);
+    const j = await r.json();
+    return r.ok ? (j as T) : { error: String(j.error ?? r.status) };
+  } catch {
+    return { error: 'offline' };
+  }
+}
+
+function toTrail(name: string, isMe: boolean, shots: unknown): Trail | null {
+  const rep = replayRound(holes, shots, { paths: true, partial: isMe });
+  if (typeof rep === 'string') return null;
+  return { name, me: isMe, hue: hash(name) % 360, holes: rep.paths.map((sh, i) => ({ shots: sh, strokes: rep.strokes[i] })) };
+}
+
+async function loadTrails() {
+  const r = await api<{ trails?: { name: string; shots: unknown; me: boolean }[] }>(`/api/orbit?day=${day}&player=${me().id}&trails=1`);
+  if ('error' in r || !r.trails) return;
+  trails = r.trails.filter((t) => !t.me).map((t) => toTrail(t.name, false, t.shots)).filter((t): t is Trail => !!t);
+}
 
 // ---------- canvas and camera ----------
 const host = document.getElementById('game')!;
@@ -51,7 +79,7 @@ const X = (x: number) => ox + x * s;
 const Y = (y: number) => oy + y * s;
 
 // ---------- play state ----------
-type Phase = 'intro' | 'aim' | 'fly' | 'sunk' | 'done';
+type Phase = 'intro' | 'aim' | 'fly' | 'sunk' | 'swarm' | 'done' | 'view';
 let phase: Phase = 'intro';
 let hole: Hole = holes[Math.min(save.holes.length, HOLES - 1)];
 const ball: Ball = { x: 0, y: 0, vx: 0, vy: 0 };
@@ -61,6 +89,7 @@ let trail: { x: number; y: number }[] = [];
 let drag: { sx: number; sy: number; cx: number; cy: number } | null = null;
 let toast: { text: string; sub: string; t: number } | null = null;
 let sinkT = 0;
+let swarm: { hole: number; t: number } | null = null; // everyone's shots on a hole, playing out
 
 function placeBall() {
   hole = holes[save.holes.length];
@@ -70,6 +99,14 @@ function placeBall() {
 }
 
 function updateHud() {
+  if ((phase === 'swarm' || phase === 'view') && swarm) {
+    const others = trails.filter((t) => !t.me && t.holes[swarm!.hole]);
+    const avg = others.length ? others.reduce((a, t) => a + t.holes[swarm!.hole].strokes, 0) / others.length : 0;
+    hud.textContent = others.length
+      ? `Hole ${swarm.hole + 1} · ${others.length} other${others.length === 1 ? '' : 's'} · avg ${avg.toFixed(1)}`
+      : `Hole ${swarm.hole + 1} · your shots`;
+    return;
+  }
   if (phase === 'done' || phase === 'intro' && finished(save)) {
     const t = save.holes.reduce((a, b) => a + b, 0);
     hud.textContent = `#${num} · ${t} strokes (${vsPar(t - totalPar)})`;
@@ -90,6 +127,8 @@ const holeMark = (strokes: number, par: number) =>
 
 // ---------- input ----------
 host.addEventListener('pointerdown', (e) => {
+  if (phase === 'swarm') return endSwarm();
+  if (phase === 'view') return viewHole((swarm!.hole + 1) % HOLES);
   if (phase !== 'aim') return;
   try { host.setPointerCapture(e.pointerId); } catch { /* not all pointers can be captured; the drag still works */ }
   drag = { sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY };
@@ -99,9 +138,9 @@ host.addEventListener('pointermove', (e) => {
 });
 const endDrag = () => {
   if (!drag || phase !== 'aim') { drag = null; return; }
-  const dx = (drag.cx - drag.sx) / s, dy = (drag.cy - drag.sy) / s;
+  const dx = quantize((drag.cx - drag.sx) / s), dy = quantize((drag.cy - drag.sy) / s);
   drag = null;
-  if (Math.hypot(dx, dy) < 12) return; // a tap, not a shot
+  if (Math.hypot(dx, dy) < MIN_PULL) return; // a tap, not a shot
   shoot(dx, dy);
 };
 host.addEventListener('pointerup', endDrag);
@@ -114,7 +153,7 @@ function shoot(dx: number, dy: number) {
   flight = { t: 0, still: 0 };
   trail = [];
   save.strokes++;
-  (save.shots[save.holes.length] ??= []).push([Math.round(dx * 10) / 10, Math.round(dy * 10) / 10]);
+  (save.shots[save.holes.length] ??= []).push([dx, dy]); // already quantized: exactly what the server will replay
   phase = 'fly';
   blip(220 + Math.min(1, Math.hypot(dx, dy) / MAX_DRAG) * 440, 0.12, 'triangle', 0.15, 200);
   updateHud();
@@ -131,7 +170,7 @@ function land(end: Ending) {
     save.strokes = 0;
     save.ball = null;
     saveDay(GAME, day, save);
-    setTimeout(nextHole, 1500);
+    setTimeout(() => afterHole(save.holes.length - 1), 1400);
     return;
   }
   if (end === 'out' || end === 'burn') {
@@ -141,7 +180,7 @@ function land(end: Ending) {
     toast = { text: end === 'burn' ? 'Burned up' : 'Lost in space', sub: '+1 stroke', t: 0 };
     blip(180, 0.3, 'sawtooth', 0.1, -120);
   } else blip(140, 0.06, 'sine', 0.08);
-  save.ball = { x: Math.round(ball.x * 100) / 100, y: Math.round(ball.y * 100) / 100 };
+  save.ball = { x: ball.x, y: ball.y }; // exact (JSON keeps every digit), so the next shot replays the same
   if (save.strokes >= MAX_STROKES) {
     toast = { text: 'Picked up', sub: `${MAX_STROKES} strokes`, t: 0 };
     save.holes.push(MAX_STROKES);
@@ -150,11 +189,34 @@ function land(end: Ending) {
     saveDay(GAME, day, save);
     phase = 'sunk';
     sinkT = 1;
-    setTimeout(nextHole, 1500);
+    setTimeout(() => afterHole(save.holes.length - 1), 1400);
     return;
   }
   saveDay(GAME, day, save);
   phase = 'aim';
+  updateHud();
+}
+
+/** After a hole: watch everyone else's shots on it, if anyone has played it today. */
+function afterHole(i: number) {
+  if (!trails.some((t) => t.holes[i])) return nextHole();
+  phase = 'swarm';
+  swarm = { hole: i, t: 0 };
+  toast = { text: "Everyone's shots", sub: 'tap to go on', t: 0 };
+  updateHud();
+}
+function endSwarm() {
+  if (phase !== 'swarm') return;
+  swarm = null;
+  nextHole();
+}
+
+/** After the round: step through the holes, watching everyone's shots and yours. */
+function viewHole(i: number) {
+  phase = 'view';
+  hole = holes[i];
+  swarm = { hole: i, t: 0 };
+  trail = []; // your last live shot; your whole round shows in the swarm
   updateHud();
 }
 
@@ -174,16 +236,50 @@ function shareText() {
 function finish() {
   phase = 'done';
   updateHud();
+  const mine = toTrail(me().name || 'YOU', true, save.shots);
+  if (mine) trails = [...trails.filter((t) => !t.me), mine];
   const t = save.holes.reduce((a, b) => a + b, 0);
   const rows = save.holes.map((n, i) => `<span title="${holeName(n, holes[i].par)}">${holeMark(n, holes[i].par)} ${n}</span>`).join(' &nbsp;');
-  showCard({
+  const card = showCard({
     kicker: `Orbit Golf #${num}`,
     title: t <= totalPar - 3 ? 'Stellar round!' : t <= totalPar ? 'Nice round' : 'Round complete',
     html: `<div class="dbig">${t}</div><p>${vsPar(t - totalPar)} against par ${totalPar}</p><p>${rows}</p>`,
     share: shareText(),
     countdown: true,
     streak: streak(GAME, (v) => finished(v as Save)),
-    button: { label: 'See the field', onClick: closeCard },
+    button: { label: 'See the field', onClick: () => { closeCard(); viewHole(0); } },
+  });
+  const slot = card.querySelector<HTMLElement>('.dslot')!;
+  if (me().name) void post(slot);
+  else {
+    slot.innerHTML = `<p class="dboard-note">Put your round on today's leaderboard</p>${nameFormHtml()}`;
+    wireNameForm(slot, () => void post(slot));
+  }
+}
+
+interface BoardReply { total: number; par: number; top: { rank: number; name: string; total: number; me: boolean }[]; me: { rank: number; total: number; name: string } | null }
+
+async function post(slot: HTMLElement) {
+  slot.innerHTML = '<p class="dboard-note">Posting your round…</p>';
+  const r = await api<{ rank: number; players: number }>('/api/orbit', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ player: me().id, name: me().name, day, shots: save.shots }),
+  });
+  if ('error' in r && r.error !== 'day closed') {
+    slot.innerHTML = `<p class="dboard-note">Couldn't post your round (${r.error === 'offline' ? 'no connection' : r.error}). <a href="#" class="retry">Try again</a></p>`;
+    slot.querySelector<HTMLAnchorElement>('.retry')!.onclick = (e) => { e.preventDefault(); void post(slot); };
+    return;
+  }
+  const b = await api<BoardReply>(`/api/orbit?day=${day}&player=${me().id}`);
+  if ('error' in b) { slot.innerHTML = ''; return; }
+  const score = (n: number) => `${n} (${vsPar(n - b.par)})`;
+  slot.innerHTML = boardHtml(`Today · ${b.total} golfer${b.total === 1 ? '' : 's'}`,
+    b.top.slice(0, 10).map((x) => ({ rank: x.rank, name: x.name, score: score(x.total), me: x.me })),
+    b.me && { rank: b.me.rank, name: b.me.name, score: score(b.me.total), me: true });
+  void loadTrails().then(() => {
+    const mine = toTrail(me().name || 'YOU', true, save.shots);
+    if (mine) trails = [...trails, mine];
   });
 }
 
@@ -290,9 +386,43 @@ function frame(now: number) {
     }
   }
 
+  // everyone's shots
+  if (swarm) {
+    const f = Math.min(1, swarm.t / SWARM_T);
+    for (const t of [...trails].sort((a, b) => Number(a.me) - Number(b.me))) {
+      const th = t.holes[swarm.hole];
+      if (!th) continue;
+      const total = th.shots.reduce((a, sh) => a + sh.length, 0);
+      let left = Math.max(1, Math.floor(total * f));
+      let head: { x: number; y: number } | null = null;
+      ctx.strokeStyle = t.me ? 'rgba(255,255,255,0.95)' : `hsla(${t.hue},85%,70%,0.4)`;
+      ctx.lineWidth = t.me ? 2.2 : 1.3;
+      for (const sh of th.shots) {
+        if (left <= 0) break;
+        const n = Math.min(sh.length, left);
+        left -= n;
+        ctx.beginPath();
+        sh.slice(0, n).forEach((p, k) => (k ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y))));
+        ctx.stroke();
+        head = sh[n - 1];
+      }
+      if (head) {
+        ctx.fillStyle = t.me ? '#fff' : `hsl(${t.hue},85%,72%)`;
+        ctx.beginPath(); ctx.arc(X(head.x), Y(head.y), t.me ? 4 : 2.6, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    if (phase === 'view') {
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.font = '500 14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(swarm.hole < HOLES - 1 ? 'Tap for the next hole' : 'Tap to start again from hole 1', sw / 2, sh - 18);
+    }
+  }
+
   // ball
   let br = BALL_R * s;
-  if (phase === 'sunk') br *= Math.max(0, 1 - sinkT * 2);
+  if (phase === 'sunk' || phase === 'swarm') br *= Math.max(0, 1 - sinkT * 2);
+  if (phase === 'view' || phase === 'done') br = 0;
   if (br > 0.5) {
     ctx.shadowColor = ACCENT; ctx.shadowBlur = 12;
     ctx.fillStyle = '#fff';
@@ -342,7 +472,12 @@ function loop(now: number) {
       if (end) { acc = 0; land(end); }
     }
   } else acc = 0;
-  if (phase === 'sunk') {
+  if (swarm) {
+    swarm.t += dt;
+    if (phase === 'swarm' && swarm.t > SWARM_T + 1.2) endSwarm();
+    else if (phase === 'view' && swarm.t > SWARM_T + 2.5) swarm.t = 0; // play it again
+  }
+  if (phase === 'sunk' || phase === 'swarm') {
     sinkT += dt;
     ball.x += (hole.cup.x - ball.x) * Math.min(1, dt * 10);
     ball.y += (hole.cup.y - ball.y) * Math.min(1, dt * 10);
@@ -374,3 +509,4 @@ if (finished(save)) {
 }
 updateHud();
 requestAnimationFrame(loop);
+void loadTrails();
