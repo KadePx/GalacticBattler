@@ -31,12 +31,13 @@
       .hud { position: fixed; z-index: 2; background: var(--panel); border-radius: 8px; padding: 6px 12px; }
       #home { top: max(8px, env(safe-area-inset-top)); left: 8px; color: var(--dim); text-decoration: none; }
       #home:hover { color: var(--ink); }
+      @media (max-width: 480px) { #home span { display: none; } }
       #score { top: max(8px, env(safe-area-inset-top)); right: 8px; color: var(--accent); font-weight: 700; }
     </style>
   </head>
   <body>
     <div id="game"></div>
-    <a id="home" class="hud" href="/">‹ itskade.space</a>
+    <a id="home" class="hud" href="/" aria-label="itskade.space">‹<span> itskade.space</span></a>
     <div id="score" class="hud">0</div>
     <script type="module" src="/src/{{ENTRY}}/main.ts"></script>
   </body>

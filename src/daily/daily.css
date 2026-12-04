@@ -1,0 +1,33 @@
+.dcard-wrap {
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px;
+  background: rgba(5, 6, 10, 0.55); backdrop-filter: blur(3px); animation: dfade 0.25s ease;
+}
+.dcard {
+  width: min(400px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px 22px 18px;
+  background: rgba(16, 18, 26, 0.96); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px;
+  box-shadow: 0 24px 60px -20px var(--accent); text-align: center; animation: dpop 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.dkick { color: var(--accent); font-weight: 700; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; }
+.dcard h1 { margin: 6px 0 10px; font-size: 26px; line-height: 1.15; }
+.dbody { color: var(--dim); font-size: 15px; }
+.dbody b, .dbody strong { color: var(--ink); }
+.dbody p { margin: 0 0 10px; }
+.dbig { font-size: 44px; font-weight: 800; color: var(--ink); line-height: 1.1; margin: 4px 0 8px; }
+.dshare {
+  margin: 12px 0 0; padding: 10px; background: rgba(255, 255, 255, 0.05); border-radius: 10px;
+  font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); white-space: pre-wrap; user-select: text; -webkit-user-select: text;
+}
+.dbtns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+.dbtns button {
+  font: inherit; font-weight: 700; font-size: 15px; padding: 11px 20px; border-radius: 10px; border: 0; cursor: pointer;
+}
+.dmain { background: var(--accent); color: #0b0c12; }
+.dsharebtn { background: rgba(255, 255, 255, 0.1); color: var(--ink); }
+.dbtns button:active { transform: scale(0.97); }
+.dfoot { margin-top: 10px; color: var(--dim); font-size: 13px; }
+.dmute {
+  top: max(8px, env(safe-area-inset-top)); right: 8px; border: 0; cursor: pointer; font-size: 15px; line-height: 1; color: inherit;
+}
+@keyframes dfade { from { opacity: 0; } }
+@keyframes dpop { from { transform: scale(0.92); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dcard-wrap, .dcard { animation: none; } }

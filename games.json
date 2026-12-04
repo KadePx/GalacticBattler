@@ -119,6 +119,48 @@
       "tags": ["RTS", "Wave defense", "Zombies"],
       "note": "Best on desktop",
       "changefreq": "weekly"
+    },
+    {
+      "slug": "orbit-golf",
+      "entry": "orbitgolf",
+      "src": ["src/orbitgolf", "src/daily"],
+      "name": "Orbit Golf",
+      "section": "games",
+      "status": "draft",
+      "badge": "NEW · DAILY",
+      "thumb": "/thumbs/orbit-golf.svg",
+      "desc": "Five holes a day across a starfield. Flick the ball, let the planets bend it into the wormhole, and finish in as few strokes as you can.",
+      "tags": ["Golf", "Physics", "Daily puzzle"],
+      "note": "Phone or desktop",
+      "changefreq": "daily"
+    },
+    {
+      "slug": "chain-pop",
+      "entry": "chainpop",
+      "src": ["src/chainpop", "src/daily"],
+      "name": "Chain Pop",
+      "section": "games",
+      "status": "draft",
+      "badge": "NEW · DAILY",
+      "thumb": "/thumbs/chain-pop.svg",
+      "desc": "One board a day, three taps. Set off chain reactions and clear as much of it as you can.",
+      "tags": ["Chain reaction", "Daily puzzle", "Quick play"],
+      "note": "Phone or desktop",
+      "changefreq": "daily"
+    },
+    {
+      "slug": "daily-descent",
+      "entry": "dailydescent",
+      "src": ["src/dailydescent", "src/daily"],
+      "name": "Daily Descent",
+      "section": "games",
+      "status": "draft",
+      "badge": "NEW · DAILY",
+      "thumb": "/thumbs/daily-descent.svg",
+      "desc": "A ten-room dungeon, the same for everyone today. Fight, sneak or loot, and get out alive with your gold.",
+      "tags": ["Dungeon", "Push your luck", "Daily run"],
+      "note": "Phone or desktop",
+      "changefreq": "daily"
     }
   ]
 }
