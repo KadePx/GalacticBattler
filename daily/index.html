@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0b0c12" />
+    <title>Daily Games – Three New Puzzles Every Day</title>
+    <meta name="description" content="Three free daily games, the same for everyone: Orbit Golf, Chain Pop and Daily Descent. New puzzles at midnight UTC." />
+    <link rel="canonical" href="https://itskade.space/daily/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="itskade.space" />
+    <meta property="og:url" content="https://itskade.space/daily/" />
+    <meta property="og:title" content="Daily Games – Three New Puzzles Every Day" />
+    <meta property="og:description" content="Three free daily games, the same for everyone: Orbit Golf, Chain Pop and Daily Descent. New puzzles at midnight UTC." />
+    <meta property="og:image" content="https://itskade.space/thumbs/daily.svg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Daily Games – Three New Puzzles Every Day" />
+    <meta name="twitter:description" content="Three free daily games, the same for everyone: Orbit Golf, Chain Pop and Daily Descent. New puzzles at midnight UTC." />
+    <meta name="twitter:image" content="https://itskade.space/thumbs/daily.svg" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"Daily Games","url":"https://itskade.space/daily/","description":"Three free daily games, the same for everyone: Orbit Golf, Chain Pop and Daily Descent. New puzzles at midnight UTC.","image":"https://itskade.space/thumbs/daily.svg","gamePlatform":["Web browser","Desktop","Mobile"],"applicationCategory":"Game","operatingSystem":"Any","playMode":"SinglePlayer","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Kade","url":"https://itskade.space/"},"isPartOf":{"@type":"WebSite","name":"itskade.space","url":"https://itskade.space/"}}</script>
+    <!-- Site icons until the game has its own (scripts/make-icons.mjs draws them into public/daily/). -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <style>
+      :root { --ink: #ecebf2; --dim: #9a9cb0; --accent: #7cc4ff; --panel: rgba(11, 12, 18, 0.72); }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; height: 100%; background: #0b0c12; color: var(--ink); overflow: hidden; font: 14px/1.4 system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+      #game { position: fixed; inset: 0; touch-action: none; }
+      #game canvas { width: 100%; height: 100%; display: block; }
+      .hud { position: fixed; z-index: 2; background: var(--panel); border-radius: 8px; padding: 6px 12px; }
+      #home { top: max(8px, env(safe-area-inset-top)); left: 8px; color: var(--dim); text-decoration: none; }
+      #home:hover { color: var(--ink); }
+      @media (max-width: 480px) { #home span { display: none; } }
+      #score { top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); color: var(--accent); font-weight: 700; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <main id="hub"></main>
+    <a id="home" class="hud" href="/" aria-label="itskade.space">‹<span> itskade.space</span></a>
+    <script type="module" src="/src/dailyhub/main.ts"></script>
+  </body>
+</html>

@@ -121,6 +121,21 @@
       "changefreq": "weekly"
     },
     {
+      "slug": "daily",
+      "entry": "dailyhub",
+      "src": ["src/dailyhub", "src/daily"],
+      "name": "Daily Games",
+      "section": "games",
+      "status": "draft",
+      "badge": "NEW · DAILY",
+      "thumb": "/thumbs/daily.svg",
+      "desc": "Three new puzzles every day, the same for everyone: bend shots around planets, set off one huge chain reaction, and pick your path through a ten-room dungeon.",
+      "tags": ["Daily puzzles", "Golf", "Chain reaction", "Dungeon"],
+      "cta": "Play today's three",
+      "note": "Phone or desktop",
+      "changefreq": "daily"
+    },
+    {
       "slug": "orbit-golf",
       "entry": "orbitgolf",
       "src": ["src/orbitgolf", "src/daily"],
@@ -143,7 +158,7 @@
       "status": "draft",
       "badge": "NEW · DAILY",
       "thumb": "/thumbs/chain-pop.svg",
-      "desc": "One board a day, three taps. Set off chain reactions and clear as much of it as you can.",
+      "desc": "One board a day, three taps, and everything swells after each one. Set off chain reactions and beat par.",
       "tags": ["Chain reaction", "Daily puzzle", "Quick play"],
       "note": "Phone or desktop",
       "changefreq": "daily"
@@ -157,7 +172,7 @@
       "status": "draft",
       "badge": "NEW · DAILY",
       "thumb": "/thumbs/daily-descent.svg",
-      "desc": "A ten-room dungeon, the same for everyone today. Fight, sneak or loot, and get out alive with your gold.",
+      "desc": "A ten-room dungeon, the same for everyone today. Pick your doors, find what the boss fears, and climb out alive with your gold.",
       "tags": ["Dungeon", "Push your luck", "Daily run"],
       "note": "Phone or desktop",
       "changefreq": "daily"
