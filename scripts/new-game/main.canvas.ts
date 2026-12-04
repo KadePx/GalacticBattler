@@ -1,5 +1,7 @@
 // {{NAME}}: plain canvas 2D starter. Steer with the mouse or a finger, collect the orbs.
 // A fixed-step update (sim) and a draw every frame (render): keep game rules in update().
+export {}; // a module, so its names don't clash with other games' starters
+
 const ACCENT = '{{ACCENT}}';
 const STEP = 1 / 60;
 

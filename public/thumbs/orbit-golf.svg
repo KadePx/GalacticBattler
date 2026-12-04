@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6fd3ff"/><stop offset="1" stop-color="#0b0c12"/></linearGradient></defs>
+  <rect width="640" height="360" fill="url(#g)"/>
+  <text x="320" y="196" text-anchor="middle" font-family="system-ui, sans-serif" font-size="52" font-weight="700" fill="#ffffff" opacity="0.92">Orbit Golf</text>
+</svg>
