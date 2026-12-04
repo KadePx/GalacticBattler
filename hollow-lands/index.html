@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0a0d14" />
+    <meta name="theme-color" content="#1b1420" />
     <title>Hollow Lands – Shared Fantasy Colony Sim in Your Browser</title>
     <meta name="description" content="Hollow Lands is a free shared fantasy colony sim that runs on its own, a year every day. Make one colonist, send them into a colony, and come back to see who they loved, who they fought and whether they survived." />
     <link rel="canonical" href="https://itskade.space/hollow-lands/" />
@@ -21,7 +21,7 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2310141e'/%3E%3Cpath d='M6 24 16 7l10 17z' fill='%237c8cff'/%3E%3Ccircle cx='16' cy='20' r='3' fill='%2310141e'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <style>
       /* Same visual direction as Commonworld: slate surfaces, one periwinkle accent, Inter. */
       :root {
@@ -395,6 +395,51 @@
       .skrow .skdo { flex-basis: 100%; margin: 2px 0 2px; }
       /* The shared colony keeps its own time: no speed buttons */
       body.live #speed { display: none; }
+
+      /* ---- The pixel look: the game's own palette, hard edges, a pixel face. Laid over the styles above. ---- */
+      :root {
+        --bg: #1b1420;
+        --surface: #2b2132;
+        --solid: #2b2132;
+        --raise: #3a2d42;
+        --raise2: #4a3a52;
+        --line: #120c16;
+        --line2: #6b5670;
+        --ink: #f1ead6;
+        --dim: #c2b3ac;
+        --faint: #8d7d88;
+        --accent: #e9c45a;
+        --accent2: #f3d98a;
+        --accentInk: #2a1a12;
+        --accentSoft: #4d4030;
+        --good: #86cf8f;
+        --bad: #ee6a5c;
+        --font: 'Pixelify Sans', ui-monospace, 'Courier New', monospace;
+        --r: 0px;
+        --shadow: 4px 4px 0 rgba(12, 8, 14, 0.55);
+      }
+      html, body { font-size: 15px; line-height: 1.4; -webkit-font-smoothing: none; font-feature-settings: normal; letter-spacing: 0.01em; }
+      *, *::before, *::after { border-radius: 0 !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+      .panel { background: var(--surface); border: 2px solid var(--line); box-shadow: inset 0 0 0 2px #45364c, var(--shadow); }
+      .btn, .icon, .chip, .seg button, #worldbtn, #wishbtn, #mapctl button, .wrow, .stat { border-width: 2px; border-color: var(--line); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.28), inset 0 2px 0 rgba(255, 255, 255, 0.07); transition: none; }
+      .btn:active, .icon:active, .chip:active, #worldbtn:active, #mapctl button:active, #mine:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.3); }
+      #worldbtn, #wishbtn, #mapctl button { background: var(--surface); box-shadow: inset 0 0 0 2px #45364c, 3px 3px 0 rgba(12, 8, 14, 0.5); }
+      #mine { border: 2px solid var(--line); box-shadow: inset 0 -3px 0 rgba(120, 80, 20, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.35), 4px 4px 0 rgba(12, 8, 14, 0.55); font-weight: 700; letter-spacing: 0.02em; }
+      #mine.has { background: var(--surface); color: var(--accent2); border-color: var(--line); box-shadow: inset 0 0 0 2px #6b5a35, 4px 4px 0 rgba(12, 8, 14, 0.55); }
+      #mine.has:hover { background: var(--raise); }
+      .brand { letter-spacing: 0.04em; text-transform: uppercase; }
+      ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: #5b4860; border: 2px solid var(--surface); } ::-webkit-scrollbar-track { background: #221a28; }
+      a { color: var(--accent2); }
+      #loading { font-family: var(--font); letter-spacing: 0.2em; }
+      #top .brand::before { background: #e9c45a; box-shadow: inset -3px -3px 0 #b5463c, 0 0 0 2px #120c16; width: 12px; height: 12px; }
+      #top .brand { letter-spacing: 0.04em; }
+      .pt, .pt canvas, .wmap, .wtrips { image-rendering: pixelated; }
+      .wbox { width: min(924px, 100%); }
+      .wmapbox { margin: 0 auto; }
+      .wmap { border: 0; background: #1b1420; }
+      .wlabel { background: #2b2132; border: 2px solid #120c16; padding: 0 5px; font-size: 13px; font-weight: 600; line-height: 1.25; }
+      .wlabel.here { background: var(--accent); color: var(--accentInk); }
+      @media (max-width: 640px) { .wlabel { font-size: 11px; padding: 0 3px; border-width: 1px; } }
     </style>
   </head>
   <body>

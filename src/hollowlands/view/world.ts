@@ -14,7 +14,7 @@ export interface WorldPacts { ties: Record<string, { trade?: number; ally?: numb
 // Region size in cells (the same grid as sim/world.ts), and canvas pixels per cell.
 const W = REGION_W;
 const H = REGION_H;
-const CELL = 14;
+const CELL = 6;
 /** Drawings below were made for 20-pixel cells. */
 const K = CELL / 20;
 
@@ -123,10 +123,60 @@ function rivers(seed: number, sites: WorldSite[]): [number, number][][] {
   return out;
 }
 
-const FILL: Record<Land, string> = { sea: '#2b4a63', lake: '#3b6687', marsh: '#66775a', plain: '#93a066', forest: '#5f7c46', hills: '#a0915f', mount: '#8a8478' };
+// The map is pixel art: drawn at 6 pixels to a cell with whole pixels only, and shown at a whole multiple of that.
 const KINDS: Land[] = ['sea', 'lake', 'marsh', 'plain', 'forest', 'hills', 'mount'];
-/** Samples per cell side for the ground. */
-const SUB = 4;
+/** Samples per cell side for the ground (2-pixel blocks). */
+const SUB = 3;
+/** [plain, lit, shaded] for each ground, in the game's palette. */
+const TONE: Record<Land, [string, string, string]> = {
+  sea: ['#3f7fae', '#4c8fbb', '#356f9c'], lake: ['#5aa5c4', '#6fb3c4', '#4c93ad'], marsh: ['#6fa07a', '#7dab85', '#5f8f6c'], plain: ['#80b48d', '#8cc095', '#74a782'],
+  forest: ['#5f9a72', '#6aa67c', '#528a66'], hills: ['#b3b98a', '#c6c99a', '#989f72'], mount: ['#9e919a', '#b3a7ad', '#84767f'],
+};
+const INK = '#1b1420';
+
+/** A block of whole pixels. */
+function dot(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, col: string): void {
+  ctx.fillStyle = col;
+  ctx.fillRect(Math.round(x), Math.round(y), w, h);
+}
+/** A small picture from rows of letters ('.' clear), its middle bottom at (x, y); `flip` mirrors it. */
+function stamp(ctx: CanvasRenderingContext2D, x: number, y: number, rows: string[], pal: Record<string, string>, flip = false): void {
+  const w = rows[0].length;
+  const x0 = Math.round(x) - (w >> 1);
+  const y0 = Math.round(y) - rows.length + 1;
+  for (let r = 0; r < rows.length; r++) for (let q = 0; q < w; q++) {
+    const ch = rows[r][flip ? w - 1 - q : q];
+    if (ch !== '.') { ctx.fillStyle = pal[ch]; ctx.fillRect(x0 + q, y0 + r, 1, 1); }
+  }
+}
+/** A line of whole pixels; `on`/`off` make it dashed. */
+function pline(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, col: string, w = 1, on = 0, off = 0, phase = 0): number {
+  x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  let n = phase;
+  ctx.fillStyle = col;
+  for (;;) {
+    if (!on || n % (on + off) < on) ctx.fillRect(x0 - ((w - 1) >> 1), y0 - ((w - 1) >> 1), w, w);
+    n++;
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x0 += sx; }
+    if (e2 < dx) { err += dx; y0 += sy; }
+  }
+  return n;
+}
+/** The road's curve as a run of pixel lines. */
+function pcurve(ctx: CanvasRenderingContext2D, l: { ax: number; ay: number; mx: number; my: number; bx: number; by: number }, col: string, w: number, on = 0, off = 0): void {
+  let px = l.ax, py = l.ay, n = 0;
+  for (let k = 1; k <= 16; k++) {
+    const u = k / 16, v = 1 - u;
+    const x = v * v * l.ax + 2 * v * u * l.mx + u * u * l.bx;
+    const y = v * v * l.ay + 2 * v * u * l.my + u * u * l.by;
+    n = pline(ctx, px, py, x, y, col, w, on, off, n);
+    px = x; py = y;
+  }
+}
 
 /** The ground at sub-cell samples, once, with a one-sample border so the shore pass can look at neighbours. */
 function landGrid(seed: number, sites: WorldSite[]): { at: (x: number, y: number) => Land; hi: (x: number, y: number) => number } {
@@ -134,120 +184,74 @@ function landGrid(seed: number, sites: WorldSite[]): { at: (x: number, y: number
   const gh = H * SUB + 2;
   const g = new Uint8Array(gw * gh);
   const e = new Float32Array(gw * gh);
-  for (let y = -1; y <= H * SUB; y++) {
-    for (let x = -1; x <= W * SUB; x++) {
-      const i = (y + 1) * gw + x + 1;
-      const fx = (x + 0.5) / SUB;
-      const fy = (y + 0.5) / SUB;
-      const h = height(seed, fx, fy);
-      e[i] = h;
-      g[i] = KINDS.indexOf(landAt(seed, sites, fx, fy, h));
-    }
+  for (let y = -1; y <= H * SUB; y++) for (let x = -1; x <= W * SUB; x++) {
+    const i = (y + 1) * gw + x + 1;
+    const fx = (x + 0.5) / SUB;
+    const fy = (y + 0.5) / SUB;
+    const h = height(seed, fx, fy);
+    e[i] = h;
+    g[i] = KINDS.indexOf(landAt(seed, sites, fx, fy, h));
   }
   return { at: (x, y) => KINDS[g[(y + 1) * gw + x + 1]], hi: (x, y) => e[(y + 1) * gw + x + 1] };
 }
 
 function drawLand(ctx: CanvasRenderingContext2D, seed: number, land: Land[], sites: WorldSite[], flows: [number, number][][]): void {
-  // the ground, sampled finer than the cells so coasts and woods have soft edges
   const px = CELL / SUB;
   const grid = landGrid(seed, sites);
   const wet = (x: number, y: number): boolean => { const k = grid.at(x, y); return k === 'sea' || k === 'lake'; };
-  for (let y = 0; y < H * SUB; y++) {
-    for (let x = 0; x < W * SUB; x++) {
-      const k = grid.at(x, y);
-      ctx.fillStyle = FILL[k];
-      ctx.fillRect(x * px, y * px, px + 0.5, px + 0.5);
-      if (k === 'sea' || k === 'lake') continue;
-      // light on slopes facing the north-west, shade on the far side
-      // (neighbouring samples are a quarter cell apart: scaled to the old 0.3-cell reach)
-      const sl = (grid.hi(x + 1, y + 1) - grid.hi(x - 1, y - 1)) * 3 * (0.3 * SUB);
-      if (Math.abs(sl) > 0.02) {
-        ctx.fillStyle = sl > 0 ? `rgba(255,250,230,${Math.min(0.22, sl * 0.5).toFixed(3)})` : `rgba(20,15,10,${Math.min(0.26, -sl * 0.6).toFixed(3)})`;
-        ctx.fillRect(x * px, y * px, px + 0.5, px + 0.5);
-      }
+  for (let y = 0; y < H * SUB; y++) for (let x = 0; x < W * SUB; x++) {
+    const k = grid.at(x, y);
+    let tone = 0;
+    if (k === 'sea' || k === 'lake') tone = (x * 3 + y * 5) % 11 === 0 ? 1 : 0;
+    else {
+      // light on slopes facing the north-west, shade on the far side; a checker between
+      const sl = (grid.hi(x + 1, y + 1) - grid.hi(x - 1, y - 1)) * 4;
+      tone = sl > 0.16 ? 1 : sl < -0.16 ? 2 : sl > 0.07 ? ((x + y) % 2 ? 1 : 0) : sl < -0.07 ? ((x + y) % 2 ? 2 : 0) : 0;
     }
+    dot(ctx, x * px, y * px, px, px, TONE[k][tone]);
   }
-  // the shore: a pale line where land meets the sea
-  ctx.fillStyle = 'rgba(214,200,150,0.55)';
-  for (let y = 0; y < H * SUB; y++) {
-    for (let x = 0; x < W * SUB; x++) {
-      if (wet(x, y)) continue;
-      if (wet(x + 1, y) || wet(x - 1, y) || wet(x, y + 1) || wet(x, y - 1)) ctx.fillRect(x * px, y * px, px + 0.5, px + 0.5);
-    }
+  // the shore: sand on the land's side, foam on the water's
+  for (let y = 0; y < H * SUB; y++) for (let x = 0; x < W * SUB; x++) {
+    const here = wet(x, y);
+    const edge = wet(x + 1, y) !== here || wet(x - 1, y) !== here || wet(x, y + 1) !== here || wet(x, y - 1) !== here;
+    if (!edge) continue;
+    if (!here) dot(ctx, x * px, y * px, px, px, '#e4d8a8');
+    else if ((x + y) % 2 === 0) dot(ctx, x * px, y * px, px, px, '#9fdde0');
   }
   // rivers, widening as they run
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const line of flows) {
-    for (let i = 1; i < line.length; i++) {
-      const w = 2 + Math.min(3.5, i / 30);
-      const [ax, ay] = line[i - 1];
-      const [bx, by] = line[i];
-      ctx.strokeStyle = '#2f5878';
-      ctx.lineWidth = w + 1.6;
-      ctx.beginPath(); ctx.moveTo(ax * CELL, ay * CELL); ctx.lineTo(bx * CELL, by * CELL); ctx.stroke();
-    }
-    for (let i = 1; i < line.length; i++) {
-      const w = 2 + Math.min(3.5, i / 30);
-      const [ax, ay] = line[i - 1];
-      const [bx, by] = line[i];
-      ctx.strokeStyle = '#5d93b5';
-      ctx.lineWidth = w;
-      ctx.beginPath(); ctx.moveTo(ax * CELL, ay * CELL); ctx.lineTo(bx * CELL, by * CELL); ctx.stroke();
-    }
+  for (const line of flows) for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1];
+    const [bx, by] = line[i];
+    pline(ctx, ax * CELL, ay * CELL, bx * CELL, by * CELL, '#4c93ad', i > 40 ? 3 : 2);
+  }
+  for (const line of flows) for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1];
+    const [bx, by] = line[i];
+    pline(ctx, ax * CELL, ay * CELL, bx * CELL, by * CELL, '#6fb3c4', i > 40 ? 2 : 1);
   }
   // what grows and stands on each cell, top row first so nearer things overlap further ones
-  const peaks: [number, number, number][] = [];
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const k = land[y * W + x];
-      const r = (n: number): number => hash32(seed, 778, x, y, n) / 4294967296;
-      const px = x * CELL;
-      const py = y * CELL;
-      if (k === 'forest') {
-        for (let t = 0; t < 4; t++) {
-          const tx = px + 2 + r(t) * (CELL - 4);
-          const ty = py + 3 + r(t + 9) * (CELL - 5);
-          ctx.fillStyle = 'rgba(0,0,0,0.22)';
-          ctx.beginPath(); ctx.ellipse(tx + 1, ty + 2, 3.4, 2.2, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = r(t + 20) > 0.5 ? '#3f6a37' : '#4b7a3e';
-          ctx.beginPath(); ctx.arc(tx, ty, 3.1, 0, Math.PI * 2); ctx.fill();
-        }
-      } else if (k === 'hills') {
-        ctx.strokeStyle = 'rgba(70,55,35,0.55)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(px + 5 + r(1) * 4, py + 10, 4, Math.PI * 1.1, Math.PI * 1.9);
-        ctx.stroke();
-      } else if (k === 'mount') {
-        peaks.push([px + CELL / 2 + (r(2) - 0.5) * 6, py + CELL - 2, 0.8 + r(5) * 0.5]);
-      } else if (k === 'marsh') {
-        ctx.strokeStyle = 'rgba(40,60,45,0.6)';
-        ctx.lineWidth = 1;
-        for (let t = 0; t < 2; t++) {
-          const tx = px + 3 + r(t) * (CELL - 6);
-          const ty = py + 6 + r(t + 4) * (CELL - 8);
-          ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx - 1, ty - 4); ctx.moveTo(tx + 2, ty); ctx.lineTo(tx + 3, ty - 3); ctx.stroke();
-        }
-      } else if (k === 'sea' && r(3) > 0.82) {
-        ctx.strokeStyle = 'rgba(200,225,240,0.25)';
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.arc(px + 7, py + 9, 3, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-      }
-    }
-  }
-  // mountain ranges: peaks drawn back to front, the snow on the tallest
-  for (const [mx, base, sz] of peaks) {
-    const hgt = 15 * sz;
-    const half = 9 * sz;
-    ctx.fillStyle = '#6e6a63';
-    ctx.beginPath(); ctx.moveTo(mx - half, base); ctx.lineTo(mx, base - hgt); ctx.lineTo(mx + half, base); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#a7a39a';
-    ctx.beginPath(); ctx.moveTo(mx, base - hgt); ctx.lineTo(mx + half, base); ctx.lineTo(mx + 2 * sz, base); ctx.closePath(); ctx.fill();
-    if (sz > 1) {
-      ctx.fillStyle = '#eef0f2';
-      ctx.beginPath(); ctx.moveTo(mx - 3 * sz, base - hgt + 5 * sz); ctx.lineTo(mx, base - hgt); ctx.lineTo(mx + 3 * sz, base - hgt + 5 * sz); ctx.closePath(); ctx.fill();
-    }
+  const TREE = ['.g.', 'ggh', 'dgg', '.t.'];
+  const PINE = ['.g.', '.g.', 'dgh', '.t.'];
+  const PEAK = ['...w...', '..wkd..', '..kkd..', '.kkkdd.', '.kkkddd', 'kkkkddd'];
+  const BIG = ['....w....', '...wwd...', '...wkd...', '..kkkdd..', '..kkkdd..', '.kkkkddd.', '.kkkkdddd', 'kkkkkdddd'];
+  const pal = { g: '#2f7350', h: '#46906a', d: '#235a42', t: '#3b2a34', k: '#84767f', w: '#f1ead6' } as Record<string, string>;
+  const mpal = { k: '#b3a7ad', d: '#6b5d68', w: '#f1ead6' } as Record<string, string>;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = land[y * W + x];
+    const r = (n: number): number => hash32(seed, 778, x, y, n) / 4294967296;
+    const cx = x * CELL;
+    const cy = y * CELL;
+    if (k === 'forest') {
+      for (let t = 0; t < 2; t++) stamp(ctx, cx + 1 + Math.floor(r(t) * 4), cy + 3 + Math.floor(r(t + 9) * 3), r(t + 20) > 0.6 ? PINE : TREE, pal);
+    } else if (k === 'hills') {
+      const hx = cx + 1 + Math.floor(r(1) * 2);
+      dot(ctx, hx + 1, cy + 2, 3, 1, '#7d8458'); dot(ctx, hx, cy + 3, 1, 1, '#7d8458'); dot(ctx, hx + 4, cy + 3, 1, 1, '#7d8458');
+    } else if (k === 'mount') {
+      stamp(ctx, cx + 3 + Math.floor((r(2) - 0.5) * 3), cy + 5, r(5) > 0.55 ? BIG : PEAK, mpal);
+    } else if (k === 'marsh') {
+      const mx = cx + 1 + Math.floor(r(0) * 3);
+      dot(ctx, mx, cy + 2, 1, 2, '#3f6b52'); dot(ctx, mx + 2, cy + 3, 1, 2, '#3f6b52');
+    } else if (k === 'sea' && r(3) > 0.86) dot(ctx, cx + 1, cy + 3, 3, 1, '#7fb6d6');
   }
 }
 
@@ -298,25 +302,23 @@ function spreadLabels(box: HTMLElement): void {
   els.forEach((e, k) => { if (r[k].dy) e.style.marginTop = `${Math.round(r[k].dy)}px`; });
 }
 
+/** A small dark plate with a picture on it (the seals on the roads, the swords of a war). */
+function plate(ctx: CanvasRenderingContext2D, x: number, y: number, rows: string[], pal: Record<string, string>): void {
+  x = Math.round(x); y = Math.round(y);
+  dot(ctx, x - 5, y - 5, 11, 11, INK);
+  dot(ctx, x - 4, y - 4, 9, 9, '#2b2132');
+  stamp(ctx, x, y + 3, rows, pal);
+}
+
 /** Two colonies at war: a red dashed line, crossed swords at the middle. */
 function warLine(ctx: CanvasRenderingContext2D, a: WorldSite, b: WorldSite): void {
   const ax = a.x * CELL + CELL / 2;
   const ay = a.y * CELL + CELL / 2;
   const bx = b.x * CELL + CELL / 2;
   const by = b.y * CELL + CELL / 2;
-  ctx.strokeStyle = 'rgba(239,68,68,0.85)';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([10, 6]);
-  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-  ctx.setLineDash([]);
-  const mx = (ax + bx) / 2;
-  const my = (ay + by) / 2;
-  ctx.fillStyle = 'rgba(20,12,10,0.85)';
-  ctx.beginPath(); ctx.arc(mx, my, 9, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#f3d0c8';
-  ctx.lineWidth = 2;
-  ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(mx - 5, my + 5); ctx.lineTo(mx + 5, my - 5); ctx.moveTo(mx + 5, my + 5); ctx.lineTo(mx - 5, my - 5); ctx.stroke();
+  pline(ctx, ax, ay, bx, by, INK, 3, 4, 3);
+  pline(ctx, ax, ay, bx, by, '#ee6a5c', 1, 4, 3);
+  plate(ctx, (ax + bx) / 2, (ay + by) / 2, ['s.....s', '.s...s.', '..s.s..', '...s...', '..s.s..', '.h...h.', 'h.....h'], { s: '#f1ead6', h: '#e9c45a' });
 }
 
 /** The line a road takes between two places: its two ends and the point it bends toward (the same whichever end is named first). */
@@ -351,154 +353,73 @@ function tieSeals(ctx: CanvasRenderingContext2D, seed: number, a: WorldSite, b: 
   if (!kinds.length) return;
   const mid = alongRoad(seed, a, b, 0.5);
   kinds.forEach((k, n) => {
-    const x = mid.x + (n - (kinds.length - 1) / 2) * 23;
+    const x = mid.x + (n - (kinds.length - 1) / 2) * 12;
     const y = mid.y;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(1.35, 1.35);
-    ctx.translate(-x, -y);
-    ctx.fillStyle = 'rgba(20,14,10,0.85)';
-    ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 1.6;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    if (k === 'trade') {
-      ctx.fillStyle = '#e8c75a';
-      ctx.beginPath(); ctx.arc(x, y, 4.6, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#8a6a1a';
-      ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.stroke();
-    } else if (k === 'ally') {
-      ctx.fillStyle = '#7c9cff';
-      ctx.beginPath(); ctx.moveTo(x - 4.4, y - 4.6); ctx.lineTo(x + 4.4, y - 4.6); ctx.lineTo(x + 4.4, y); ctx.quadraticCurveTo(x + 3.6, y + 4.6, x, y + 5.6); ctx.quadraticCurveTo(x - 3.6, y + 4.6, x - 4.4, y); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#e6ecff';
-      ctx.beginPath(); ctx.moveTo(x, y - 3.4); ctx.lineTo(x, y + 3.6); ctx.moveTo(x - 3, y - 0.6); ctx.lineTo(x + 3, y - 0.6); ctx.stroke();
-    } else if (k === 'kin') {
-      ctx.strokeStyle = '#f59ab4';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.arc(x - 1.8, y, 3.2, 0, Math.PI * 2); ctx.stroke();
-      ctx.beginPath(); ctx.arc(x + 1.8, y, 3.2, 0, Math.PI * 2); ctx.stroke();
-    } else {
+    if (k === 'trade') plate(ctx, x, y, ['..ggg..', '.gyyyg.', 'gyygyyg', 'gygggyg', 'gyygyyg', '.gyyyg.', '..ggg..'], { g: '#b98a2a', y: '#e9c45a' });
+    else if (k === 'ally') plate(ctx, x, y, ['bbbbbbb', 'bwwlwwb', 'bwwlwwb', 'blllllb', 'bwwlwwb', '.bwlwb.', '..bbb..'], { b: '#3f5fae', w: '#7c9cff', l: '#e6ecff' });
+    else if (k === 'kin') plate(ctx, x, y, ['.......', '.pp.pp.', 'p..p..p', 'p..p..p', 'p..p..p', '.pp.pp.', '.......'], { p: '#f59ab4' });
+    else {
       // a chest, and an arrow toward the town that is paid
       const to = t.trib === a.id ? b : a;
       const from = to === a ? b : a;
-      const dir = to.x === from.x ? 0 : to.x > from.x ? 1 : -1;
-      ctx.fillStyle = '#b98be0';
-      ctx.fillRect(x - 4, y - 2.4, 8, 5.6);
-      ctx.fillStyle = '#8a5ab8';
-      ctx.fillRect(x - 4, y - 3.6, 8, 2);
-      ctx.strokeStyle = '#f0e2ff';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath(); ctx.moveTo(x - 2.6 * dir, y + 0.6); ctx.lineTo(x + 2.6 * dir, y + 0.6); if (dir) { ctx.moveTo(x + 2.6 * dir, y + 0.6); ctx.lineTo(x + 0.6 * dir, y - 1.2); ctx.moveTo(x + 2.6 * dir, y + 0.6); ctx.lineTo(x + 0.6 * dir, y + 2.4); } ctx.stroke();
+      const right = to.x >= from.x;
+      plate(ctx, x, y, ['.......', '.ddddd.', 'dlllllld'.slice(0, 7), 'dpppppd', 'dppyppd', 'dpppppd', '.......'], { d: '#5a3d6a', l: '#d9b8f0', p: '#b98be0', y: '#e9c45a' });
+      dot(ctx, x + (right ? 6 : -8), y, 3, 1, '#f1ead6');
+      dot(ctx, x + (right ? 7 : -7), y - 1, 1, 3, '#f1ead6');
     }
-    ctx.restore();
   });
 }
 
 /** Someone on the road: a caravan's carts, a tribute cart, an envoy or knights on horseback, a bridal cart. */
 function traveller(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, k: string, bob: number): void {
-  ctx.save();
-  ctx.translate(x, y - 4 + bob);
-  ctx.scale(dx * 1.5, 1.5);
-  ctx.lineCap = 'round';
-  const cart = (cx: number, body: string, cover: string): void => {
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath(); ctx.ellipse(cx, 4.6, 7, 2, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = body;
-    ctx.fillRect(cx - 5.5, -1.5, 10, 4.4);
-    ctx.fillStyle = cover;
-    ctx.beginPath(); ctx.moveTo(cx - 5.5, -1.5); ctx.quadraticCurveTo(cx - 0.5, -8.5, cx + 4.5, -1.5); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#2a1d12';
-    ctx.beginPath(); ctx.arc(cx - 3.4, 3.6, 2, 0, Math.PI * 2); ctx.arc(cx + 2.6, 3.6, 2, 0, Math.PI * 2); ctx.fill();
-    // the ox in front
-    ctx.fillStyle = '#8a6a4a';
-    ctx.beginPath(); ctx.ellipse(cx + 9, 1.4, 3.6, 2.4, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(cx + 12.6, 0.2, 1.7, 0, Math.PI * 2); ctx.fill();
-  };
-  const horse = (cx: number, coat: string, flag: string, lance: boolean): void => {
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath(); ctx.ellipse(cx, 4.8, 5.4, 1.8, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = coat;
-    ctx.beginPath(); ctx.ellipse(cx, 1, 4.6, 2.6, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(cx + 4.8, -1.6, 1.9, 0, Math.PI * 2); ctx.fill();
-    ctx.fillRect(cx - 3.4, 2.4, 1.2, 2.8); ctx.fillRect(cx + 2.2, 2.4, 1.2, 2.8);
-    ctx.fillStyle = '#d9dee6';
-    ctx.beginPath(); ctx.arc(cx - 0.4, -3.4, 2.2, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#e9dcc0';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath(); ctx.moveTo(cx - 2.4, -2); ctx.lineTo(cx - 2.4, lance ? -13 : -11.5); ctx.stroke();
-    ctx.fillStyle = flag;
-    ctx.beginPath(); ctx.moveTo(cx - 2.4, lance ? -13 : -11.5); ctx.lineTo(cx + 3.6, lance ? -11.6 : -10); ctx.lineTo(cx - 2.4, lance ? -10.2 : -8); ctx.closePath(); ctx.fill();
-  };
-  if (k === 'caravan') { cart(-9, '#7a5434', '#e3d6b4'); cart(8, '#7a5434', '#cbbf9e'); }
+  const flip = dx < 0;
+  const at = (off: number): number => x + (flip ? -off : off);
+  const cart = (off: number, body: string, cover: string): void => stamp(ctx, at(off), y + 2 + bob, ['.cccc....', 'cccccc...', 'bbbbbb.oo', 'bbbbbboooo', '.k..k.o.o'].map((r) => r.slice(0, 9)), { c: cover, b: body, o: '#8c6764', k: INK }, flip);
+  const horse = (off: number, coat: string, flag: string): void => stamp(ctx, at(off), y + 2 + bob, ['.ff....', '.f.....', '.pr....', '.rr.hh.', 'hhhhhh.', 'hhhhh..', 'h...h..'], { f: flag, p: '#693b4e', r: '#d7d7bd', h: coat }, flip);
+  if (k === 'caravan') { cart(-6, '#8c6764', '#ebe3cc'); cart(6, '#8c6764', '#d7d7bd'); }
   else if (k === 'tribute') cart(0, '#5a3d6a', '#b98be0');
-  else if (k === 'bride') { horse(-11, '#6a4a30', '#f59ab4', false); cart(4, '#8a2a3a', '#f8d6e2'); }
-  else if (k === 'envoy') horse(0, '#d9d2c2', '#2f7a4a', false);
-  else if (k === 'relief') { horse(-7, '#3a3028', '#7c9cff', true); horse(4, '#6a4a30', '#7c9cff', true); }
-  else { horse(-6, '#6a4a30', '#e2574c', true); horse(5, '#3a3028', '#e2574c', true); }
-  ctx.restore();
+  else if (k === 'bride') { horse(-7, '#693b4e', '#f59ab4'); cart(4, '#8c3a3a', '#f8d6e2'); }
+  else if (k === 'envoy') horse(0, '#d7d7bd', '#3f8a5e');
+  else if (k === 'relief') { horse(-5, '#532a41', '#7c9cff'); horse(4, '#693b4e', '#7c9cff'); }
+  else { horse(-5, '#693b4e', '#ee6a5c'); horse(4, '#532a41', '#ee6a5c'); }
 }
 
-/** A dirt road that wanders a little between two places (faded when either end is abandoned). */
+/** A dirt road that wanders a little between two places (thinner when either end is abandoned). */
 function road(ctx: CanvasRenderingContext2D, seed: number, a: WorldSite, b: WorldSite): void {
-  ctx.globalAlpha = a.dead || b.dead ? 0.4 : 1;
-  const { ax, ay, mx, my, bx, by } = roadLine(seed, a, b);
-  ctx.strokeStyle = 'rgba(60,45,30,0.6)';
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(mx, my, bx, by); ctx.stroke();
-  ctx.strokeStyle = '#d6c294';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([5, 3]);
-  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(mx, my, bx, by); ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 1;
+  const l = roadLine(seed, a, b);
+  if (a.dead || b.dead) { pcurve(ctx, l, '#b9ad8f', 1, 1, 3); return; }
+  pcurve(ctx, l, '#8c7a5c', 2);
+  pcurve(ctx, l, '#e4d8a8', 1, 2, 2);
 }
 
-/** A colony: a cluster of roofs that grows with its people, or a broken ring of stones if abandoned. */
+/** A colony: a cluster of roofs that grows with its people, or a ring of stones if abandoned. */
 function settlement(ctx: CanvasRenderingContext2D, s: WorldSite, here: boolean, mine: boolean): void {
-  ctx.save();
-  // drawn for 20-pixel cells: scaled to the map's
-  ctx.translate(s.x * CELL + CELL / 2, s.y * CELL + CELL / 2);
-  ctx.scale(K, K);
-  const cx = 0;
-  const cy = 0;
+  const cx = Math.round(s.x * CELL + CELL / 2);
+  const cy = Math.round(s.y * CELL + CELL / 2);
   if (here || mine) {
-    ctx.fillStyle = here ? 'rgba(124,140,255,0.28)' : 'rgba(165,176,255,0.18)';
-    ctx.beginPath(); ctx.arc(cx, cy, 26, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = here ? '#7c8cff' : '#a5b0ff';
-    ctx.lineWidth = 2;
-    ctx.setLineDash(mine && !here ? [4, 3] : []);
-    ctx.beginPath(); ctx.arc(cx, cy, 26, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
+    // a square of gold round the town on screen; dashes round your own
+    const R = 10;
+    const col = here ? '#e9c45a' : '#f1ead6';
+    for (const [x0, y0, x1, y1] of [[-R + 2, -R, R - 2, -R], [-R + 2, R, R - 2, R], [-R, -R + 2, -R, R - 2], [R, -R + 2, R, R - 2]]) {
+      pline(ctx, cx + x0, cy + y0, cx + x1, cy + y1, INK, 3);
+      pline(ctx, cx + x0, cy + y0, cx + x1, cy + y1, col, 1, here ? 0 : 2, here ? 0 : 2);
+    }
   }
   if (s.dead) {
-    ctx.fillStyle = '#6a6458';
-    for (let k = 0; k < 7; k++) {
-      const a = (k / 7) * Math.PI * 2;
-      ctx.fillRect(cx + Math.cos(a) * 9 - 2, cy + Math.sin(a) * 9 - 2, 4, 4);
-    }
-    ctx.restore();
+    for (const [dx, dy] of [[-4, -2], [0, -4], [4, -2], [5, 2], [1, 4], [-3, 3]]) { dot(ctx, cx + dx - 1, cy + dy - 1, 3, 3, INK); dot(ctx, cx + dx, cy + dy, 1, 1, '#9e919a'); }
     return;
   }
-  const n = Math.max(2, Math.min(9, Math.round(s.pop / 4)));
-  const spots: [number, number][] = [[0, 0], [-9, -5], [9, -4], [-7, 7], [8, 7], [0, -11], [-13, 2], [13, 2], [0, 12]];
-  ctx.fillStyle = 'rgba(80,65,40,0.45)';
-  ctx.beginPath(); ctx.ellipse(cx, cy + 2, 19, 15, 0, 0, Math.PI * 2); ctx.fill();
-  for (let k = 0; k < n; k++) {
-    const [dx, dy] = spots[k];
-    const x = cx + dx;
-    const y = cy + dy;
-    const big = k === 0;
-    const w = big ? 12 : 8;
-    const h = big ? 8 : 6;
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(x - w / 2 + 1, y - h / 2 + 2, w, h);
-    ctx.fillStyle = '#d9c9a3';
-    ctx.fillRect(x - w / 2, y - h / 2, w, h);
-    ctx.fillStyle = big ? '#8a4a32' : '#9a5a3a';
-    ctx.beginPath(); ctx.moveTo(x - w / 2 - 1, y - h / 2 + 1); ctx.lineTo(x, y - h / 2 - (big ? 6 : 4)); ctx.lineTo(x + w / 2 + 1, y - h / 2 + 1); ctx.closePath(); ctx.fill();
+  const n = Math.max(2, Math.min(7, Math.round(s.pop / 6)));
+  const spots: [number, number][] = [[0, 1], [-5, -2], [5, -1], [-4, 4], [5, 5], [0, -5], [-8, 2]];
+  const HOUSE = ['..r..', '.rrr.', 'rrRRR', 'kwwkk', 'kwdkk'];
+  const HALL = ['...r...', '..rrr..', '.rrrRR.', 'rrrrRRR', 'kwwwkkk', 'kwdwkkk'];
+  const order = spots.slice(0, n).map((p, k) => ({ p, k })).sort((a, b) => a.p[1] - b.p[1]);
+  for (const { p, k } of order) {
+    const rows = k === 0 ? HALL : HOUSE;
+    const x = cx + p[0], y = cy + p[1] + 2;
+    dot(ctx, x - (rows[0].length >> 1) - 1, y - 1, rows[0].length + 2, 3, INK);
+    stamp(ctx, x, y, rows, { r: k % 3 === 2 ? '#5d6a87' : '#c95a45', R: k % 3 === 2 ? '#444d66' : '#8c3a3a', w: '#ebe3cc', k: '#cfc3a8', d: '#532a41' });
   }
-  ctx.restore();
 }
 
 const TRIP_WORD: Record<string, string> = { caravan: 'A caravan', tribute: 'A tribute cart', envoy: 'An envoy', knights: 'Knights', relief: 'Riders', bride: 'A bridal party' };
@@ -558,7 +479,7 @@ export class WorldView {
     // names over the map, as links, placed where the canvas puts the colonies
     // a colony founded on a ruin stands on the same spot: only the living one is named
     const named = sites.filter((s) => !s.dead || !sites.some((o) => !o.dead && o.x === s.x && o.y === s.y));
-    const labels = named.map((s) => `<button class="wlabel${s.id === here ? ' here' : ''}${s.dead ? ' dead' : ''}" data-c="${s.id}" style="left:${(((s.x + 0.5) / W) * 100).toFixed(2)}%;top:${((((s.y + 0.5) * CELL + 14) / (H * CELL)) * 100).toFixed(2)}%">${esc(s.name)}</button>`).join('');
+    const labels = named.map((s) => `<button class="wlabel${s.id === here ? ' here' : ''}${s.dead ? ' dead' : ''}" data-c="${s.id}" style="left:${(((s.x + 0.5) / W) * 100).toFixed(2)}%;top:${((((s.y + 0.5) * CELL + 12) / (H * CELL)) * 100).toFixed(2)}%">${esc(s.name)}</button>`).join('');
     this.el.innerHTML = `<div class="wbox panel"><div class="whead"><b>The Hollow Lands</b><span>${sites.filter((s) => !s.dead).length} colonies</span><button class="icon" data-x title="Close" aria-label="Close">&times;</button></div><div class="wmapbox"><canvas class="wmap" width="${W * CELL}" height="${H * CELL}"></canvas><canvas class="wtrips" width="${W * CELL}" height="${H * CELL}" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none"></canvas>${labels}</div>${ties.length || pacts?.trips.length ? '<div class="hint wkey" style="margin:8px 2px 0">On the roads: a coin for a trade agreement, a shield for an alliance, rings for a marriage between houses, a chest for tribute (the arrow points to the town that is paid). Carts and riders are caravans, envoys and knights on their way. <span class="wnow"></span></div>' : ''}<div class="wlist">${rows}</div></div>`;
     const canvas = this.el.querySelector('canvas') as HTMLCanvasElement;
     const ctx = canvas.getContext('2d');
@@ -588,24 +509,24 @@ export class WorldView {
       const th = pacts?.tourney ? by.get(pacts.tourney.host) : undefined;
       if (th && !th.dead) {
         const x = th.x * CELL + CELL / 2;
-        const y = th.y * CELL + CELL / 2 - 16;
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = '#2a1d12';
-        ctx.lineWidth = 3.4;
-        ctx.beginPath(); ctx.moveTo(x - 8, y + 6); ctx.lineTo(x + 8, y - 7); ctx.moveTo(x + 8, y + 6); ctx.lineTo(x - 8, y - 7); ctx.stroke();
-        ctx.strokeStyle = '#f3ead6';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.moveTo(x - 8, y + 6); ctx.lineTo(x + 8, y - 7); ctx.moveTo(x + 8, y + 6); ctx.lineTo(x - 8, y - 7); ctx.stroke();
-        ctx.fillStyle = '#e2574c';
-        ctx.beginPath(); ctx.moveTo(x + 8, y - 7); ctx.lineTo(x + 14, y - 5); ctx.lineTo(x + 8, y - 2.4); ctx.closePath(); ctx.fill();
-        ctx.beginPath(); ctx.moveTo(x - 8, y - 7); ctx.lineTo(x - 14, y - 5); ctx.lineTo(x - 8, y - 2.4); ctx.closePath(); ctx.fill();
+        const y = th.y * CELL + CELL / 2 - 12;
+        pline(ctx, x - 5, y + 5, x + 5, y - 5, INK, 3); pline(ctx, x + 5, y + 5, x - 5, y - 5, INK, 3);
+        pline(ctx, x - 5, y + 5, x + 5, y - 5, '#f1ead6', 1); pline(ctx, x + 5, y + 5, x - 5, y - 5, '#f1ead6', 1);
+        dot(ctx, x + 5, y - 7, 4, 3, '#ee6a5c'); dot(ctx, x - 9, y - 7, 4, 3, '#ee6a5c');
       }
-      // a dark edge, like an old map
-      const g = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, canvas.height * 0.35, canvas.width / 2, canvas.height / 2, canvas.width * 0.62);
-      g.addColorStop(0, 'rgba(0,0,0,0)');
-      g.addColorStop(1, 'rgba(10,8,5,0.45)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // a dark frame, like the game's own panels
+      dot(ctx, 0, 0, canvas.width, 2, INK); dot(ctx, 0, canvas.height - 2, canvas.width, 2, INK); dot(ctx, 0, 0, 2, canvas.height, INK); dot(ctx, canvas.width - 2, 0, 2, canvas.height, INK);
+    }
+    // shown at a whole number of screen pixels to each map pixel, as big as will fit (never blurred)
+    const mapBox = this.el.querySelector<HTMLElement>('.wmapbox');
+    if (mapBox) {
+      const fit = (): void => {
+        const room = (mapBox.parentElement?.clientWidth ?? 0) - 32;
+        const k = Math.max(1, Math.floor(room / (W * CELL)));
+        mapBox.style.width = room >= W * CELL ? `${W * CELL * k}px` : '100%';
+      };
+      this.el.classList.remove('hidden');
+      fit();
     }
     this.el.classList.remove('hidden');
     const box = this.el.querySelector<HTMLElement>('.wmapbox');

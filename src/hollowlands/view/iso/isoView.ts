@@ -45,7 +45,7 @@ const isWall = (s: number): boolean => s === B.FENCE || s === B.LOWWALL;
 const isHeavy = (s: number): boolean => s === B.WALL_STONE || s === B.WALL_WOOD;
 /** The town wall, the palisade and the castle's walls: drawn from the wall kit by syncWalls, not per tile. */
 const isRing = (s: number): boolean => s === B.PALISADE || s === B.CWALL || s === B.CTOWER || s === B.GATE || s === B.RUBBLE;
-const FONT = 'Inter, system-ui, sans-serif';
+const FONT = "'Pixelify Sans', ui-monospace, monospace";
 
 // Sky colour through the day: [hour, r, g, b, darkness] (as the classic view)
 const SKY: number[][] = [
@@ -221,6 +221,8 @@ export class IsoView {
     parent.appendChild(this.app.canvas);
     this.app.canvas.style.imageRendering = 'pixelated';
     await this.art.load();
+    // (the names on the map are drawn once: the pixel face must be in before they are)
+    try { await Promise.race([document.fonts.load("600 12px 'Pixelify Sans'"), new Promise((r) => setTimeout(r, 1500))]); } catch { /* the fallback face will do */ }
     this.ground.art = this.art;
     // whole device pixels per art pixel, plus a half step at the far end for seeing the whole town
     this.zooms = [...new Set([0.5, ...[1, 2, 3, 4, 6, 8, 10, 12].map((k) => k / this.res)])].filter((z) => z >= 0.5 && z <= 8).sort((a, b) => a - b);
