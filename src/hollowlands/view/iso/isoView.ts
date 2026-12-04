@@ -1122,6 +1122,7 @@ export class IsoView {
       if (a.k === 'work' && verb && !this.standIn(this.c, p, fig) && (trade ? a.w === PROFS[p.prof].work : true)) pic = loop(verb);
       else if (a.k === 'play' && base.startsWith('child')) pic = loop('work-playing');
       else if ((a.k === 'music' || a.k === 'perform') && base === 'bard') pic = loop('work-playing');
+      else if ((a.k === 'music' || a.k === 'perform') && fig.startsWith('custom/')) pic = loop('work-own');
       else if ((a.k === 'relax' || a.k === 'idle' || a.k === 'rest') && base.startsWith('elder')) pic = loop('work-resting');
       else if (SITTING.has(a.k)) pic = once('sit');
       if (pic) return { pic, lying: false };

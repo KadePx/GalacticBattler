@@ -15,6 +15,7 @@ export const RACE_SET: Partial<Record<RaceK, string>> = { dwarf: 'dwarf', elf: '
  */
 export const CUSTOM_LOOKS: Record<string, string> = {
   '2c1:66': 'custom/look-1', // Meric Goodbough of Fallowcross: a snow leopard with a frost blade (look request 1)
+  '2c7:99': 'custom/look-2', // Dirty Dan of Ravenhaven: a bald travelling bard, lute on his back (look request 2)
 };
 
 /** The custom figure for a colonist of a town, if they have one. */
