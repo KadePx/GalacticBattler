@@ -27,6 +27,8 @@ export interface Game {
   link?: { label: string; href: string }; // or a small link beside the button
   src?: string[]; // code outside <slug>/, for the sitemap date
   changefreq?: string;
+  card?: boolean; // false: live (built, in the sitemap) but no homepage card, e.g. the dailies under the daily hub
+  hub?: boolean; // a page of other games, not a game: kept out of the game list and structured data
 }
 
 export interface Manifest {
@@ -74,7 +76,7 @@ function card(g: Game): string {
 
 function section(m: Manifest, id: string): string {
   const s = m.sections.find((x) => x.id === id)!;
-  const games = m.games.filter((g) => g.section === id && g.status === 'live');
+  const games = m.games.filter((g) => g.section === id && g.status === 'live' && g.card !== false);
   if (!games.length) return '';
   return `<section class="group">
         <h2 class="gh2">${esc(s.heading)}</h2>${s.sub ? `\n        <p class="gsub">${esc(s.sub)}</p>` : ''}
@@ -151,7 +153,7 @@ export function siteManifest(root: string): Plugin {
       handler(html, ctx) {
         if (resolve(ctx.filename) !== resolve(root, 'index.html')) return html;
         const m = readManifest(root);
-        const live = m.games.filter((g) => g.status === 'live');
+        const live = m.games.filter((g) => g.status === 'live' && !g.hub);
         const parts = live.map((g) => ({ '@type': 'VideoGame', name: g.name, url: `${SITE}/${g.slug}/` }));
         return html
           .replace(/<!-- games:([\w-]+) -->/g, (_, id: string) => section(m, id))
