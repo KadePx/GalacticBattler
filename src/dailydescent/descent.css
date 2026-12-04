@@ -3,7 +3,7 @@ body { background: radial-gradient(ellipse at 50% 0%, #2a1d12 0%, #120d09 55%, #
 .dd { width: min(880px, 100%); margin: 0 auto; }
 
 /* health and kit */
-.dd-top { padding: 4px 0 12px; }
+.dd-top { position: relative; padding: 4px 0 12px; }
 .dd-hp {
   position: relative; height: 26px; border-radius: 99px; overflow: hidden; max-width: 460px; margin: 0 auto 8px;
   background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 120, 100, 0.3);
@@ -60,10 +60,11 @@ body { background: radial-gradient(ellipse at 50% 0%, #2a1d12 0%, #120d09 55%, #
 .dd-result.good { color: #ffd98a; }
 .dd-potion { margin-top: 10px; font: inherit; font-size: 13px; background: none; border: 1px dashed rgba(255, 120, 120, 0.45); color: #ffb3a8; border-radius: 99px; padding: 5px 12px; cursor: pointer; }
 .dd-potion:disabled { opacity: 0.35; cursor: default; }
-.dd-float { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); font-weight: 800; font-size: 22px; pointer-events: none; animation: ddFloat 1.2s ease-out forwards; text-shadow: 0 2px 6px #000; }
-.dd-float.bad { color: #ff5a44; }
-.dd-float.gold { color: #ffd34d; top: 40px; }
-.dd-float.heal { color: #7dff9b; top: 40px; }
+/* numbers rise off the health bar, side by side, clear of the room's heading */
+.dd-float { position: absolute; z-index: 3; left: 50%; top: 0; transform: translateX(-50%); font-weight: 800; font-size: 22px; white-space: nowrap; pointer-events: none; animation: ddFloat 1.2s ease-out forwards; text-shadow: 0 2px 6px #000; }
+.dd-float.bad { color: #ff5a44; left: 30%; }
+.dd-float.gold { color: #ffd34d; left: 70%; }
+.dd-float.heal { color: #7dff9b; left: 50%; }
 
 /* the map */
 .dd-map { background: rgba(0, 0, 0, 0.22); border: 1px solid rgba(255, 220, 160, 0.1); border-radius: 14px; padding: 10px 10px 8px; }
@@ -112,7 +113,7 @@ button.dd-cell.next:hover { background: rgba(232, 163, 61, 0.22); }
 @keyframes ddLoom { 50% { transform: scale(1.06); filter: drop-shadow(0 0 18px rgba(255, 60, 30, 0.55)); } }
 @keyframes ddHit { 20% { transform: translateX(-8px); } 45% { transform: translateX(7px); } 70% { transform: translateX(-3px); } }
 @keyframes ddFlash { from { opacity: 1; } to { opacity: 0; } }
-@keyframes ddFloat { from { opacity: 1; transform: translate(-50%, 0) scale(1.15); } to { opacity: 0; transform: translate(-50%, -46px) scale(1); } }
+@keyframes ddFloat { from { opacity: 1; transform: translate(-50%, 0) scale(1.15); } to { opacity: 0; transform: translate(-50%, -26px) scale(1); } }
 @keyframes ddPulse { 50% { box-shadow: 0 0 12px rgba(232, 163, 61, 0.55); } }
 @keyframes ddLow { 50% { box-shadow: 0 0 14px rgba(255, 60, 40, 0.7); } }
 @keyframes ddBeat { 0%, 30%, 100% { transform: scale(1); } 12% { transform: scale(1.04); } 22% { transform: scale(1.015); } }

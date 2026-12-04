@@ -1,6 +1,6 @@
 // Daily Descent: the same ten-room dungeon for everyone today, map in full view. Pick a door at each
 // depth, deal with what's behind it, find what the boss fears, and climb out alive. Score is gold plus
-// 10 for every heart you keep, plus 100 for the boss. Rules live in ./sim.ts, words in ./text.ts.
+// 10 for every heart you keep, plus a bonus for killing the boss. Rules live in ./sim.ts, words in ./text.ts.
 import './descent.css';
 import { blip, buzz, currentDay, dayNum, link, loadDay, saveDay, stats } from '../daily/day';
 import { boardHtml, histHtml, me, nameFormHtml, wireNameForm } from '../daily/online';
@@ -8,9 +8,9 @@ import { markDone } from '../daily/trio';
 import { closeCard, muteButton, showCard } from '../daily/ui';
 import {
   type Ev, type Room, BOSS_BONUS, HP_POINTS, OFFER_HEAL, POTION_HEAL, RELICS, ROOMS,
-  act, blessChance, branches, chestTrap, fightBase, legal, lootOf, makeDungeon, over, replay, roomOf, score, searchChance, sneakChance, worth,
+  act, blessChance, has, branches, chestTrap, fightAvg, legal, lootOf, makeDungeon, over, replay, roomOf, score, searchChance, sneakChance, worth,
 } from './sim';
-import { KIND_ICON, KIND_NAME, chanceWord, deathWord, describe, line, shrineMood, situationText, threatWord, woundWord } from './text';
+import { KIND_ICON, KIND_NAME, chanceWord, deathWord, describe, itemHere, line, shrineMood, situationText, threatWord, woundWord } from './text';
 
 const GAME = 'daily-descent';
 const LAUNCH = '2026-12-04'; // puzzle #1 (UTC day)
@@ -52,7 +52,7 @@ function eventLine(ev: Ev): string {
   const dead = ev.hp <= 0;
   const x = {
     name: room?.name ?? '', boss: bossShort, item: boss.item, itemName: boss.itemName, dmg: ev.dmg, gold: ev.gold, heal: ev.heal, hp: ev.hp, short: ev.short,
-    ware: ev.a.startsWith('buy:') ? wareName(ev.a.slice(4)) : '',
+    ware: ev.a.startsWith('buy:') ? wareName(ev.a.slice(4)) : '', got: !!ev.got,
   };
   if (ev.kind === 'potion') return line('potion', ev.flavor, x);
   if (ev.kind === 'escape') return line('escape', ev.flavor, { ...x, gold: run.s.gold });
@@ -62,7 +62,7 @@ function eventLine(ev: Ev): string {
     case 'chest': key = ev.a === 'leave' ? 'leave-chest' : dead ? 'trapped-dead' : ev.tag; break;
     case 'trap': key = dead ? (ev.a === 'dash' ? 'dash-dead' : 'sprung-dead') : ev.tag; break;
     case 'spring': key = ev.a === 'dive' ? (dead ? 'leeches-dead' : ev.tag) : ev.a; break;
-    case 'shrine': key = ev.a === 'leave' ? 'leave-shrine' : ev.a === 'offer' ? 'offer' : dead ? 'wound-dead' : ev.tag; break;
+    case 'shrine': key = ev.a === 'leave' ? 'leave-shrine' : ev.a === 'offer' ? 'offer' : dead ? 'wound-dead' : ev.tag === 'tithe' && !ev.gold ? 'tithe-none' : ev.tag; break;
     case 'merchant': key = ev.a === 'leave' ? 'leave-merchant' : 'buy'; break;
     case 'boss': key = ev.a === 'flee' ? 'flee' : dead ? 'boss-dead' : ev.a === 'strike' ? 'boss-win' : run.s.item ? 'boss-item' : 'boss-hit'; break;
   }
@@ -153,7 +153,7 @@ function doorSub(room: Room): string {
   const s = run.s;
   const item = room.item ? ` · holds ${boss.item}` : '';
   switch (room.kind) {
-    case 'monster': return `⚔ ${room.power} · ${threatWord(fightBase(room, s))}${item}`;
+    case 'monster': return `⚔ ${room.power} · ${threatWord(fightAvg(room, s) + (has(s, 'greed') ? 1 : 0))}${item}`;
     case 'chest': return `gold, maybe a trap${item}`;
     case 'trap': return 'it will hurt; it might pay';
     case 'spring': return 'heal, bottle it, or dive for coins';
@@ -233,7 +233,7 @@ function roomHtml(fresh: string, cls: string): string {
   const s = run.s;
   const result = fresh ? `<div class="dd-result ${cls}">${esc(fresh)}</div>` : '';
   const potion = !over(s) && s.potions > 0
-    ? `<button class="dd-potion" data-a="potion" ${s.hp >= s.maxHp ? 'disabled' : ''}>🧪 Drink a potion (+${POTION_HEAL} ❤️)</button>` : '';
+    ? `<button class="dd-potion" data-a="potion" ${s.hp >= s.maxHp ? 'disabled' : ''}>🧪 Drink a potion (${s.hp >= s.maxHp ? 'full health' : `+${Math.min(POTION_HEAL, s.maxHp - s.hp)} ❤️`})</button>` : '';
   const btns = (opts: Opt[]) => opts.map((o) =>
     `<button data-a="${o.a}" class="${o.cls ?? ''}" ${o.disabled ? 'disabled' : ''}><b>${esc(o.label)}</b><small>${esc(o.hint)}${o.warn ? ` <span class="warn">${esc(o.warn)}</span>` : ''}</small></button>`).join('');
 
@@ -258,7 +258,7 @@ function roomHtml(fresh: string, cls: string): string {
   }
   const room = roomOf(dg, s);
   const isBoss = room.kind === 'boss';
-  const sit = situationText(room.kind, s.sa, s.sb);
+  const sit = [situationText(room.kind, s.sa, s.sb), room.item && !s.item ? itemHere(room.kind, boss.item, boss.itemName) : ''].filter(Boolean).join(' ');
   return `<div class="dd-room k-${room.kind}">
     <div class="dd-kick">Room ${s.depth + 1}${isBoss ? ' · the last' : ''}${room.item ? ` · holds the ${boss.item}` : ''}</div>
     <div class="dd-icon">${roomIcon(room)}</div>
@@ -270,9 +270,9 @@ function roomHtml(fresh: string, cls: string): string {
   </div>`;
 }
 
-function logHtml(skip: number): string {
+function logHtml(): string {
   const lines = run.events.map(eventLine).filter(Boolean);
-  const shown = lines.slice(0, lines.length - skip).slice(-5).reverse();
+  const shown = lines.slice(-6).reverse();
   return shown.length ? `<div class="dd-log"><div class="dd-map-h">So far</div>${shown.map((l) => `<p>${esc(l)}</p>`).join('')}</div>` : '';
 }
 
@@ -283,7 +283,7 @@ function updateHud() {
 
 let shownPct = (run.s.hp / run.s.maxHp) * 100;
 function render(fresh = '', cls = '') {
-  host.innerHTML = `<div class="dd">${statsHtml()}<div class="dd-cols"><div>${roomHtml(fresh, cls)}${logHtml(fresh ? 1 : 0)}</div>${mapHtml()}</div></div>`;
+  host.innerHTML = `<div class="dd">${statsHtml()}<div class="dd-cols"><div>${roomHtml(fresh, cls)}${logHtml()}</div>${mapHtml()}</div></div>`;
   // the health bar drains from where it was
   const bar = host.querySelector<HTMLElement>('.dd-hp i');
   const pct = Math.max(0, Math.min(100, (run.s.hp / run.s.maxHp) * 100));
@@ -300,7 +300,7 @@ function floater(text: string, kind: string) {
   const el = document.createElement('div');
   el.className = 'dd-float ' + kind;
   el.textContent = text;
-  host.querySelector('.dd-room')?.append(el);
+  host.querySelector('.dd-top')?.append(el);
   setTimeout(() => el.remove(), 1300);
 }
 
@@ -321,7 +321,7 @@ host.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-a]');
   if (!b || b.disabled) return;
   const a = b.dataset.a!;
-  if (a === 'card') { finish(); return; }
+  if (a === 'card') { clearTimeout(endTimer); finish(); return; }
   if (over(run.s)) return;
   if (!act(day, dg, run, a)) return;
   save.actions.push(a);
@@ -345,8 +345,9 @@ host.addEventListener('click', (e) => {
   if (ev.kind === 'escape' || run.s.boss) [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.16, 'triangle', 0.08), i * 110));
   if (!ev.dmg && !ev.gold && !ev.heal && ev.kind !== 'door') blip(440, 0.06, 'triangle', 0.07);
   heartbeat();
-  if (over(run.s)) setTimeout(finish, dead ? 1500 : 1100);
+  if (over(run.s)) endTimer = window.setTimeout(finish, dead ? 1500 : 1100);
 });
+let endTimer = 0;
 
 // ---------- the end ----------
 function shareText() {
@@ -382,7 +383,7 @@ function finish() {
     button: { label: 'Look at the map', onClick: closeCard },
   });
   const slot = card.querySelector<HTMLElement>('.dslot')!;
-  if (me().name) void post(slot);
+  if (me().name) void (posted ? showBoard(slot) : post(slot));
   else {
     slot.innerHTML = `<p class="dboard-note">Put your run on today's board, and see where everyone else fell</p>${nameFormHtml()}`;
     wireNameForm(slot, () => void post(slot));
@@ -408,6 +409,7 @@ interface BoardReply {
 }
 const fateIcon = (f: Fate) => (f.boss ? '👑' : f.died ? '💀' : '🏃');
 
+let posted = false;
 async function post(slot: HTMLElement) {
   slot.innerHTML = '<p class="dboard-note">Posting your run…</p>';
   const r = await api<{ rank: number; players: number }>('/api/descent', {
@@ -416,10 +418,15 @@ async function post(slot: HTMLElement) {
     body: JSON.stringify({ player: me().id, name: me().name, day, actions: save.actions }),
   });
   if ('error' in r && r.error !== 'day closed') {
-    slot.innerHTML = `<p class="dboard-note">Couldn't post your run (${r.error === 'offline' ? 'no connection' : esc(r.error)}). <a href="#" class="retry">Try again</a></p>`;
+    slot.innerHTML = `<p class="dboard-note">Couldn't post your run (${r.error === 'offline' ? 'no connection' : r.error === 'slow down' ? 'too many runs from here today' : esc(r.error)}). <a href="#" class="retry">Try again</a></p>`;
     slot.querySelector<HTMLAnchorElement>('.retry')!.onclick = (e) => { e.preventDefault(); void post(slot); };
     return;
   }
+  posted = true;
+  await showBoard(slot);
+}
+
+async function showBoard(slot: HTMLElement) {
   const b = await api<BoardReply>(`/api/descent?day=${day}&player=${me().id}`);
   if ('error' in b) { slot.innerHTML = ''; return; }
   const f = b.fates;
@@ -445,7 +452,7 @@ else if (!run.actions.length) {
   showCard({
     kicker: `Daily Descent #${num}`,
     title: 'How deep dare you go?',
-    html: `<p>Pick your doors, find what the boss fears, and climb out alive: you score your gold plus ${HP_POINTS} for every ❤️ you keep.</p>
+    html: `<p>Pick your doors, find what the boss fears, and climb out alive. You score your gold, plus ${HP_POINTS} for every ❤️ you keep, plus ${BOSS_BONUS} if you kill the boss. Die, and you score nothing.</p>
       <div class="dd-bosschip">${boss.icon} <b>${esc(boss.name)}</b> waits in room ${ROOMS} · fears ${boss.item}</div>`,
     button: { label: 'Descend', onClick: () => { closeCard(); [220, 165, 110].forEach((f, i) => setTimeout(() => blip(f, 0.2, 'sine', 0.1, -40), i * 140)); } },
   });

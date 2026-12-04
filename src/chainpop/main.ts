@@ -14,8 +14,9 @@ const GAME = 'chain-pop';
 const LAUNCH = '2026-12-04'; // puzzle #1 (UTC day)
 const ACCENT = '#ff5fa2';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const coarse = matchMedia('(pointer: coarse)').matches;
 
-interface Save { v: 2; taps: number[][]; counts: number[] }
+interface Save { v: 2; taps: number[][]; counts: number[]; posted?: boolean }
 
 const day = currentDay();
 const num = dayNum(day, LAUNCH);
@@ -27,7 +28,7 @@ const save: Save = loaded && loaded.v === 2 ? loaded : { v: 2, taps: [], counts:
 
 // ---------- par: the best line, worked out off the main thread ----------
 let par: Line | null = null;
-const parKey = `${GAME}-par:v2:${day}`;
+const parKey = `${GAME}-par:v3:${day}`; // bump when the rules or the search change
 const parReady: Promise<Line> = new Promise((done) => {
   const ok = (l: unknown): l is Line => {
     if (!l || typeof l !== 'object' || !Array.isArray((l as Line).taps)) return false;
@@ -76,6 +77,7 @@ const flashes: Flash[] = [];
 let kx = 0, ky = 0, kvx = 0, kvy = 0; // camera kick (a spring)
 let sounds: (() => void)[] = [];
 let onSettle: (() => void) | null = null;
+let swell = 0; // 1 while the rings grow after a tap, fading after: they glow so the growth is seen
 
 type Mode = 'intro' | 'play' | 'done' | 'line';
 let mode: Mode = 'intro';
@@ -89,7 +91,7 @@ function rebuild(taps: number[][]) {
   gone = st.popped.slice();
   crackShown = st.cracked.slice();
   chargeVis = st.charge;
-  events = []; evi = 0; animating = false;
+  events = []; evi = 0; animating = false; onSettle = null;
   rings.length = 0;
 }
 rebuild(save.taps);
@@ -141,7 +143,7 @@ const left = () => TAPS - save.taps.length;
 function updateHud() {
   const p = par ? ` / ${par.score} par` : '';
   if (mode === 'line') hud.textContent = `Par's line · ${shownScore()}${p} · tap to skip`;
-  else if (finished(save) && !animating) hud.textContent = `#${num} · ${score()}${p}${par ? ' ' + medal(score(), par.score) : ''}`;
+  else if (finished(save) && !animating) hud.textContent = `#${num} · ${score()}${par ? `${p} ${medal(score(), par.score)}` : ' · working out par…'}`;
   else hud.textContent = `${shownScore()}${p} · ${left()} tap${left() === 1 ? '' : 's'} left`;
 }
 
@@ -229,23 +231,25 @@ function advance(dt: number) {
 // ---------- input: hover (mouse) or press and hold (touch) to aim, release to pop ----------
 let aim: { x: number; y: number } | null = null;
 let pressing = false;
+let pid = -1; // the pointer that's aiming (a second finger is ignored)
 const toWorld = (e: PointerEvent) => ({ x: (e.clientX - ox) / s, y: (e.clientY - oy) / s });
 const onBoard = (p: { x: number; y: number }) => p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H;
 const canTap = () => mode === 'play' && !animating && !finished(save);
 host.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'mouse' || pressing) aim = toWorld(e);
+  if (pressing ? e.pointerId === pid : e.pointerType === 'mouse') aim = toWorld(e);
 });
 host.addEventListener('pointerleave', () => { if (!pressing) aim = null; });
 host.addEventListener('pointerdown', (e) => {
   if (mode === 'line') { skipLine(); return; }
-  if (!canTap()) return;
+  if (!canTap() || pressing) return;
   pressing = true;
+  pid = e.pointerId;
   aim = toWorld(e);
   host.setPointerCapture?.(e.pointerId);
 });
-host.addEventListener('pointercancel', () => { pressing = false; aim = null; });
+host.addEventListener('pointercancel', (e) => { if (e.pointerId === pid) { pressing = false; aim = null; } });
 host.addEventListener('pointerup', (e) => {
-  if (!pressing) return;
+  if (!pressing || e.pointerId !== pid) return;
   pressing = false;
   const p = toWorld(e);
   if (e.pointerType !== 'mouse') aim = null;
@@ -295,14 +299,41 @@ function shareText(p: Line, topPct: number | null) {
 }
 
 let card: HTMLElement | null = null;
+let boardCache: BoardReply | null = null; // today's leaderboard, once loaded (re-opening the card doesn't fetch or post again)
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 async function finish() {
   mode = 'done';
   updateHud();
-  const p = await parReady;
-  const sc = score();
-  const m = medal(sc, p.score);
-  markDone(GAME, day, `${m || '💥'} ${sc}/${p.score} ${marks(save.counts)}`);
-  showResult(p);
+  showResult(await parReady);
+}
+
+/** Bombs popped on each tap of a line. */
+function bombsPerTap(taps: number[][]) {
+  const t = newState(board), out: number[] = [];
+  for (const [x, y] of taps) {
+    const before = t.popped.slice();
+    tapOut(board, t, x, y);
+    out.push(board.bubbles.filter((b) => b.kind === 'bomb' && t.popped[b.id] && !before[b.id]).length);
+  }
+  return out;
+}
+
+function titleFor(sc: number, p: Line) {
+  const f = sc / p.score;
+  return sc === total ? 'Perfect clear!' : sc > p.score ? 'Beat par!' : sc === p.score ? 'Par! The perfect line'
+    : f >= 0.9 ? 'So close to par' : f >= 0.75 ? 'Big chains' : f >= 0.6 ? 'Nearly a medal' : f >= 0.4 ? 'Some good pops' : 'Fizzled out';
+}
+
+/** One line on what par did differently, if there's a lesson in it. */
+function lesson(sc: number, p: Line) {
+  if (sc >= p.score) return '';
+  const [a, b, c] = save.counts;
+  const mine = bombsPerTap(save.taps), theirs = bombsPerTap(p.taps);
+  if (mine[0] + mine[1] > 0 && theirs[0] + theirs[1] === 0 && theirs[2] > 0)
+    return 'Par saves the bombs for last: a bomb never swells, but the bubbles around it do.';
+  if (c < Math.max(a, b)) return 'Your biggest chain came early. Later taps reach further: try saving the big cluster for last.';
+  return '';
 }
 
 function showResult(p: Line) {
@@ -310,15 +341,17 @@ function showResult(p: Line) {
   bar.hidden = true;
   updateHud();
   const sc = score(), m = medal(sc, p.score);
+  markDone(GAME, day, `${m || '💥'} ${sc}/${p.score} ${marks(save.counts)}`);
   const top = Math.max(...save.counts);
-  const title = sc === total ? 'Perfect clear!' : sc > p.score ? 'Beat par!' : sc >= p.score ? 'Par! The perfect line' : m === '🥈' ? 'So close to par' : m === '🥉' ? 'Big chains' : 'Board done';
+  const tip = lesson(sc, p);
   const { streak, best, played } = stats(GAME, finished);
-  card = showCard({
+  const c = card = showCard({
     kicker: `Chain Pop #${num}`,
-    title,
+    title: titleFor(sc, p),
     html: `<div class="dbig">${m ? `<span class="cp-medal">${m}</span> ` : ''}${sc}<span class="cp-par"> / ${p.score} par</span></div>
       <p class="cp-taps">${save.counts.map((n, i) => `<span title="tap ${i + 1}">${mark(n)} ${n}</span>`).join('')}</p>
       <p>Biggest chain <b>${top}</b>. Par's line goes <b>${p.counts.join(' → ')}</b>.</p>
+      ${tip ? `<p class="cp-tip">${tip}</p>` : ''}
       <div class="cp-beat"></div>`,
     share: shareText(p, null),
     countdown: true,
@@ -326,7 +359,7 @@ function showResult(p: Line) {
     trio: { slug: GAME, day, num },
     button: { label: 'Watch the line', onClick: () => { closeCard(); playLine(p); } },
   });
-  const btns = card.querySelector('.dbtns');
+  const btns = c.querySelector('.dbtns');
   if (btns) {
     const b = document.createElement('button');
     b.className = 'dsharebtn cp-board';
@@ -334,38 +367,47 @@ function showResult(p: Line) {
     b.onclick = () => { closeCard(); viewBoard(); };
     btns.append(b);
   }
-  const slot = card.querySelector<HTMLElement>('.dslot')!;
-  if (me().name) void post(slot, p);
-  else {
-    void loadBoard(slot, p, false);
-  }
+  const slot = c.querySelector<HTMLElement>('.dslot')!;
+  if (boardCache) renderBoard(c, slot, p, boardCache);
+  else if (me().name && !save.posted) void post(c, slot, p);
+  else void loadBoard(c, slot, p);
 }
 
-function nameForm(slot: HTMLElement, p: Line) {
+function nameForm(c: HTMLElement, slot: HTMLElement, p: Line) {
   const f = document.createElement('div');
   f.innerHTML = `<p class="dboard-note">Put your run on today's leaderboard</p>${nameFormHtml()}`;
   slot.prepend(f);
-  wireNameForm(f, () => void post(slot, p));
+  wireNameForm(f, () => void post(c, slot, p));
 }
 
-async function post(slot: HTMLElement, p: Line) {
+async function post(c: HTMLElement, slot: HTMLElement, p: Line) {
   slot.innerHTML = '<p class="dboard-note">Posting your run…</p>';
   const r = await api<{ rank: number; players: number }>('/api/pop', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ player: me().id, name: me().name, day, taps: save.taps }),
   });
-  if ('error' in r && r.error !== 'day closed') {
-    slot.innerHTML = `<p class="dboard-note">Couldn't post your run (${r.error === 'offline' ? 'no connection' : r.error}). <a href="#" class="retry">Try again</a></p>`;
-    slot.querySelector<HTMLAnchorElement>('.retry')!.onclick = (e) => { e.preventDefault(); void post(slot, p); };
+  if (!c.isConnected) return; // the card was closed or replaced meanwhile
+  if ('error' in r) {
+    if (r.error === 'day closed') { slot.innerHTML = '<p class="dboard-note">This board has closed: a new one is up.</p>'; return; }
+    slot.innerHTML = `<p class="dboard-note">Couldn't post your run (${r.error === 'offline' ? 'no connection' : esc(r.error)}). <a href="#" class="retry">Try again</a></p>`;
+    slot.querySelector<HTMLAnchorElement>('.retry')!.onclick = (e) => { e.preventDefault(); void post(c, slot, p); };
     return;
   }
-  await loadBoard(slot, p, true);
+  save.posted = true;
+  saveDay(GAME, day, save);
+  await loadBoard(c, slot, p);
 }
 
-async function loadBoard(slot: HTMLElement, p: Line, posted: boolean) {
+async function loadBoard(c: HTMLElement, slot: HTMLElement, p: Line) {
   const b = await api<BoardReply>(`/api/pop?day=${day}&player=${me().id}`);
-  if ('error' in b) { slot.innerHTML = ''; if (!posted) nameForm(slot, p); return; }
+  if (!c.isConnected) return;
+  if ('error' in b) { slot.innerHTML = ''; if (!save.posted) nameForm(c, slot, p); return; }
+  boardCache = b;
+  renderBoard(c, slot, p, b);
+}
+
+function renderBoard(c: HTMLElement, slot: HTMLElement, p: Line, b: BoardReply) {
   heat = b.firsts;
   const sc = score();
   // how you compare: counted from everyone's scores, with yours added if it isn't posted yet
@@ -379,19 +421,19 @@ async function loadBoard(slot: HTMLElement, p: Line, posted: boolean) {
   for (const [v, n] of b.dist) counts[hi > lo ? Math.min(9, Math.floor(((v - lo) * 10) / (hi - lo + 1))) : 9] += n;
   const mine = hi > lo ? Math.min(9, Math.floor(((sc - lo) * 10) / (hi - lo + 1))) : 9;
   if (!inBoard) counts[mine]++;
-  const beatEl = card?.querySelector('.cp-beat');
+  const beatEl = c.querySelector('.cp-beat');
   if (beatEl && beat !== null) beatEl.innerHTML = `<p>Better than <b>${beat}%</b> of today's players</p>`;
   const html = (players > 1 ? histHtml(`Today · ${players} player${players === 1 ? '' : 's'}`, counts, mine, String(lo), String(hi)) : '') +
     (b.top.length ? boardHtml('Leaderboard', b.top.slice(0, 10).map((x) => ({ rank: x.rank, name: x.name, score: String(x.score), me: x.me })),
       b.me && { rank: b.me.rank, name: b.me.name, score: String(b.me.score), me: true }) : '');
   slot.innerHTML = html;
-  if (!posted) nameForm(slot, p);
+  if (!inBoard) nameForm(c, slot, p);
   // the share line gets "top N% today" once we know it
-  if (beat !== null && players > 1 && card) {
+  if (beat !== null && players > 1) {
     const text = shareText(p, Math.max(1, 100 - beat));
-    const pre = card.querySelector('.dshare');
+    const pre = c.querySelector('.dshare');
     if (pre) pre.textContent = text;
-    const sb = card.querySelector<HTMLButtonElement>('.dsharebtn:not(.cp-board)');
+    const sb = c.querySelector<HTMLButtonElement>('.dsharebtn:not(.cp-board)');
     if (sb) sb.onclick = async () => {
       const r = await share(text);
       sb.textContent = r === 'copied' ? 'Copied!' : r === 'shared' ? 'Shared!' : 'Select the text above to copy';
@@ -491,10 +533,13 @@ function drawBubble(b: Bubble, t: number) {
   ctx.fillStyle = 'rgba(255,255,255,0.55)';
   ctx.beginPath(); ctx.ellipse(x - r * 0.35, y - r * 0.4, r * 0.28, r * 0.17, -0.6, 0, Math.PI * 2); ctx.fill();
   if (b.kind === 'armor') {
-    ctx.strokeStyle = '#d8dde8';
+    const cracked = crackShown[b.id];
+    ctx.strokeStyle = cracked ? 'rgba(216,221,232,0.45)' : '#d8dde8';
     ctx.lineWidth = Math.max(2, r * 0.18);
+    if (cracked) ctx.setLineDash([r * 0.5, r * 0.35]);
     ctx.beginPath(); ctx.arc(x, y, r * 0.92, 0, Math.PI * 2); ctx.stroke();
-    if (crackShown[b.id]) {
+    ctx.setLineDash([]);
+    if (cracked) {
       ctx.strokeStyle = '#1a1c24';
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(x - r * 0.2, y - r); ctx.lineTo(x + r * 0.1, y - r * 0.3); ctx.lineTo(x - r * 0.15, y + r * 0.2); ctx.lineTo(x + r * 0.2, y + r); ctx.stroke();
@@ -507,7 +552,7 @@ function drawReach(b: Bubble, touched: boolean) {
   ctx.lineWidth = touched ? 1.6 : 1;
   ctx.strokeStyle = b.kind === 'bomb'
     ? `rgba(255,170,60,${touched ? 0.55 : 0.28})`
-    : `hsla(${hueOf(b)},90%,70%,${touched ? 0.5 : 0.07 + 0.05 * Math.min(chargeVis, 2)})`;
+    : `hsla(${hueOf(b)},90%,70%,${touched ? 0.5 : 0.09 + 0.05 * Math.min(chargeVis, 2) + 0.35 * swell})`;
   ctx.beginPath(); ctx.arc(X(b.x), Y(b.y), R, 0, Math.PI * 2); ctx.stroke();
 }
 
@@ -648,10 +693,15 @@ function frame(now: number) {
   // taps left, under the board
   const by = Y(H) + 34;
   if (mode !== 'done') {
+    // one dot a tap, each labelled with how far that tap's blasts reach: later taps hit harder
+    ctx.textAlign = 'center';
     for (let i = 0; i < TAPS; i++) {
-      const used = i < st.charge;
+      const used = i < st.charge, cx = sw / 2 + (i - 1) * 44;
       ctx.fillStyle = used ? 'rgba(255,255,255,0.15)' : `hsl(${chargeHue(i)},90%,65%)`;
-      ctx.beginPath(); ctx.arc(sw / 2 + (i - 1) * 30, by, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, by, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = used ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.7)';
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillText(`×${Math.round(Math.pow(CHARGE, i) * 10) / 10}`, cx, by + 24);
     }
   }
   if (mode === 'done' && heat.length && !card?.isConnected) {
@@ -660,11 +710,16 @@ function frame(now: number) {
     ctx.textAlign = 'center';
     ctx.fillText(`Pink glow: where ${heat.length} players tapped first`, sw / 2, Y(H) - 14);
   }
-  if (mode === 'play' && st.charge === 0 && !animating) {
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  // a word on bombs and armor when you aim at one (teaches them where they're met); else how to tap
+  const kinds = aiming ? board.bubbles.filter((b) => !gone[b.id] && touched(b)).map((b) => b.kind) : [];
+  const hint = kinds.includes('bomb') ? 'Bomb: a big blast now, but it never swells'
+    : kinds.includes('armor') ? 'Armored: needs two blasts in one tap. A crack lasts.'
+    : mode === 'play' && st.charge === 0 && !animating ? (coarse ? 'Hold to aim, let go to pop' : 'Click to pop') : '';
+  if (hint) {
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
     ctx.font = '500 14px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(matchMedia('(pointer: coarse)').matches ? 'Hold to aim, let go to pop' : 'Click to pop', sw / 2, by - 18);
+    ctx.fillText(hint, sw / 2, by - 18);
   }
 }
 
@@ -680,7 +735,10 @@ function loop(now: number) {
   for (const f of sounds.slice(0, 2)) f();
   sounds = [];
   // rings swell to the new charge once a tap has settled
-  if (!animating && chargeVis < st.charge) chargeVis = Math.min(st.charge, chargeVis + dt * (reduced ? 10 : 2.2));
+  if (!animating && chargeVis < st.charge) {
+    chargeVis = Math.min(st.charge, chargeVis + dt * (reduced ? 10 : 2.2));
+    swell = 1;
+  } else swell = Math.max(0, swell - dt * 1.2);
   if (!animating) clock += dt; // let the last rings fade
   for (let i = rings.length - 1; i >= 0; i--) if (clock - rings[i].t0 > GROW + 0.3) rings.splice(i, 1);
   for (const p of drops) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= Math.pow(0.04, dt); p.vy = p.vy * Math.pow(0.04, dt) + 300 * dt; p.life -= dt; }
@@ -714,9 +772,7 @@ if (finished(save)) {
     title: resuming ? 'Welcome back' : 'Three taps. Save the big one.',
     html: resuming
       ? `<p>You have <b>${left()}</b> tap${left() === 1 ? '' : 's'} left on today's board.</p>`
-      : `<p>Tap to set off a blast. Every bubble it reaches <b>pops and blasts its neighbours</b>.</p>
-         <p>After each tap, <b>everything left swells</b>: the dashed rings grow and blasts reach further. Bombs stay the same size.</p>
-         <p><b>Armored</b> bubbles need two blasts. Beat par, the best line of three taps. Same board for everyone today.</p>`,
+      : `<p>Popped bubbles blast their neighbours. After each tap, <b>everything left swells</b> and reaches further.</p>`,
     button: { label: resuming ? 'Keep popping' : 'Start', onClick: () => { closeCard(); mode = 'play'; blip(440, 0.08); updateHud(); } },
   });
 }

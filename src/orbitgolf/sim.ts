@@ -285,9 +285,10 @@ export function step(h: Hole, b: Ball, st: Flight, hs: HoleState): Ending | null
     }
   }
   if (h.gates.length === 2) {
-    // A ball that starts its shot sitting in a gate doesn't warp straight back.
+    // A ball that starts its shot sitting in a gate doesn't warp straight back (one beside a gate can putt in).
     if (st.t < DT * 1.5 && st.warp < 0) {
-      for (let k = 0; k < 2; k++) if (len2(b.x - h.gates[k].x, b.y - h.gates[k].y) < GATE_R * 2) st.warp = k;
+      const sx = b.x - b.vx * DT, sy = b.y - b.vy * DT; // about where this step began
+      for (let k = 0; k < 2; k++) if (len2(sx - h.gates[k].x, sy - h.gates[k].y) < GATE_R) st.warp = k;
     }
     if (st.warp >= 0) {
       const g = h.gates[st.warp];
@@ -315,7 +316,8 @@ export function step(h: Hole, b: Ball, st: Flight, hs: HoleState): Ending | null
   st.still = speed < K.restV ? st.still + DT : 0;
   if (st.still > K.restT || st.t > K.maxT) {
     b.vx = b.vy = 0;
-    return 'rest';
+    // Off the drawn field is lost too (the dust there stops most balls first, but not all).
+    return b.x < 0 || b.x > W || b.y < 0 || b.y > H ? 'out' : 'rest';
   }
   return null;
 }
@@ -435,7 +437,9 @@ export function holePar(h: Hole): number {
     if (len2(h.tee.x + lx * t - b.x, h.tee.y + ly * t - b.y) < b.r + 60) block++;
   }
   const shape = { open: 0.1, line: 0, wall: -0.2, guard: 0.33, behind: 0.57 }[h.kind];
-  const p = Math.round(2.3 + shape + 0.3 * block - 3.6 * teeEase(h).near);
+  // Warp gates play about half a stroke a round harder than the rest (a gate on the way up throws a ball off line).
+  const gates = h.gates.length ? 0.1 : 0;
+  const p = Math.round(2.3 + shape + gates + 0.3 * block - 3.6 * teeEase(h).near);
   return p < 2 ? 2 : p > 5 ? 5 : p;
 }
 

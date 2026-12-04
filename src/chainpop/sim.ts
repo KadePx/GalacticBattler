@@ -162,10 +162,15 @@ export function replay(b: Board, taps: unknown): State | string {
 
 export interface Line { score: number; taps: number[][]; counts: number[] }
 
-/** The most bubbles three taps can pop. A tap's outcome depends only on which bubbles it touches,
- *  so the search tries each distinct set once (taps on bubbles, between them, and where their reach
- *  circles cross) and every line of three over those. Exhaustive over that set; up to a second or
- *  so, so run it off the main thread. */
+/** Par only counts taps with this much room: moving one up to ROOM board units any way still
+ *  touches the same bubbles. Without it par can hinge on a spot a few pixels wide on a phone. */
+export const ROOM = 9;
+
+/** The most bubbles three fair taps can pop. A tap's outcome depends only on which bubbles it
+ *  touches, so the search tries each distinct set once and every line of three over those. A set
+ *  counts if some spot touches exactly it with ROOM to spare (no circle edge within ROOM); every
+ *  such spot-region has a corner where two of the circles (grown or shrunk by ROOM) cross, so trying
+ *  those corners finds them all. Up to a second or so: run it off the main thread. */
 export function bestLine(b: Board): Line {
   const bs = b.bubbles, n = bs.length;
   // Candidate taps, de-duplicated by which bubbles they touch.
@@ -173,28 +178,35 @@ export function bestLine(b: Board): Line {
   const seen = new Set<string>();
   const tryAt = (x: number, y: number) => {
     x = Math.round(x); y = Math.round(y);
+    if (!(x >= 0 && x <= W && y >= 0 && y <= H)) return;
     const hits: number[] = [];
-    for (let j = 0; j < n; j++) if (len2(bs[j].x - x, bs[j].y - y) - bs[j].r <= TAP_R) hits.push(j);
+    for (let j = 0; j < n; j++) {
+      const e = len2(bs[j].x - x, bs[j].y - y) - bs[j].r - TAP_R; // < 0: touched
+      if (e > -ROOM && e < ROOM) return; // too near an edge: not a fair tap
+      if (e < 0) hits.push(j);
+    }
     const k = hits.join(',');
     if (hits.length && !seen.has(k)) { seen.add(k); cands.push({ x, y, hits }); }
   };
   for (const q of bs) tryAt(q.x, q.y);
-  // Every set of bubbles one tap can touch has a corner where two of their reach circles cross:
-  // try those corners, nudged a little inside both.
+  const M = ROOM + 1.5; // a little past ROOM, so rounding to whole numbers stays clear
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    const a = bs[i], c = bs[j], ra = TAP_R + a.r, rc = TAP_R + c.r;
+    const a = bs[i], c = bs[j];
     const dx = c.x - a.x, dy = c.y - a.y, d = len2(dx, dy);
-    if (d >= ra + rc || d === 0) continue;
-    const mx = (a.x + c.x) / 2, my = (a.y + c.y) / 2;
-    tryAt(mx, my);
-    if (d <= (ra > rc ? ra - rc : rc - ra)) continue; // one circle inside the other
-    const along = (d * d + ra * ra - rc * rc) / (2 * d), h = Math.sqrt(ra * ra - along * along);
-    const px = a.x + (dx * along) / d, py = a.y + (dy * along) / d;
-    for (const sgn of [1, -1]) {
-      const vx = px - (sgn * dy * h) / d, vy = py + (sgn * dx * h) / d;
-      const k = len2(mx - vx, my - vy), nudge = k > 3 ? 3 / k : 1;
-      tryAt(vx, vy);
-      tryAt(vx + (mx - vx) * nudge, vy + (my - vy) * nudge);
+    if (d === 0 || d >= 2 * TAP_R + a.r + c.r + 2 * M) continue;
+    tryAt((a.x + c.x) / 2, (a.y + c.y) / 2);
+    // the far side of each from the other (for spots ringed by one circle with the other inside)
+    for (const [p, o, rr] of [[a, 1, a.r], [c, -1, c.r]] as const) {
+      const k = (TAP_R + rr - M) / d;
+      tryAt(p.x - o * dx * k, p.y - o * dy * k);
+    }
+    for (const ga of [-M, M]) for (const gc of [-M, M]) {
+      const ra = TAP_R + a.r + ga, rc = TAP_R + c.r + gc;
+      if (d >= ra + rc || d <= (ra > rc ? ra - rc : rc - ra)) continue;
+      const along = (d * d + ra * ra - rc * rc) / (2 * d), h = Math.sqrt(ra * ra - along * along);
+      const px = a.x + (dx * along) / d, py = a.y + (dy * along) / d;
+      tryAt(px - (dy * h) / d, py + (dx * h) / d);
+      tryAt(px + (dy * h) / d, py - (dx * h) / d);
     }
   }
   // Who each bubble's blast reaches, at each charge level.

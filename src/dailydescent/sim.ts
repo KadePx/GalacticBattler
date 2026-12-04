@@ -6,12 +6,12 @@
 import { rng } from '../daily/day';
 
 export const ROOMS = 10;
-export const START_HP = 20;
+export const START_HP = 24;
 export const POTION_HEAL = 7;
-export const BOSS_BONUS = 100;
+export const BOSS_BONUS = 175;
 export const HP_POINTS = 10;
 /** What holding the boss's weakness takes off each round of the boss fight. */
-export const WEAK_CUT = 4;
+export const WEAK_CUT = 3;
 export const NEAR_DEATH = 4;
 export const OFFER_HEAL = 6;
 
@@ -72,7 +72,7 @@ export function makeDungeon(day: string): Dungeon {
   const r = rng(`descent:${day}`);
   const int = (a: number, b: number) => a + Math.floor(r() * (b - a + 1));
   const b = BOSSES[int(0, BOSSES.length - 1)];
-  const boss: Boss = { ...b, power: int(11, 13) };
+  const boss: Boss = { ...b, power: int(13, 15) };
 
   // the layout first: which kind of room behind each door
   const kinds: Kind[][] = [];
@@ -108,7 +108,7 @@ export function makeDungeon(day: string): Dungeon {
 
   // the boss's weakness, in one or two rooms
   const holders: [number, number][] = [];
-  const nHold = r() < 0.35 ? 2 : 1;
+  const nHold = r() < 0.2 ? 2 : 1;
   for (let tries = 0; holders.length < nHold && tries < 30; tries++) {
     const d = int(1, 7), door = int(0, 1);
     if (holders.some(([hd]) => Math.abs(hd - d) < 2)) continue;
@@ -130,14 +130,14 @@ export function makeDungeon(day: string): Dungeon {
         let [name, icon] = BEASTS[tier][int(0, 3)];
         if (door === 1 && rooms0(d) === name) [name, icon] = BEASTS[tier][(BEASTS[tier].findIndex((x) => x[0] === name) + 1) % 4];
         room.name = name; room.icon = icon;
-        room.power = Math.round(4 + d * 0.5 + r() * 3) + (holds ? 3 : 0);
+        room.power = Math.round(3.5 + d * 0.45 + r() * 3) + (holds ? 5 : 0);
         room.gold = Math.round(4 + room.power * (2.5 + r() * 2.5));
         room.item = holds;
         break;
       }
       case 'chest':
         room.gold = Math.round(18 + d * 6 + r() * 16);
-        room.dmg = 5 + Math.floor(d / 2) + int(0, 1);
+        room.dmg = 3 + Math.floor(d / 3) + int(0, 1);
         room.item = holds;
         break;
       case 'trap':
@@ -222,16 +222,24 @@ export interface Ev {
   short: number; // died: how many HP short you were
   hp: number; // after
   flavor: number; // 0..1, picks the words
+  got: boolean; // picked up the boss's weakness
 }
 export interface Run { s: State; actions: string[]; events: Ev[]; bad: boolean }
 
 interface Branch { p: number; s: State; tag: string; dmg: number; gold: number; heal: number; short: number }
 
 const FIGHT: [number, number][] = [[-1, 0.2], [0, 0.35], [1, 0.25], [3, 0.2]];
+/** The boss swings wilder: a lucky exchange or a crushing one. */
+export const BOSS_FIGHT: [number, number][] = [[-3, 0.25], [0, 0.3], [2, 0.25], [5, 0.2]];
 
 export function fightBase(room: Room, s: State): number {
   const boss = room.kind === 'boss';
   return Math.max(boss ? 1 : 0, room.power - s.atk - s.def - (has(s, 'thorns') ? 1 : 0) - (boss && s.item ? WEAK_CUT : 0));
+}
+/** The wound a fight is expected to cost (before relics that change wounds, like the Greed Ring). */
+export function fightAvg(room: Room, s: State): number {
+  const boss = room.kind === 'boss', base = fightBase(room, s);
+  return (boss ? BOSS_FIGHT : FIGHT).reduce((t, [k, p]) => t + p * Math.max(boss ? 1 : 0, base + k), 0);
 }
 export const sneakChance = (s: State) => Math.min(0.95, ALERT[s.sa].sneak + (has(s, 'cloak') ? 0.3 : 0));
 export const chestTrap = (s: State) => (has(s, 'clover') ? LOCK[s.sa].t / 2 : LOCK[s.sa].t);
@@ -346,7 +354,7 @@ export function branches(d: Dungeon, s0: State, a: string): Branch[] | null {
       const q = searchChance(s0);
       return [
         one((s, b) => { b.gold = earn(s, room.gold); closeRoom(s); }, q, 'found'),
-        one((s, b) => { wound(s, b, room.dmg + 5); closeRoom(s); }, 1 - q, 'sprung'),
+        one((s, b) => { wound(s, b, room.dmg + 4); closeRoom(s); }, 1 - q, 'sprung'),
       ];
     }
     case 'spring':
@@ -393,7 +401,7 @@ export function branches(d: Dungeon, s0: State, a: string): Branch[] | null {
     case 'boss': {
       if (a === 'flee') return [one((s) => { s.fled = true; closeRoom(s); })];
       const base = fightBase(room, s0);
-      return FIGHT.map(([k, p]) => one((s, b) => {
+      return BOSS_FIGHT.map(([k, p]) => one((s, b) => {
         wound(s, b, Math.max(1, base + k));
         if (a === 'fight') { s.bossRound = 1; if (s.hp <= 0) closeRoom(s); }
         else { if (s.hp > 0) { s.boss = true; b.gold = earn(s, room.gold); } closeRoom(s); }
@@ -418,8 +426,9 @@ export function act(day: string, d: Dungeon, run: Run, a: string): boolean {
   let pick = bs[bs.length - 1];
   let acc = 0;
   for (const b of bs) { acc += b.p; if (roll < acc) { pick = b; break; } }
+  const got = !run.s.item && pick.s.item;
   run.s = pick.s;
-  run.events.push({ a, depth, door, kind, tag: pick.tag, dmg: pick.dmg, gold: pick.gold, heal: pick.heal, short: pick.short, hp: pick.s.hp, flavor: g() });
+  run.events.push({ a, depth, door, kind, tag: pick.tag, dmg: pick.dmg, gold: pick.gold, heal: pick.heal, short: pick.short, hp: pick.s.hp, flavor: g(), got });
   return true;
 }
 
