@@ -15,6 +15,7 @@ import { TOOL_FOR } from '../../sim/jobs';
 import { PROFS } from '../../sim/data/professions';
 import { marketOpen, cartSlots } from '../../sim/market';
 import { NB_INFO } from '../../sim/neigh';
+import { wallRing } from '../../sim/walls';
 import { STAGE, stage } from '../../sim/pawn';
 import { B, F, T, type Bld, type Colony, type Id, type Pawn, type RaceK, type Visitor } from '../../sim/types';
 import { VIS_INFO, VIS_SAY } from '../../sim/visit';
@@ -545,12 +546,30 @@ export class IsoView {
     const shut = c.walls?.shut ? 1 : 0;
     let sig = 2166136261 ^ shut;
     for (let i = 0; i < c.st.length; i++) if (isRing(c.st[i]) || (c.st[i] === B.DOOR && this.ringDoor(i))) sig = Math.imul(sig ^ (i * 131 + c.st[i] + (this.covered[i] << 7)), 16777619);
+    // where the wall's line crosses deep water or bare rock nothing is built, but a wall with a hole at every stream
+    // looks broken: between two built stretches the wall is drawn on across (an arch over the water)
+    const virt = new Map<number, string>();
+    if (c.walls && Math.min(c.w, c.h) >= 100) {
+      const line = wallRing(c);
+      const L = line.length;
+      const gap = (k: number): boolean => { const [x, y] = line[k]; const i = y * W + x; const t = c.ter[i]; return (t === T.DEEP || t === T.ROCK) && !isRing(c.st[i]) && !c.sb[i]; };
+      const built = (k: number): number => { const [x, y] = line[((k % L) + L) % L]; const v = c.st[y * W + x]; return isRing(v) || (v === B.DOOR && this.ringDoor(y * W + x)) ? v : 0; };
+      for (let k = 0; k < L; k++) {
+        if (!gap(k) || (k > 0 && gap(k - 1))) continue;
+        let e = k;
+        while (e + 1 < L && gap(e + 1)) e++;
+        const a0 = built(k - 1), b0 = built(e + 1);
+        if (!a0 || !b0 || e - k > 14) continue;
+        for (let q = k; q <= e; q++) virt.set(line[q][1] * W + line[q][0], a0 === B.PALISADE && b0 === B.PALISADE ? 'palisade' : 'town');
+      }
+      sig = Math.imul(sig ^ (virt.size * 977), 16777619);
+    }
     if (!force && sig === this.wallSig) return;
     this.wallSig = sig;
     for (const o of this.walls) this.dropObj(o);
     this.walls = [];
     const art = this.art;
-    const st = (x: number, y: number): number => (x < 0 || y < 0 || x >= W || y >= c.h ? 0 : c.st[y * W + x]);
+    const st = (x: number, y: number): number => (x < 0 || y < 0 || x >= W || y >= c.h ? 0 : virt.has(y * W + x) ? (virt.get(y * W + x) === 'palisade' ? B.PALISADE : B.CWALL) : c.st[y * W + x]);
     const ring = (x: number, y: number): boolean => { const v = st(x, y); return (isRing(v) || (v === B.DOOR && this.ringDoor(y * W + x))) && !this.covered[y * W + x]; };
     const used = new Uint8Array(W * c.h);
     /** wall tiles at the ends of a gate: always a pier, drawn over the gate's overhang */
@@ -567,6 +586,7 @@ export class IsoView {
       return false;
     };
     const family = (i: number): 'palisade' | 'town' | 'curtain' => {
+      if (virt.has(i)) return virt.get(i) as 'palisade' | 'town';
       const v = c.st[i];
       const b = this.blds.get(c.sb[i]);
       if (v === B.PALISADE) return 'palisade';
@@ -674,7 +694,7 @@ export class IsoView {
     // everything else: a straight slice where the wall runs on, a pier, post or tower where it turns, joins or ends
     for (let y = 0; y < c.h; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const v = c.st[i];
+      const v = st(x, y);
       if (!isRing(v) || used[i] || this.covered[i]) continue;
       const fam = family(i);
       const nn = ring(x, y - 1), ss = ring(x, y + 1), ww = ring(x - 1, y), ee = ring(x + 1, y);
@@ -695,7 +715,7 @@ export class IsoView {
       const down = (nw || se) && !(ne || sw) && !(nn && ss) && !(ww && ee);
       const lone = (ne ? 1 : 0) + (sw ? 1 : 0) + (nw ? 1 : 0) + (se ? 1 : 0) + (nn ? 1 : 0) + (ss ? 1 : 0) + (ww ? 1 : 0) + (ee ? 1 : 0) <= 1;
       if (v !== B.CTOWER && !pierAt.has(i) && (across || down) && !(lone && fam === 'town')) {
-        if (this.diagWall(fam, across, x, y, meta, false)) continue;
+        if (this.diagWall(fam, across, x, y, meta, virt.has(i) && c.ter[i] === T.DEEP ? 'arch' : false)) continue;
       }
       const pier = piece(fam, fam === 'palisade' ? 'post' : fam === 'town' ? 'pier' : 'tower', '', Math.floor(hash(i, 22) * 16));
       if (pier) this.walls.push(this.stand(pier, x + 0.5, y + 0.5, x + y + 1, meta));
@@ -703,7 +723,7 @@ export class IsoView {
   }
 
   /** One tile of a wall on the sim's diagonal: square on when it runs across the screen, its walk seen from above when it runs down it. */
-  private diagWall(fam: string, across: boolean, x: number, y: number, meta: Omit<Obj, 'spr' | 'pic' | 'ox'>, door: boolean): boolean {
+  private diagWall(fam: string, across: boolean, x: number, y: number, meta: Omit<Obj, 'spr' | 'pic' | 'ox'>, door: boolean | 'arch'): boolean {
     const art = this.art;
     const a = art.key('wall', `${fam}:straight:A`);
     if (!a) return false;

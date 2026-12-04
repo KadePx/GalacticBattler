@@ -42,13 +42,8 @@ const REST_DAYS = 40;
 export const wallR = (c: Colony): number => frame(c).wall + 1;
 
 /** Work out the wall's pieces from the land as it is now. */
-/**
- * The wall's pieces. With `have` (the plan as it stands), only what the line still lacks: ground that was built on
- * when the wall was first laid out and has since come clear gets its stretch of wall (or a gate or side door).
- */
-export function planWalls(c: Colony, have?: WallPiece[]): WallPiece[] {
-  const W = c.w;
-  const H = c.h;
+/** The line the town wall takes, in order round the town from the middle of the south side: [x, y, side] (sides: 0 S, 1 SE, 2 E, 3 NE, 4 N, 5 NW, 6 W, 7 SW). */
+export function wallRing(c: Colony): [number, number, number][] {
   const R = wallR(c);
   const D = Math.round(R / 0.72);
   const s = D - R;
@@ -72,6 +67,23 @@ export function planWalls(c: Colony, have?: WallPiece[]): WallPiece[] {
       ring.push([cx + x, cy + y, SIDE[k]]);
     }
   }
+  return ring;
+}
+
+/**
+ * The wall's pieces. With `have` (the plan as it stands), only what the line still lacks: ground that was built on
+ * when the wall was first laid out and has since come clear gets its stretch of wall (or a gate or side door).
+ */
+export function planWalls(c: Colony, have?: WallPiece[]): WallPiece[] {
+  const W = c.w;
+  const H = c.h;
+  const R = wallR(c);
+  const D = Math.round(R / 0.72);
+  const s = D - R;
+  const cx = c.cx;
+  const cy = c.cy;
+  const V: [number, number][] = [[0, R], [s, R], [R, s], [R, -s], [s, -R], [-s, -R], [-R, -s], [-R, s], [-s, R], [0, R]];
+  const ring = wallRing(c);
   const tileOk = (x: number, y: number): boolean => {
     if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) return false;
     const i = y * W + x;

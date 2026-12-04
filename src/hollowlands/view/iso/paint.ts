@@ -445,8 +445,8 @@ export function snowRoof(art: Art, p: Pic): Pic {
  * climb with the slope, with each column slid back down so the wall faces us square on. One tile is 24 px wide.
  * Its foot is cut level and lined; `door` sets a small door in it.
  */
-export function flatWall(art: Art, a: Pic, b: Pic, cols = 24, door = false): Pic {
-  return art.paint(`flat:${a.id}:${b.id}:${cols}:${door ? 1 : 0}`, () => {
+export function flatWall(art: Art, a: Pic, b: Pic, cols = 24, door: boolean | 'arch' = false): Pic {
+  return art.paint(`flat:${a.id}:${b.id}:${cols}:${door === 'arch' ? 2 : door ? 1 : 0}`, () => {
     const h = Math.max(a.h, b.h) + 14;
     const [src, sg] = canvas(24, h);
     art.drawPic(sg, a, 0, 4);
@@ -464,7 +464,14 @@ export function flatWall(art: Art, a: Pic, b: Pic, cols = 24, door = false): Pic
       d[o] = 0x19; d[o + 1] = 0x0f; d[o + 2] = 0x1b; d[o + 3] = 255;
     }
     g.putImageData(im, 0, 0);
-    if (door && cols >= 20) {
+    if (door === 'arch' && cols >= 20) {
+      // a low arch where the wall stands in the water, barred against boats
+      const x0 = (cols >> 1) - 7;
+      g.fillStyle = PAL.ink; g.fillRect(x0, foot - 8, 15, 9); g.fillRect(x0 + 2, foot - 10, 11, 2); g.fillRect(x0 + 4, foot - 11, 7, 1);
+      g.fillStyle = '#2f5f86'; g.fillRect(x0 + 1, foot - 3, 13, 3);
+      g.fillStyle = '#16303f'; g.fillRect(x0 + 1, foot - 8, 13, 5); g.fillRect(x0 + 3, foot - 9, 9, 1);
+      g.fillStyle = '#6b5d68'; for (let q = 3; q < 14; q += 3) g.fillRect(x0 + q, foot - 9, 1, 8);
+    } else if (door && cols >= 20) {
       const x0 = (cols >> 1) - 4;
       g.fillStyle = PAL.ink; g.fillRect(x0, foot - 13, 9, 13); g.fillRect(x0 + 1, foot - 14, 7, 1);
       g.fillStyle = PAL.wood; g.fillRect(x0 + 1, foot - 12, 7, 12);
