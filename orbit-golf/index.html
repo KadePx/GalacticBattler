@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0b0c12" />
+    <title>Orbit Golf – Free in Your Browser</title>
+    <meta name="description" content="Orbit Golf is a free browser game. Five holes a day across a starfield. Flick the ball, let the planets bend it into the wormhole, and finish in as few strokes as you can." />
+    <link rel="canonical" href="https://itskade.space/orbit-golf/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="itskade.space" />
+    <meta property="og:url" content="https://itskade.space/orbit-golf/" />
+    <meta property="og:title" content="Orbit Golf – Free in Your Browser" />
+    <meta property="og:description" content="Orbit Golf is a free browser game. Five holes a day across a starfield. Flick the ball, let the planets bend it into the wormhole, and finish in as few strokes as you can." />
+    <meta property="og:image" content="https://itskade.space/thumbs/orbit-golf.svg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Orbit Golf – Free in Your Browser" />
+    <meta name="twitter:description" content="Orbit Golf is a free browser game. Five holes a day across a starfield. Flick the ball, let the planets bend it into the wormhole, and finish in as few strokes as you can." />
+    <meta name="twitter:image" content="https://itskade.space/thumbs/orbit-golf.svg" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Orbit Golf","url":"https://itskade.space/orbit-golf/","description":"Orbit Golf is a free browser game. Five holes a day across a starfield. Flick the ball, let the planets bend it into the wormhole, and finish in as few strokes as you can.","image":"https://itskade.space/thumbs/orbit-golf.svg","gamePlatform":["Web browser","Desktop","Mobile"],"applicationCategory":"Game","operatingSystem":"Any","playMode":"SinglePlayer","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Kade","url":"https://itskade.space/"},"isPartOf":{"@type":"WebSite","name":"itskade.space","url":"https://itskade.space/"}}</script>
+    <!-- Site icons until the game has its own (scripts/make-icons.mjs draws them into public/orbit-golf/). -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <style>
+      :root { --ink: #ecebf2; --dim: #9a9cb0; --accent: #6fd3ff; --panel: rgba(11, 12, 18, 0.72); }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; height: 100%; background: #0b0c12; color: var(--ink); overflow: hidden; font: 14px/1.4 system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+      #game { position: fixed; inset: 0; touch-action: none; }
+      #game canvas { width: 100%; height: 100%; display: block; }
+      .hud { position: fixed; z-index: 2; background: var(--panel); border-radius: 8px; padding: 6px 12px; }
+      #home { top: max(8px, env(safe-area-inset-top)); left: 8px; color: var(--dim); text-decoration: none; }
+      #home:hover { color: var(--ink); }
+      @media (max-width: 480px) { #home span { display: none; } }
+      #score { top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); color: var(--accent); font-weight: 700; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <a id="home" class="hud" href="/" aria-label="itskade.space">‹<span> itskade.space</span></a>
+    <div id="score" class="hud"></div>
+    <script type="module" src="/src/orbitgolf/main.ts"></script>
+  </body>
+</html>
