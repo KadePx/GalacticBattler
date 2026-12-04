@@ -67,3 +67,17 @@ export function wireNameForm(root: HTMLElement, onName: (name: string) => void) 
     onName(n);
   };
 }
+
+/** A small bar chart of how everyone did, with your bar lit. `counts` left to right; `left`/`right` label the ends. */
+export function histHtml(title: string, counts: number[], mine: number | null, left: string, right: string, note = '', classes: string[] = []): string {
+  const max = Math.max(1, ...counts);
+  const bars = counts.map((n, i) => `<div class="${classes[i] ?? ''} ${i === mine ? 'me' : ''}" style="height:${Math.round((n / max) * 100)}%" title="${n}"></div>`).join('');
+  return `<div class="dhist"><div class="dboard-h">${esc(title)}</div><div class="dhist-bars">${bars}</div>
+    <div class="dhist-axis"><span>${esc(left)}</span><span>${esc(right)}</span></div>${note ? `<div class="dhist-note">${esc(note)}</div>` : ''}</div>`;
+}
+
+/** "Better than 73% of 412 players": the share of other players you beat (ties count half). */
+export function beatPct(below: number, tied: number, total: number): number | null {
+  const others = total - 1;
+  return others > 0 ? Math.round(((below + (tied - 1) / 2) / others) * 100) : null;
+}

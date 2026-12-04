@@ -1,195 +1,441 @@
-// Daily Descent rules: the day's ten rooms and what each choice does. Every roll comes from the day,
-// the room and the choice, so the same choices always end the same way, for everyone, and a run can
-// be re-checked from its list of actions.
+// Daily Descent rules. The whole dungeon is drawn from the day, so everyone sees the same map: one
+// room, then two doors at each depth, then the boss. A run is a plain list of actions; every roll is
+// seeded by the day and the whole action history before it, so a run replays exactly (the server
+// re-checks it) but the dice never carry over from one player's path to another's.
+// Pure and deterministic: no Date, no Math.random, only + - * / and rounding.
 import { rng } from '../daily/day';
 
 export const ROOMS = 10;
+export const START_HP = 20;
+export const POTION_HEAL = 7;
+export const BOSS_BONUS = 100;
+export const HP_POINTS = 10;
+/** What holding the boss's weakness takes off each round of the boss fight. */
+export const WEAK_CUT = 4;
+export const NEAR_DEATH = 4;
+export const OFFER_HEAL = 6;
 
-export interface Hero { hp: number; maxHp: number; atk: number; def: number; gold: number; potions: number }
-export const newHero = (): Hero => ({ hp: 12, maxHp: 12, atk: 2, def: 0, gold: 0, potions: 1 });
+export type Kind = 'monster' | 'chest' | 'trap' | 'spring' | 'shrine' | 'merchant' | 'boss';
 
-export type Room =
-  | { kind: 'monster'; name: string; icon: string; power: number; gold: number; sneak: number; boss?: boolean }
-  | { kind: 'chest'; gold: number; trap: number; trapDmg: number }
-  | { kind: 'shrine' }
-  | { kind: 'merchant'; sword: number; armor: number; potion: number }
-  | { kind: 'trap'; dmg: number; gold: number }
-  | { kind: 'spring'; heal: number };
+export interface Ware { id: string; price: number } // a relic id, 'potion' or 'item' (the boss's weakness)
 
-const BEASTS: [string, string][][] = [
+export interface Room {
+  kind: Kind;
+  v: number; // which description to show
+  name: string; icon: string;
+  power: number; // monster / boss
+  gold: number; // monster purse, chest, trap search, spring dive, boss hoard (before the room's roll)
+  dmg: number; // chest trap / trap room damage
+  heal: number; // spring
+  bless: number; // shrine: chance of a blessing
+  cost: number; // shrine offering
+  wares: Ware[]; // merchant
+  item: boolean; // holds the boss's weakness
+}
+
+export interface Boss { name: string; icon: string; item: string; itemName: string; power: number }
+export interface Dungeon { boss: Boss; rooms: Room[][]; start: [number, number] } // rooms[depth]: one room at depth 0 and 9, two doors between
+
+export const BOSSES: Omit<Boss, 'power'>[] = [
+  { name: 'The Gravewyrm', icon: '🐉', item: '🔥', itemName: 'fire flask' },
+  { name: 'The Sunken King', icon: '🔱', item: '🧂', itemName: 'sack of grave-salt' },
+  { name: 'The Pale Warden', icon: '🗿', item: '🔨', itemName: 'rune hammer' },
+  { name: 'The Many-Eyed', icon: '👁️', item: '🪞', itemName: 'mirror shard' },
+  { name: 'The Hollow Saint', icon: '🕯️', item: '🔔', itemName: 'grave bell' },
+];
+
+export const BEASTS: [string, string][][] = [
   [['Cave Rat', '🐀'], ['Gloom Bat', '🦇'], ['Mossy Slime', '🟢'], ['Tunnel Goblin', '👺']],
   [['Bone Rattler', '💀'], ['Ash Hound', '🐺'], ['Bog Lurker', '🐸'], ['Spore Shambler', '🍄']],
   [['Rust Knight', '🛡️'], ['Cinder Wraith', '👻'], ['Deep Troll', '🧌'], ['Crypt Spider', '🕷️']],
 ];
-const BOSSES: [string, string][] = [['The Gravewyrm', '🐉'], ['The Sunken King', '👑'], ['The Pale Warden', '🗿'], ['The Many-Eyed', '👁️']];
 
-export function makeRooms(day: string): Room[] {
+export interface Relic { icon: string; name: string; text: string; price: number }
+export const RELICS: Record<string, Relic> = {
+  fang: { icon: '🧛', name: 'Vampire Fang', text: 'Heal 2 after every fight you win', price: 30 },
+  thorns: { icon: '🌵', name: 'Thorn Mail', text: 'Fights hurt 1 less; beaten foes drop +5 gold', price: 35 },
+  greed: { icon: '💍', name: 'Greed Ring', text: '+50% gold from everything, but every wound cuts 1 deeper', price: 25 },
+  cloak: { icon: '🌑', name: 'Shadow Cloak', text: 'Sneaking works far more often', price: 25 },
+  clover: { icon: '🍀', name: 'Lucky Clover', text: 'Traps spring half as often; searches go better', price: 25 },
+  beads: { icon: '📿', name: 'Prayer Beads', text: 'Shrines always bless you', price: 20 },
+  blade: { icon: '🗡️', name: 'Keen Blade', text: '+2 attack: every fight hurts 2 less', price: 45 },
+  heart: { icon: '🫀', name: 'Heartstone', text: '+5 max health, and heals 5 now', price: 35 },
+  writ: { icon: '📜', name: 'Bounty Writ', text: '+15 gold for every monster you beat', price: 25 },
+};
+const RELIC_IDS = Object.keys(RELICS);
+
+const blank = (kind: Kind, v: number): Room => ({
+  kind, v, name: '', icon: '', power: 0, gold: 0, dmg: 0, heal: 0, bless: 0, cost: 0, wares: [], item: false,
+});
+
+export function makeDungeon(day: string): Dungeon {
   const r = rng(`descent:${day}`);
-  const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
   const int = (a: number, b: number) => a + Math.floor(r() * (b - a + 1));
-  const shopAt = int(3, 5), shrineAt = int(6, 8);
-  const rooms: Room[] = [];
-  for (let i = 0; i < ROOMS; i++) {
-    const depth = i + 1;
-    const tier = Math.min(2, Math.floor(i / 3.4));
-    if (i === ROOMS - 1) {
-      const [name, icon] = pick(BOSSES);
-      rooms.push({ kind: 'monster', name, icon, power: int(9, 11), gold: int(70, 100), sneak: 0.2, boss: true });
-      continue;
+  const b = BOSSES[int(0, BOSSES.length - 1)];
+  const boss: Boss = { ...b, power: int(11, 13) };
+
+  // the layout first: which kind of room behind each door
+  const kinds: Kind[][] = [];
+  const filler = (d: number): Kind => {
+    const x = r();
+    return x < 0.5 ? 'monster' : x < 0.77 ? 'chest' : d >= 2 && x < 0.95 ? 'trap' : 'monster';
+  };
+  for (let d = 0; d < ROOMS; d++) {
+    if (d === 0) kinds.push([r() < 0.6 ? 'monster' : 'chest']);
+    else if (d === ROOMS - 1) kinds.push(['boss']);
+    else {
+      const a = filler(d);
+      let c = filler(d);
+      if (c === a && a !== 'monster') c = filler(d);
+      kinds.push([a, c]);
     }
-    if (i === shopAt) { rooms.push({ kind: 'merchant', sword: int(14, 22), armor: int(12, 20), potion: int(6, 10) }); continue; }
-    if (i === shrineAt) { rooms.push({ kind: 'shrine' }); continue; }
-    const roll = i === 0 ? r() * 0.7 : r();
-    if (roll < 0.48) {
-      const [name, icon] = pick(BEASTS[tier]);
-      const power = Math.round(2 + depth * 0.75 + r() * 2);
-      rooms.push({ kind: 'monster', name, icon, power, gold: Math.round(4 + depth * 3.2 + r() * 6), sneak: Math.max(0.3, 0.8 - depth * 0.04 - r() * 0.1) });
-    } else if (roll < 0.72) {
-      rooms.push({ kind: 'chest', gold: Math.round(6 + depth * 3.5 + r() * 10), trap: Math.min(0.55, 0.15 + depth * 0.035), trapDmg: 2 + Math.floor(depth / 3) });
-    } else if (roll < 0.9) {
-      rooms.push({ kind: 'trap', dmg: 1 + Math.floor(depth / 3), gold: Math.round(5 + depth * 2.5) });
-    } else rooms.push({ kind: 'spring', heal: int(3, 5) });
   }
-  return rooms;
+  const place = (k: Kind, lo: number, hi: number) => {
+    for (let tries = 0; tries < 20; tries++) {
+      const d = int(lo, hi), door = int(0, 1);
+      const here = kinds[d][door];
+      if (here === 'merchant' || here === 'shrine' || here === 'spring') continue;
+      if (kinds[d][1 - door] === k) continue;
+      kinds[d][door] = k;
+      return;
+    }
+  };
+  place('merchant', 2, 5);
+  place('shrine', 4, 7);
+  place('spring', 2, 7);
+  if (r() < 0.5) place('spring', 5, 8);
+  if (r() < 0.35) place('shrine', 1, 3);
+
+  // the boss's weakness, in one or two rooms
+  const holders: [number, number][] = [];
+  const nHold = r() < 0.35 ? 2 : 1;
+  for (let tries = 0; holders.length < nHold && tries < 30; tries++) {
+    const d = int(1, 7), door = int(0, 1);
+    if (holders.some(([hd]) => Math.abs(hd - d) < 2)) continue;
+    const k = kinds[d][door];
+    if (k === 'spring' || k === 'shrine') continue;
+    if (k === 'trap') kinds[d][door] = r() < 0.6 ? 'monster' : 'chest';
+    holders.push([d, door]);
+  }
+
+  const rooms: Room[][] = [];
+  const rooms0 = (d: number) => rooms[d]?.[0]?.name;
+  kinds.forEach((row, d) => { rooms[d] = []; row.forEach((k, door) => { rooms[d].push(build(k, d, door)); }); });
+  function build(k: Kind, d: number, door: number): Room {
+    const room = blank(k, int(0, 3));
+    const holds = holders.some(([hd, hdoor]) => hd === d && hdoor === door);
+    switch (k) {
+      case 'monster': {
+        const tier = d < 3 ? 0 : d < 6 ? 1 : 2;
+        let [name, icon] = BEASTS[tier][int(0, 3)];
+        if (door === 1 && rooms0(d) === name) [name, icon] = BEASTS[tier][(BEASTS[tier].findIndex((x) => x[0] === name) + 1) % 4];
+        room.name = name; room.icon = icon;
+        room.power = Math.round(4 + d * 0.5 + r() * 3) + (holds ? 3 : 0);
+        room.gold = Math.round(4 + room.power * (2.5 + r() * 2.5));
+        room.item = holds;
+        break;
+      }
+      case 'chest':
+        room.gold = Math.round(18 + d * 6 + r() * 16);
+        room.dmg = 5 + Math.floor(d / 2) + int(0, 1);
+        room.item = holds;
+        break;
+      case 'trap':
+        room.dmg = 2 + Math.floor(d / 3) + int(0, 1);
+        room.gold = Math.round(15 + d * 4 + r() * 14);
+        break;
+      case 'spring':
+        room.heal = int(7, 10);
+        room.gold = Math.round(22 + d * 4 + r() * 16);
+        break;
+      case 'shrine':
+        room.bless = [0.75, 0.55, 0.4][int(0, 2)];
+        room.cost = int(5, 8) * 5;
+        break;
+      case 'merchant': {
+        const pool = [...RELIC_IDS];
+        for (let i = 0; i < 3; i++) {
+          const id = pool.splice(int(0, pool.length - 1), 1)[0];
+          room.wares.push({ id, price: RELICS[id].price + int(-1, 2) * 5 });
+        }
+        room.wares.push({ id: 'potion', price: int(5, 7) * 5 });
+        if (holds) { room.item = true; room.wares.unshift({ id: 'item', price: int(8, 11) * 5 }); }
+        break;
+      }
+      case 'boss':
+        room.name = boss.name; room.icon = boss.icon; room.power = boss.power;
+        room.gold = int(8, 14) * 5;
+        break;
+    }
+    return room;
+  }
+  const st = situations(rooms[0][0]);
+  const [, sa, sb] = st[int(0, st.length - 1)];
+  return { boss, rooms, start: [sa, sb] };
 }
 
-export interface Choice { id: string; label: string; hint: string; disabled?: boolean }
+// ---------- what you find when you walk in ----------
+// The map shows what is behind each door; how it lies (asleep or watching, scraps or a hoard, a clean
+// lock or an oily one) is only rolled when you step through, from your own path.
+export const ALERT = [{ p: 0.35, sneak: 0.9 }, { p: 0.4, sneak: 0.75 }, { p: 0.25, sneak: 0.3 }]; // asleep, restless, watching
+export const HOARD = [{ p: 0.4, x: 0.3 }, { p: 0.35, x: 1 }, { p: 0.25, x: 2.6 }]; // scraps, a purse, a hoard
+export const LOCK = [{ p: 0.3, t: 0.1 }, { p: 0.4, t: 0.5 }, { p: 0.3, t: 0.9 }]; // clean, scratched, oily
+export const PURSE = [{ p: 0.5, x: 0.6 }, { p: 0.5, x: 1.4 }]; // light, heavy
+export const PLATE = [{ p: 0.45, q: 0.7 }, { p: 0.55, q: 0.35 }]; // one plate in plain sight, a floor of plates
 
-/** Damage a fight costs: the monster's power less your attack and armor, at least 1. */
-export const fightDamage = (m: { power: number }, h: Hero) => [Math.max(1, m.power - h.atk - h.def), Math.max(1, m.power - h.atk - h.def) + 2];
+/** The ways a room can lie when you walk in: [chance, a, b]. */
+export function situations(room: Room): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  if (room.kind === 'monster') ALERT.forEach((a, i) => HOARD.forEach((h, j) => out.push([a.p * h.p, i, j])));
+  else if (room.kind === 'chest') LOCK.forEach((a, i) => PURSE.forEach((h, j) => out.push([a.p * h.p, i, j])));
+  else if (room.kind === 'trap') PLATE.forEach((a, i) => out.push([a.p, i, 0]));
+  else out.push([1, 0, 0]);
+  return out;
+}
 
-export function choicesFor(room: Room, h: Hero): Choice[] {
+// ---------- the run ----------
+export type Phase = 'choose' | 'door' | 'dead' | 'out';
+/** Room marks: g clean, y hurt, r near death, x died, b boss beaten. */
+export interface State {
+  hp: number; maxHp: number; atk: number; def: number; gold: number; potions: number;
+  relics: string; // comma list of relic ids
+  item: boolean; // holding the boss's weakness
+  depth: number; door: number; phase: Phase;
+  bossRound: number; // 1 after the first exchange with the boss
+  hurt: number; // damage taken in this room
+  bought: string; // merchant: ids bought in this room
+  sa: number; sb: number; // how this room lies (see situations)
+  marks: string; boss: boolean; fled: boolean;
+}
+export const newState = (d: Dungeon): State => ({
+  hp: START_HP, maxHp: START_HP, atk: 3, def: 0, gold: 0, potions: 1, relics: '', item: false,
+  depth: 0, door: 0, phase: 'choose', bossRound: 0, hurt: 0, bought: '', sa: d.start[0], sb: d.start[1], marks: '', boss: false, fled: false,
+});
+export const has = (s: State, relic: string) => s.relics.split(',').includes(relic);
+export const roomOf = (d: Dungeon, s: State) => d.rooms[s.depth][s.door];
+
+/** What one action did, for the story and the effects. */
+export interface Ev {
+  a: string; depth: number; door: number; kind: Kind | 'potion' | 'door' | 'escape';
+  tag: string; // which outcome
+  dmg: number; gold: number; heal: number;
+  short: number; // died: how many HP short you were
+  hp: number; // after
+  flavor: number; // 0..1, picks the words
+}
+export interface Run { s: State; actions: string[]; events: Ev[]; bad: boolean }
+
+interface Branch { p: number; s: State; tag: string; dmg: number; gold: number; heal: number; short: number }
+
+const FIGHT: [number, number][] = [[-1, 0.2], [0, 0.35], [1, 0.25], [3, 0.2]];
+
+export function fightBase(room: Room, s: State): number {
+  const boss = room.kind === 'boss';
+  return Math.max(boss ? 1 : 0, room.power - s.atk - s.def - (has(s, 'thorns') ? 1 : 0) - (boss && s.item ? WEAK_CUT : 0));
+}
+export const sneakChance = (s: State) => Math.min(0.95, ALERT[s.sa].sneak + (has(s, 'cloak') ? 0.3 : 0));
+export const chestTrap = (s: State) => (has(s, 'clover') ? LOCK[s.sa].t / 2 : LOCK[s.sa].t);
+export const searchChance = (s: State) => Math.min(0.9, PLATE[s.sa].q + (has(s, 'clover') ? 0.25 : 0));
+/** Gold on offer in this room, as it lies. */
+export const lootOf = (room: Room, s: State) =>
+  room.kind === 'monster' ? Math.round(room.gold * HOARD[s.sb].x) : room.kind === 'chest' ? Math.round(room.gold * PURSE[s.sb].x) : room.gold;
+export const blessChance = (room: Room, s: State) => (has(s, 'beads') ? 1 : room.bless);
+
+/** Every action you could take now. */
+export function legal(d: Dungeon, s: State): string[] {
+  if (s.phase === 'dead' || s.phase === 'out') return [];
+  const out: string[] = [];
+  if (s.phase === 'door') {
+    const next = s.depth + 1;
+    if (next === ROOMS - 1) out.push('B'); else out.push('L', 'R');
+    out.push('escape');
+  } else {
+    const room = roomOf(d, s);
+    switch (room.kind) {
+      case 'monster': out.push('fight', 'sneak'); break;
+      case 'chest': out.push('open', 'leave'); break;
+      case 'trap': out.push('dash', 'search'); break;
+      case 'spring': out.push('drink', 'bottle', 'dive'); break;
+      case 'shrine': out.push('pray'); if (s.gold >= room.cost) out.push('offer'); out.push('leave'); break;
+      case 'merchant':
+        for (const w of room.wares) if (s.gold >= w.price && !s.bought.split(',').includes(w.id)) out.push('buy:' + w.id);
+        out.push('leave');
+        break;
+      case 'boss': if (s.bossRound) out.push('strike', 'flee'); else out.push('fight'); break;
+    }
+  }
+  if (s.potions > 0 && s.hp < s.maxHp) out.push('potion');
+  return out;
+}
+
+function hurt(s: State, n: number): [number, number] {
+  if (n <= 0) return [0, 0];
+  if (has(s, 'greed')) n += 1;
+  const short = n >= s.hp ? n - s.hp + 1 : 0;
+  s.hurt += Math.min(n, s.hp);
+  s.hp = Math.max(0, s.hp - n);
+  return [n, short];
+}
+const earn = (s: State, n: number) => { const g = has(s, 'greed') ? Math.round(n * 1.5) : n; s.gold += g; return g; };
+const heal = (s: State, n: number) => { const b = s.hp; s.hp = Math.min(s.maxHp, s.hp + n); return s.hp - b; };
+
+/** Close the room you're in: mark it, then on to the doors (or the end). */
+function closeRoom(s: State) {
+  if (s.hp <= 0) { s.phase = 'dead'; s.marks += 'x'; return; }
+  s.marks += s.boss ? 'b' : s.hurt === 0 ? 'g' : s.hp <= NEAR_DEATH ? 'r' : 'y';
+  s.hurt = 0; s.bought = '';
+  s.phase = s.boss || s.fled ? 'out' : 'door';
+}
+
+/** Every way an action can turn out, with its chance. Null if it isn't allowed now. */
+export function branches(d: Dungeon, s0: State, a: string): Branch[] | null {
+  if (!legal(d, s0).includes(a)) return null;
+  const one = (f: (s: State, b: Branch) => void, p = 1, tag = a): Branch => {
+    const s = { ...s0 };
+    const b: Branch = { p, s, tag, dmg: 0, gold: 0, heal: 0, short: 0 };
+    f(s, b);
+    return b;
+  };
+  const wound = (s: State, b: Branch, n: number) => { const [dmg, short] = hurt(s, n); b.dmg += dmg; b.short = short; };
+
+  if (a === 'potion') return [one((s, b) => { s.potions--; b.heal = heal(s, POTION_HEAL); })];
+  if (s0.phase === 'door') {
+    if (a === 'escape') return [one((s) => { s.phase = 'out'; })];
+    const door = a === 'R' ? 1 : 0;
+    return situations(d.rooms[s0.depth + 1][door]).map(([p, sa, sb]) =>
+      one((s) => { s.depth++; s.door = door; s.phase = 'choose'; s.sa = sa; s.sb = sb; }, p, `${sa}${sb}`));
+  }
+  const room = roomOf(d, s0);
   switch (room.kind) {
     case 'monster': {
-      const [lo, hi] = fightDamage(room, h);
+      if (a === 'fight') {
+        const base = fightBase(room, s0);
+        return FIGHT.map(([k, p]) => one((s, b) => {
+          wound(s, b, Math.max(0, base + k));
+          if (s.hp > 0) {
+            b.gold = earn(s, lootOf(room, s) + (has(s, 'thorns') ? 5 : 0) + (has(s, 'writ') ? 15 : 0));
+            if (has(s, 'fang')) b.heal = heal(s, 2);
+            if (room.item) s.item = true;
+          }
+          closeRoom(s);
+        }, p));
+      }
+      const c = sneakChance(s0);
       return [
-        { id: 'fight', label: 'Fight', hint: `take ${lo}–${hi} damage, win ${room.gold} gold` },
-        { id: 'sneak', label: 'Sneak past', hint: `${Math.round(room.sneak * 100)}% to slip by; if seen, take ${room.power} damage` },
+        one((s) => closeRoom(s), c, 'slip'),
+        one((s, b) => { wound(s, b, Math.max(1, room.power - s.def)); closeRoom(s); }, 1 - c, 'seen'),
       ];
     }
-    case 'chest':
+    case 'chest': {
+      if (a === 'leave') return [one((s) => closeRoom(s))];
+      const t = chestTrap(s0);
+      const loot = (s: State, b: Branch) => { if (s.hp > 0) { b.gold = earn(s, lootOf(room, s)); if (room.item) s.item = true; } closeRoom(s); };
       return [
-        { id: 'open', label: 'Open it', hint: `${room.gold} gold, ${Math.round(room.trap * 100)}% chance of a ${room.trapDmg}-damage trap` },
-        { id: 'leave', label: 'Leave it', hint: 'nothing ventured' },
+        one((s, b) => loot(s, b), 1 - t, 'safe'),
+        one((s, b) => { wound(s, b, room.dmg); loot(s, b); }, t, 'trapped'),
       ];
-    case 'trap':
+    }
+    case 'trap': {
+      if (a === 'dash') {
+        const late = has(s0, 'clover') ? 0.15 : 0.35;
+        return [
+          one((s, b) => { wound(s, b, room.dmg - 1); closeRoom(s); }, 1 - late, 'dash'),
+          one((s, b) => { wound(s, b, room.dmg); closeRoom(s); }, late, 'dash-bad'),
+        ];
+      }
+      const q = searchChance(s0);
       return [
-        { id: 'rush', label: 'Rush through', hint: `take ${room.dmg} damage` },
-        { id: 'search', label: 'Search for the trigger', hint: `50%: disarm it and find ${room.gold} gold, else take ${room.dmg + 2}` },
+        one((s, b) => { b.gold = earn(s, room.gold); closeRoom(s); }, q, 'found'),
+        one((s, b) => { wound(s, b, room.dmg + 5); closeRoom(s); }, 1 - q, 'sprung'),
       ];
+    }
     case 'spring':
-      return [{ id: 'drink', label: 'Drink', hint: `heal ${room.heal}` }];
-    case 'shrine':
+      if (a === 'drink') return [one((s, b) => { b.heal = heal(s, room.heal); closeRoom(s); })];
+      if (a === 'bottle') return [one((s) => { s.potions++; closeRoom(s); })];
       return [
-        { id: 'pray', label: 'Pray', hint: 'the gods may heal you, bless you, or not care for you at all' },
-        { id: 'offer', label: 'Offer 15 gold', hint: 'heal fully, +1 max health', disabled: h.gold < 15 },
-        { id: 'leave', label: 'Walk on', hint: '' },
+        one((s, b) => { b.gold = earn(s, room.gold); closeRoom(s); }, 0.5, 'dive'),
+        one((s, b) => { wound(s, b, 3); if (s.hp > 0) b.gold = earn(s, room.gold); closeRoom(s); }, 0.5, 'leeches'),
       ];
-    case 'merchant':
-      return [
-        { id: 'sword', label: `Sharper blade (${room.sword} gold)`, hint: '+2 attack', disabled: h.gold < room.sword },
-        { id: 'armor', label: `Mail shirt (${room.armor} gold)`, hint: '+1 armor', disabled: h.gold < room.armor },
-        { id: 'buy-potion', label: `Potion (${room.potion} gold)`, hint: 'heals 6, drink any time', disabled: h.gold < room.potion },
-        { id: 'leave', label: 'Buy nothing', hint: '' },
+    case 'shrine': {
+      if (a === 'leave') return [one((s) => closeRoom(s))];
+      if (a === 'offer') return [one((s, b) => { s.gold -= room.cost; b.heal = heal(s, OFFER_HEAL); closeRoom(s); })];
+      const p = blessChance(room, s0);
+      const out = [
+        one((s, b) => { s.maxHp += 3; b.heal = heal(s, 5); closeRoom(s); }, p / 4, 'vigor'),
+        one((s) => { s.atk += 1; closeRoom(s); }, p / 4, 'might'),
+        one((s, b) => { b.gold = earn(s, 40); closeRoom(s); }, p / 4, 'fortune'),
+        one((s) => { s.def += 1; closeRoom(s); }, p / 4, 'ward'),
       ];
-  }
-}
-
-export const POTION_HEAL = 6;
-
-/** Apply a choice in room i. Returns the story line. Mutates the hero. */
-export function resolveChoice(day: string, i: number, room: Room, id: string, h: Hero): string {
-  const roll = rng(`descent:${day}:${i}:${id}`)();
-  const hurt = (n: number) => { h.hp = Math.max(0, h.hp - n); return n; };
-  switch (room.kind) {
-    case 'monster': {
-      if (id === 'fight') {
-        const [lo] = fightDamage(room, h);
-        const n = hurt(lo + Math.floor(roll * 3));
-        if (h.hp <= 0) return `The ${room.name} lands the last blow.`;
-        h.gold += room.gold;
-        return `You fell the ${room.name}, taking ${n} damage. +${room.gold} gold.`;
-      }
-      if (roll < room.sneak) return `You slip past the ${room.name} unseen.`;
-      hurt(room.power);
-      return h.hp <= 0 ? `The ${room.name} spots you. It is over quickly.` : `The ${room.name} spots you: ${room.power} damage before you get away.`;
+      if (p < 1) out.push(
+        one((s, b) => { wound(s, b, 5); closeRoom(s); }, (1 - p) / 3, 'wound'),
+        one((s, b) => { b.gold = -Math.floor(s.gold / 2); s.gold += b.gold; closeRoom(s); }, (1 - p) / 3, 'tithe'),
+        one((s) => { s.atk = Math.max(0, s.atk - 1); closeRoom(s); }, (1 - p) / 3, 'weak'),
+      );
+      return out;
     }
-    case 'chest':
-      if (id === 'leave') return 'You leave the chest alone.';
-      h.gold += room.gold;
-      if (roll < room.trap) {
-        hurt(room.trapDmg);
-        return h.hp <= 0 ? 'A needle in the lock. Poisoned.' : `A needle trap! ${room.trapDmg} damage, but ${room.gold} gold inside.`;
-      }
-      return `${room.gold} gold, and no trap.`;
-    case 'trap':
-      if (id === 'rush') { hurt(room.dmg); return h.hp <= 0 ? 'The blades were faster.' : `You run the gauntlet: ${room.dmg} damage.`; }
-      if (roll < 0.5) { h.gold += room.gold; return `You find the trigger, and someone's lost purse: +${room.gold} gold.`; }
-      hurt(room.dmg + 2);
-      return h.hp <= 0 ? 'Your hand slips on the trigger.' : `It goes off in your hands: ${room.dmg + 2} damage.`;
-    case 'spring': {
-      const before = h.hp;
-      h.hp = Math.min(h.maxHp, h.hp + room.heal);
-      return `Cold, clean water. +${h.hp - before} health.`;
+    case 'merchant': {
+      if (a === 'leave') return [one((s) => closeRoom(s))];
+      const id = a.slice(4);
+      const w = room.wares.find((x) => x.id === id)!;
+      return [one((s, b) => {
+        s.gold -= w.price;
+        b.gold = -w.price;
+        s.bought = s.bought ? `${s.bought},${id}` : id;
+        if (id === 'potion') s.potions++;
+        else if (id === 'item') s.item = true;
+        else {
+          s.relics = s.relics ? `${s.relics},${id}` : id;
+          if (id === 'blade') s.atk += 2;
+          if (id === 'heart') { s.maxHp += 5; b.heal = heal(s, 5); }
+        }
+      }, 1, 'buy')];
     }
-    case 'shrine':
-      if (id === 'leave') return 'You walk on.';
-      if (id === 'offer') { h.gold -= 15; h.maxHp += 1; h.hp = h.maxHp; return 'The coins vanish. You feel whole, and a little more.'; }
-      if (roll < 0.5) { const b = h.hp; h.hp = Math.min(h.maxHp, h.hp + 5); return `Warm light. +${h.hp - b} health.`; }
-      if (roll < 0.75) { h.atk += 1; return 'Your blade hums with new purpose: +1 attack.'; }
-      hurt(3);
-      return h.hp <= 0 ? 'The shrine takes what is left of you.' : 'The shrine takes something from you: 3 damage.';
-    case 'merchant':
-      if (id === 'sword') { h.gold -= room.sword; h.atk += 2; return 'A keen edge: +2 attack.'; }
-      if (id === 'armor') { h.gold -= room.armor; h.def += 1; return 'Heavy, but it will turn a claw: +1 armor.'; }
-      if (id === 'buy-potion') { h.gold -= room.potion; h.potions += 1; return 'A red potion, still warm.'; }
-      return '"Suit yourself," says the merchant.';
+    case 'boss': {
+      if (a === 'flee') return [one((s) => { s.fled = true; closeRoom(s); })];
+      const base = fightBase(room, s0);
+      return FIGHT.map(([k, p]) => one((s, b) => {
+        wound(s, b, Math.max(1, base + k));
+        if (a === 'fight') { s.bossRound = 1; if (s.hp <= 0) closeRoom(s); }
+        else { if (s.hp > 0) { s.boss = true; b.gold = earn(s, room.gold); } closeRoom(s); }
+      }, p));
+    }
   }
 }
 
-/** Actions: a choice id for the current room, 'potion', 'deeper' or 'escape'. */
-export interface Run { hero: Hero; room: number; phase: 'choose' | 'after' | 'dead' | 'out'; log: string[]; path: string[]; boss: boolean }
-
-export function newRun(): Run {
-  return { hero: newHero(), room: 0, phase: 'choose', log: [], path: [], boss: false };
+export function newRun(d: Dungeon): Run {
+  return { s: newState(d), actions: [], events: [], bad: false };
 }
 
-export function act(day: string, rooms: Room[], run: Run, a: string): boolean {
-  const h = run.hero;
-  if (a === 'potion') {
-    if (h.potions < 1 || h.hp >= h.maxHp || run.phase === 'dead' || run.phase === 'out') return false;
-    h.potions--;
-    const b = h.hp;
-    h.hp = Math.min(h.maxHp, h.hp + POTION_HEAL);
-    run.log.push(`You drink a potion. +${h.hp - b} health.`);
-    return true;
-  }
-  if (run.phase === 'choose') {
-    const room = rooms[run.room];
-    const c = choicesFor(room, h).find((c) => c.id === a);
-    if (!c || c.disabled) return false;
-    run.log.push(resolveChoice(day, run.room, room, a, h));
-    run.path.push(a);
-    if (h.hp <= 0) run.phase = 'dead';
-    else if (run.room === ROOMS - 1) {
-      run.boss = room.kind === 'monster' && a === 'fight';
-      if (run.boss) { h.gold += 50; run.log.push('The way out opens behind the throne. +50 gold for the deed.'); }
-      run.phase = 'out';
-    } else run.phase = 'after';
-    return true;
-  }
-  if (run.phase === 'after') {
-    if (a === 'deeper') { run.room++; run.phase = 'choose'; return true; }
-    if (a === 'escape') { run.phase = 'out'; run.log.push(`You climb back to daylight with ${h.gold} gold.`); return true; }
-  }
-  return false;
+/** Take an action. The roll is seeded by the day and every action so far, this one included. */
+export function act(day: string, d: Dungeon, run: Run, a: string): boolean {
+  const bs = branches(d, run.s, a);
+  if (!bs) return false;
+  const kind: Ev['kind'] = a === 'potion' ? 'potion' : a === 'escape' ? 'escape' : run.s.phase === 'door' ? 'door' : roomOf(d, run.s).kind;
+  const depth = run.s.depth, door = run.s.door;
+  run.actions.push(a);
+  const g = rng(`descent:${day}:${run.actions.join(',')}`);
+  const roll = g();
+  let pick = bs[bs.length - 1];
+  let acc = 0;
+  for (const b of bs) { acc += b.p; if (roll < acc) { pick = b; break; } }
+  run.s = pick.s;
+  run.events.push({ a, depth, door, kind, tag: pick.tag, dmg: pick.dmg, gold: pick.gold, heal: pick.heal, short: pick.short, hp: pick.s.hp, flavor: g() });
+  return true;
 }
 
-/** Rebuild a run from its saved actions. */
-export function replay(day: string, rooms: Room[], actions: string[]): Run {
-  const run = newRun();
-  for (const a of actions) act(day, rooms, run, a);
+/** Rebuild a run from its actions. Stops at the first action that isn't allowed and sets `bad`. */
+export function replay(day: string, d: Dungeon, actions: unknown): Run {
+  const run = newRun(d);
+  if (!Array.isArray(actions)) { run.bad = true; return run; }
+  for (const a of actions) {
+    if (typeof a !== 'string' || !act(day, d, run, a)) { run.bad = true; break; }
+  }
   return run;
 }
 
-export const score = (run: Run) => (run.phase === 'out' ? run.hero.gold : 0);
+export const over = (s: State) => s.phase === 'dead' || s.phase === 'out';
+/** Climbing out now would be worth this. */
+export const worth = (s: State) => s.gold + HP_POINTS * s.hp + (s.boss ? BOSS_BONUS : 0);
+export const score = (s: State) => (s.phase === 'out' ? worth(s) : 0);
+/** The room the run ended in, 1-based. */
+export const endRoom = (s: State) => s.depth + 1;

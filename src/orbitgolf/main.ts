@@ -1,32 +1,50 @@
 // Orbit Golf: five holes a day across a starfield. Drag back anywhere and let go to shoot;
 // planets bend the ball, suns burn it, the wormhole takes it. Rules live in ./sim.ts.
-import { blip, currentDay, dayNum, hash, loadDay, saveDay, streak } from '../daily/day';
-import { boardHtml, me, nameFormHtml, wireNameForm } from '../daily/online';
-import { closeCard, muteButton, showCard } from '../daily/ui';
+import { blip, buzz, currentDay, dayNum, hash, link, loadDay, saveDay, stats } from '../daily/day';
+import { beatPct, boardHtml, histHtml, me, nameFormHtml, wireNameForm } from '../daily/online';
+import { markDone } from '../daily/trio';
+import { type Card, closeCard, muteButton, showCard } from '../daily/ui';
 import {
-  type Ball, type Ending, type Hole, BALL_R, CUP_R, DT, H, HOLES, MAX_DRAG, MAX_STROKES, MIN_PULL, W, launch, makeHoles, preview, quantize, replayRound, step,
+  type Ball, type Ending, type Flight, type Hole, type HoleState, type Moment,
+  BALL_R, CUP_R, DT, GATE_R, H, HOLES, K, MAX_DRAG, MAX_STROKES, MIN_PULL, MOMENT_ICON, PREVIEW, STAR_R, W,
+  holeScore, holeState, launch, makeHoles, moments, moonAt, newFlight, playHole, preview, quantize, replayRound, step, twistOf,
 } from './sim';
 
 const GAME = 'orbit-golf';
 const LAUNCH = '2026-12-04'; // puzzle #1 (UTC day)
 const ACCENT = '#6fd3ff';
+const SAVE_V = 2; // the rules changed under version 1 saves: they can't be replayed
 
 interface Save {
-  holes: number[]; // strokes on each finished hole
-  strokes: number; // on the current hole
-  ball: { x: number; y: number } | null; // where it rests on the current hole
-  shots: number[][][]; // every pull [dx, dy] per hole, for checking a round later
+  v: number;
+  holes: number[]; // score on each finished hole
+  shots: number[][][]; // every pull [dx, dy] per hole: the round, exactly as the server will replay it
+  notes: string[]; // the best moment on each finished hole ('' for none)
 }
 
 const day = currentDay();
 const num = dayNum(day, LAUNCH);
 const holes = makeHoles(day);
+const twist = twistOf(day);
 const totalPar = holes.reduce((s, h) => s + h.par, 0);
-let save: Save = loadDay<Save>(GAME, day) ?? { holes: [], strokes: 0, ball: null, shots: [] };
-const finished = (s: Save | null) => !!s && s.holes.length >= HOLES;
+const finished = (s: unknown) => !!s && Array.isArray((s as Save).holes) && (s as Save).holes.length >= HOLES;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function loadSave(): Save {
+  const fresh: Save = { v: SAVE_V, holes: [], shots: [], notes: [] };
+  const s = loadDay<Save>(GAME, day);
+  if (!s || s.v !== SAVE_V || !Array.isArray(s.shots)) return fresh;
+  // Check it against the rules: what's saved must replay to the same scores.
+  const rep = replayRound(holes, s.shots, { partial: true });
+  if (typeof rep === 'string' || rep.strokes.length !== s.holes.length || rep.strokes.some((n, i) => n !== s.holes[i])) return fresh;
+  s.notes ??= [];
+  return s;
+}
+let save = loadSave();
 
 // ---------- online: the leaderboard, and everyone's shots replayed from their pulls ----------
-interface Trail { name: string; me: boolean; hue: number; holes: { shots: { x: number; y: number }[][]; strokes: number }[] }
+interface TrailHole { shots: { x: number; y: number }[][]; strokes: number; first: { x: number; y: number } | null }
+interface Trail { name: string; me: boolean; hue: number; holes: TrailHole[] }
 let trails: Trail[] = [];
 const SWARM_T = 3.2; // seconds for everyone's shots on a hole to play out
 
@@ -43,7 +61,13 @@ async function api<T>(url: string, init?: RequestInit): Promise<T | { error: str
 function toTrail(name: string, isMe: boolean, shots: unknown): Trail | null {
   const rep = replayRound(holes, shots, { paths: true, partial: isMe });
   if (typeof rep === 'string') return null;
-  return { name, me: isMe, hue: hash(name) % 360, holes: rep.paths.map((sh, i) => ({ shots: sh, strokes: rep.strokes[i] })) };
+  return {
+    name, me: isMe, hue: hash(name) % 360,
+    holes: rep.paths.map((sh, i) => ({
+      shots: sh, strokes: rep.strokes[i],
+      first: rep.ends[i][0] === 'rest' ? sh[0][sh[0].length - 1] : null, // where their first shot came to rest
+    })),
+  };
 }
 
 async function loadTrails() {
@@ -60,6 +84,8 @@ host.append(cv);
 const ctx = cv.getContext('2d')!;
 let sw = 0, sh = 0, s = 1, ox = 0, oy = 0;
 let stars: { x: number; y: number; z: number; t: number }[] = [];
+const cam = { x: W / 2, y: H / 2, z: 1 }; // the camera eases toward the cup when the ball is near it
+const shake = { a: 0, x: 0, y: 0 };
 
 function resize() {
   const dpr = Math.min(2, devicePixelRatio || 1);
@@ -75,28 +101,65 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
-const X = (x: number) => ox + x * s;
-const Y = (y: number) => oy + y * s;
+const S = () => s * cam.z; // screen pixels per world unit, right now
+const X = (x: number) => ox + (W * s) / 2 + (x - cam.x) * S() + shake.x;
+const Y = (y: number) => oy + (H * s) / 2 + (y - cam.y) * S() + shake.y;
+/** The ball is drawn at least this big, so it reads on a phone. */
+const ballPx = () => Math.max(BALL_R * S(), 7.5);
 
 // ---------- play state ----------
 type Phase = 'intro' | 'aim' | 'fly' | 'sunk' | 'swarm' | 'done' | 'view';
 let phase: Phase = 'intro';
-let hole: Hole = holes[Math.min(save.holes.length, HOLES - 1)];
+let hi = Math.min(save.holes.length, HOLES - 1); // the hole being played
+let hole: Hole = holes[hi];
+let hs: HoleState = holeState(hole);
+let strokes = 0; // on the current hole, penalties included
 const ball: Ball = { x: 0, y: 0, vx: 0, vy: 0 };
 let shotFrom = { x: 0, y: 0 };
-let flight = { t: 0, still: 0 };
-let trail: { x: number; y: number }[] = [];
+let flight: Flight = newFlight();
+let path: { x: number; y: number }[] = []; // this shot, for spotting moments
+let trail: { x: number; y: number; v: number }[] = [];
 let drag: { sx: number; sy: number; cx: number; cy: number } | null = null;
-let toast: { text: string; sub: string; t: number } | null = null;
+let fast = false; // tap during a flight to speed it up
+let whooshed = new Set<number>();
+let touched = false; // the ghost drag shows until the first touch
 let sinkT = 0;
 let swarm: { hole: number; t: number } | null = null; // everyone's shots on a hole, playing out
 
+interface Callout { text: string; sub: string; t: number; life: number; big: boolean; color: string }
+let callout: Callout | null = null;
+const say = (text: string, sub = '', big = false, color = '#fff') => { callout = { text, sub, t: 0, life: big ? 2.4 : 1.6, big, color }; };
+
+interface Spark { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; spin?: { cx: number; cy: number; a: number; r: number; w: number } }
+let sparks: Spark[] = [];
+let flash = 0, flashColor = '255,180,80';
+
+/** Put the ball where this hole's saved shots leave it (moons and star too). */
 function placeBall() {
-  hole = holes[save.holes.length];
-  const at = save.ball ?? hole.tee;
-  ball.x = at.x; ball.y = at.y; ball.vx = ball.vy = 0;
+  hi = save.holes.length;
+  hole = holes[hi];
+  const p = playHole(hole, save.shots[hi] ?? []);
+  if (typeof p === 'string' || p.done) {
+    // Can't happen with a checked save; start the hole over rather than get stuck.
+    save.shots[hi] = [];
+    hs = holeState(hole); strokes = 0;
+    ball.x = hole.tee.x; ball.y = hole.tee.y;
+  } else {
+    hs = p.hs; strokes = p.strokes;
+    ball.x = p.ball.x; ball.y = p.ball.y;
+  }
+  ball.vx = ball.vy = 0;
   trail = [];
 }
+
+const vsPar = (d: number) => (d === 0 ? 'E' : d > 0 ? `+${d}` : `−${-d}`);
+function holeName(n: number, par: number): string {
+  if (n === 1) return 'Hole in one!';
+  const d = n - par;
+  return ({ [-3]: 'Albatross!', [-2]: 'Eagle!', [-1]: 'Birdie!', 0: 'Par', 1: 'Bogey', 2: 'Double bogey' } as Record<number, string>)[d] ?? vsPar(d);
+}
+const holeMark = (n: number, par: number) => (n === 1 ? '🌟' : n < par ? '🟢' : n === par ? '⚪' : n === par + 1 ? '🟠' : '🔴');
+const roundTotal = () => save.holes.reduce((a, b) => a + b, 0);
 
 function updateHud() {
   if ((phase === 'swarm' || phase === 'view') && swarm) {
@@ -107,28 +170,58 @@ function updateHud() {
       : `Hole ${swarm.hole + 1} · your shots`;
     return;
   }
-  if (phase === 'done' || phase === 'intro' && finished(save)) {
-    const t = save.holes.reduce((a, b) => a + b, 0);
-    hud.textContent = `#${num} · ${t} strokes (${vsPar(t - totalPar)})`;
+  if (phase === 'done' || (phase === 'intro' && finished(save))) {
+    const t = roundTotal();
+    hud.textContent = `#${num} · ${t} (${vsPar(t - totalPar)})`;
     return;
   }
   const i = Math.min(save.holes.length, HOLES - 1);
-  hud.textContent = `Hole ${i + 1}/${HOLES} · Par ${holes[i].par} · Shot ${save.strokes + 1}`;
+  const so = save.holes.length ? ` · ${vsPar(roundTotal() - holes.slice(0, save.holes.length).reduce((a, h) => a + h.par, 0))}` : '';
+  hud.textContent = `Hole ${i + 1}/${HOLES} · Par ${holes[i].par} · Shot ${strokes + 1}${hs.star ? ' · ★' : ''}${so}`;
 }
 
-const vsPar = (d: number) => (d === 0 ? 'E' : d > 0 ? `+${d}` : String(d));
-function holeName(strokes: number, par: number): string {
-  if (strokes === 1) return 'Hole in one!';
-  const d = strokes - par;
-  return ({ [-3]: 'Albatross!', [-2]: 'Eagle!', [-1]: 'Birdie!', 0: 'Par', 1: 'Bogey', 2: 'Double bogey' } as Record<number, string>)[d] ?? `${vsPar(d)}`;
+// ---------- sounds and sparks ----------
+const sfx = {
+  shoot: (p: number) => { blip(200 + p * 380, 0.14, 'triangle', 0.14, 160 + p * 200); buzz(8); },
+  thud: (v: number) => { const k = Math.min(1, v / 900); blip(70 + k * 50, 0.16, 'sine', 0.12 + k * 0.12, -40); blip(160, 0.05, 'triangle', 0.05 * k); buzz(Math.round(10 + k * 25)); },
+  whoosh: () => blip(520, 0.28, 'sawtooth', 0.018, -380),
+  burn: () => { blip(220, 0.45, 'sawtooth', 0.09, -170); blip(70, 0.5, 'square', 0.05, -30); buzz([30, 40, 60]); },
+  out: () => { blip(400, 0.5, 'sine', 0.08, -330); buzz(20); },
+  warp: () => { blip(260, 0.22, 'sine', 0.1, 900); setTimeout(() => blip(1100, 0.16, 'sine', 0.06, -500), 120); buzz(12); },
+  star: () => { [1319, 1760, 2093].forEach((f, i) => setTimeout(() => blip(f, 0.12, 'triangle', 0.08), i * 60)); buzz([10, 30, 10]); },
+  sink: (ace: boolean, under: boolean) => {
+    const notes = ace ? [523, 659, 784, 1047, 1319] : under ? [523, 659, 784, 1047] : [523, 659, 784];
+    notes.forEach((f, i) => setTimeout(() => blip(f, ace ? 0.6 : 0.3, 'sine', 0.1), i * (ace ? 90 : 75)));
+    if (ace) setTimeout(() => notes.forEach((f) => blip(f, 0.9, 'triangle', 0.05)), notes.length * 90 + 60); // the full chord
+    buzz(ace ? [30, 40, 30, 40, 120] : [20, 30, 50]);
+  },
+  rest: () => blip(150, 0.06, 'sine', 0.06),
+};
+
+function burst(x: number, y: number, n: number, color: string, speed: number, size = 2.5, life = 0.7) {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + Math.random() * 0.4;
+    const v = speed * (0.5 + Math.random() * 0.7);
+    sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: life * (0.6 + Math.random() * 0.6), color, size });
+  }
 }
-const holeMark = (strokes: number, par: number) =>
-  strokes === 1 ? '🌟' : strokes < par ? '🟢' : strokes === par ? '⚪' : strokes === par + 1 ? '🟠' : '🔴';
+function spiral(x: number, y: number, n: number) {
+  for (let i = 0; i < n; i++) {
+    sparks.push({
+      x, y, vx: 0, vy: 0, life: 0, max: 0.9 + Math.random() * 0.5, color: i % 3 ? ACCENT : '#ffffff', size: 2 + Math.random() * 2,
+      spin: { cx: x, cy: y, a: (i / n) * Math.PI * 2, r: 50 + Math.random() * 70, w: 5 + Math.random() * 3 },
+    });
+  }
+}
+function kick(a: number) { if (!reduceMotion) shake.a = Math.max(shake.a, a); }
 
 // ---------- input ----------
+const pull = () => (drag ? { dx: (drag.cx - drag.sx) / S(), dy: (drag.cy - drag.sy) / S() } : { dx: 0, dy: 0 });
 host.addEventListener('pointerdown', (e) => {
+  touched = true;
   if (phase === 'swarm') return endSwarm();
   if (phase === 'view') return viewHole((swarm!.hole + 1) % HOLES);
+  if (phase === 'fly') { fast = true; return; }
   if (phase !== 'aim') return;
   try { host.setPointerCapture(e.pointerId); } catch { /* not all pointers can be captured; the drag still works */ }
   drag = { sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY };
@@ -138,61 +231,114 @@ host.addEventListener('pointermove', (e) => {
 });
 const endDrag = () => {
   if (!drag || phase !== 'aim') { drag = null; return; }
-  const dx = quantize((drag.cx - drag.sx) / s), dy = quantize((drag.cy - drag.sy) / s);
+  const p = pull();
+  const dx = quantize(p.dx), dy = quantize(p.dy);
   drag = null;
   if (Math.hypot(dx, dy) < MIN_PULL) return; // a tap, not a shot
   shoot(dx, dy);
 };
 host.addEventListener('pointerup', endDrag);
 host.addEventListener('pointercancel', () => { drag = null; });
+addEventListener('keydown', (e) => { if (e.key === ' ' && phase === 'fly') fast = true; });
 
 function shoot(dx: number, dy: number) {
   const v = launch(dx, dy);
   shotFrom = { x: ball.x, y: ball.y };
   ball.vx = v.vx; ball.vy = v.vy;
-  flight = { t: 0, still: 0 };
+  flight = newFlight();
+  path = [{ ...shotFrom }];
   trail = [];
-  save.strokes++;
-  (save.shots[save.holes.length] ??= []).push([dx, dy]); // already quantized: exactly what the server will replay
+  fast = false;
+  whooshed = new Set();
+  strokes++;
+  (save.shots[hi] ??= []).push([dx, dy]); // already quantized: exactly what the server will replay
+  saveDay(GAME, day, save);
   phase = 'fly';
-  blip(220 + Math.min(1, Math.hypot(dx, dy) / MAX_DRAG) * 440, 0.12, 'triangle', 0.15, 200);
+  sfx.shoot(Math.min(1, Math.hypot(dx, dy) / MAX_DRAG));
   updateHud();
 }
 
+/** What happened on the last step of flight: sounds, sparks, shakes. */
+function onHit() {
+  if (flight.hit === 'bounce') {
+    const v = flight.hitV;
+    const b = flight.body < hole.bodies.length ? hole.bodies[flight.body] : null;
+    const col = b ? `hsl(${b.hue},70%,75%)` : '#dde';
+    const n = 8 + Math.min(14, Math.round(v / 60));
+    burst(ball.x, ball.y, n, col, 80 + v * 0.35, 2.2, 0.55);
+    sfx.thud(v);
+    kick(Math.min(9, 2 + v / 120));
+  } else if (flight.hit === 'warp') {
+    for (const g of hole.gates) burst(g.x, g.y, 16, '#c39bff', 160, 2.4, 0.6);
+    sfx.warp();
+  } else if (flight.hit === 'star' && hole.star) {
+    burst(hole.star.x, hole.star.y, 22, '#ffe27a', 220, 2.8, 0.8);
+    sfx.star();
+    say('★ −1 stroke', 'grabbed the star', false, '#ffe27a');
+  }
+  // A whoosh as the ball swings close past a planet.
+  const sp = Math.hypot(ball.vx, ball.vy);
+  if (sp > 280) {
+    hole.bodies.forEach((b, k) => {
+      if (b.sun || whooshed.has(k)) return;
+      if (Math.hypot(ball.x - b.x, ball.y - b.y) - b.r < 55) { whooshed.add(k); sfx.whoosh(); }
+    });
+  }
+}
+
+const PRIORITY: Moment[] = ['sun-skim ace', 'hole in one', 'double slingshot', 'boomerang', 'long putt', 'lip-in'];
+const MOMENT_SAY: Record<Moment, string> = {
+  'sun-skim ace': 'Sun-skim ace!', 'hole in one': 'Hole in one!', 'double slingshot': 'Double slingshot!',
+  boomerang: 'Boomerang!', 'long putt': 'Long putt!', 'lip-in': 'Lip-in!',
+};
+
 function land(end: Ending) {
-  const par = hole.par;
   if (end === 'cup') {
+    const score = holeScore(strokes, hs.star);
+    const ms = moments(hole, path, strokes);
+    const top = PRIORITY.find((m) => ms.includes(m)) ?? null;
     phase = 'sunk';
     sinkT = 0;
-    toast = { text: holeName(save.strokes, par), sub: `${save.strokes} stroke${save.strokes === 1 ? '' : 's'}`, t: 0 };
-    [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => blip(f, 0.14, 'sine', 0.13), i * 70));
-    save.holes.push(save.strokes);
-    save.strokes = 0;
-    save.ball = null;
+    spiral(hole.cup.x, hole.cup.y, strokes === 1 ? 40 : 24);
+    if (strokes === 1) { burst(hole.cup.x, hole.cup.y, 40, '#ffe27a', 380, 3, 1.1); flash = 0.5; flashColor = '255,230,140'; kick(6); }
+    sfx.sink(strokes === 1, score < hole.par);
+    const name = holeName(score, hole.par);
+    if (top) say(MOMENT_SAY[top], top === 'hole in one' ? `${hole.par - 1} under par` : name, true, top.includes('ace') || top === 'hole in one' ? '#ffe27a' : ACCENT);
+    else say(name, `${score} stroke${score === 1 ? '' : 's'}${hs.star ? ' · ★ −1' : ''}`, score < hole.par, score < hole.par ? '#9dffb0' : '#fff');
+    save.holes.push(score);
+    save.notes[hi] = top ?? '';
     saveDay(GAME, day, save);
-    setTimeout(() => afterHole(save.holes.length - 1), 1400);
+    setTimeout(() => afterHole(save.holes.length - 1), top ? 2000 : 1500);
     return;
   }
   if (end === 'out' || end === 'burn') {
-    save.strokes++; // penalty
-    ball.x = shotFrom.x; ball.y = shotFrom.y; ball.vx = ball.vy = 0;
+    strokes++; // penalty
+    if (end === 'burn') {
+      burst(ball.x, ball.y, 36, '#ff9a3c', 300, 3, 0.9);
+      burst(ball.x, ball.y, 14, '#fff3b0', 160, 2, 0.5);
+      flash = 0.45; flashColor = '255,140,60';
+      kick(10);
+      sfx.burn();
+      say('Burned up', '+1 stroke', false, '#ffb070');
+    } else {
+      sfx.out();
+      say('Lost in space', '+1 stroke', false, '#c9d2ff');
+    }
+    ball.x = shotFrom.x; ball.y = shotFrom.y;
+    burst(ball.x, ball.y, 12, ACCENT, 90, 2, 0.5);
     trail = [];
-    toast = { text: end === 'burn' ? 'Burned up' : 'Lost in space', sub: '+1 stroke', t: 0 };
-    blip(180, 0.3, 'sawtooth', 0.1, -120);
-  } else blip(140, 0.06, 'sine', 0.08);
-  save.ball = { x: ball.x, y: ball.y }; // exact (JSON keeps every digit), so the next shot replays the same
-  if (save.strokes >= MAX_STROKES) {
-    toast = { text: 'Picked up', sub: `${MAX_STROKES} strokes`, t: 0 };
+  } else sfx.rest();
+  ball.vx = ball.vy = 0;
+  if (strokes >= MAX_STROKES) {
+    say('Picked up', `${MAX_STROKES} strokes`);
     save.holes.push(MAX_STROKES);
-    save.strokes = 0;
-    save.ball = null;
+    save.notes[hi] = '';
     saveDay(GAME, day, save);
     phase = 'sunk';
     sinkT = 1;
     setTimeout(() => afterHole(save.holes.length - 1), 1400);
     return;
   }
-  saveDay(GAME, day, save);
   phase = 'aim';
   updateHud();
 }
@@ -202,7 +348,7 @@ function afterHole(i: number) {
   if (!trails.some((t) => t.holes[i])) return nextHole();
   phase = 'swarm';
   swarm = { hole: i, t: 0 };
-  toast = { text: "Everyone's shots", sub: 'tap to go on', t: 0 };
+  say("Everyone's shots", 'tap to go on');
   updateHud();
 }
 function endSwarm() {
@@ -215,8 +361,9 @@ function endSwarm() {
 function viewHole(i: number) {
   phase = 'view';
   hole = holes[i];
+  hs = holeState(hole);
   swarm = { hole: i, t: 0 };
-  trail = []; // your last live shot; your whole round shows in the swarm
+  trail = [];
   updateHud();
 }
 
@@ -224,13 +371,28 @@ function nextHole() {
   if (save.holes.length >= HOLES) return finish();
   placeBall();
   phase = 'aim';
-  toast = { text: `Hole ${save.holes.length + 1}`, sub: `Par ${hole.par}`, t: 0 };
+  say(`Hole ${save.holes.length + 1}`, `Par ${hole.par}`);
   updateHud();
 }
 
-function shareText() {
-  const t = save.holes.reduce((a, b) => a + b, 0);
-  return `Orbit Golf #${num} ⛳ ${t} (${vsPar(t - totalPar)})\n${save.holes.map((n, i) => holeMark(n, holes[i].par)).join('')}\nitskade.space/orbit-golf`;
+/** The round's story in one line: its best moment, and where it ranks. */
+function storyLine(topPct: number | null): string {
+  const parts: string[] = [];
+  let best: { m: Moment; i: number } | null = null;
+  save.notes.forEach((n, i) => {
+    const m = n as Moment;
+    if (PRIORITY.includes(m) && (!best || PRIORITY.indexOf(m) < PRIORITY.indexOf(best.m))) best = { m, i };
+  });
+  const b = best as { m: Moment; i: number } | null;
+  if (b) parts.push(`${MOMENT_ICON[b.m]} ${b.m} on hole ${b.i + 1}`);
+  if (topPct !== null) parts.push(`top ${topPct}%`);
+  if (!parts.length) parts.push(twist.name);
+  return parts.join(' · ');
+}
+
+function shareText(topPct: number | null) {
+  const t = roundTotal();
+  return `Orbit Golf #${num} ⛳ ${t} (${vsPar(t - totalPar)})\n${save.holes.map((n, i) => holeMark(n, holes[i].par)).join('')}\n${storyLine(topPct)}\n${link(GAME)}`;
 }
 
 function finish() {
@@ -238,28 +400,45 @@ function finish() {
   updateHud();
   const mine = toTrail(me().name || 'YOU', true, save.shots);
   if (mine) trails = [...trails.filter((t) => !t.me), mine];
-  const t = save.holes.reduce((a, b) => a + b, 0);
+  const t = roundTotal();
+  const marks = save.holes.map((n, i) => holeMark(n, holes[i].par)).join('');
+  markDone(GAME, day, `${t} (${vsPar(t - totalPar)}) ${marks}`);
   const rows = save.holes.map((n, i) => `<span title="${holeName(n, holes[i].par)}">${holeMark(n, holes[i].par)} ${n}</span>`).join(' &nbsp;');
-  const card = showCard({
+  const notes = save.notes.map((n, i) => (n ? `${MOMENT_ICON[n as Moment] ?? ''} ${n} on hole ${i + 1}` : '')).filter(Boolean);
+  const st = stats(GAME, finished);
+  const card: Card = {
     kicker: `Orbit Golf #${num}`,
-    title: t <= totalPar - 3 ? 'Stellar round!' : t <= totalPar ? 'Nice round' : 'Round complete',
-    html: `<div class="dbig">${t}</div><p>${vsPar(t - totalPar)} against par ${totalPar}</p><p>${rows}</p>`,
-    share: shareText(),
+    title: t <= totalPar - 3 ? 'Stellar round!' : t < totalPar ? 'Under par!' : t === totalPar ? 'Level par' : 'Round complete',
+    html: `<div class="dbig">${t}</div><p>${vsPar(t - totalPar)} against par ${totalPar} · ${twist.name}</p><p>${rows}</p>${notes.length ? `<p>${notes.join('<br>')}</p>` : ''}`,
+    share: shareText(null),
     countdown: true,
-    streak: streak(GAME, (v) => finished(v as Save)),
+    streak: st.streak,
+    best: st.best,
+    played: st.played,
+    trio: { slug: 'orbit-golf', day, num },
     button: { label: 'See the field', onClick: () => { closeCard(); viewHole(0); } },
-  });
-  const slot = card.querySelector<HTMLElement>('.dslot')!;
-  if (me().name) void post(slot);
+  };
+  const el = showCard(card);
+  const slot = el.querySelector<HTMLElement>('.dslot')!;
+  const setShare = (topPct: number | null) => {
+    card.share = shareText(topPct); // the Share button reads this when pressed
+    const pre = el.querySelector('.dshare');
+    if (pre) pre.textContent = card.share;
+  };
+  if (me().name) void post(slot, setShare);
   else {
     slot.innerHTML = `<p class="dboard-note">Put your round on today's leaderboard</p>${nameFormHtml()}`;
-    wireNameForm(slot, () => void post(slot));
+    wireNameForm(slot, () => void post(slot, setShare));
   }
 }
 
-interface BoardReply { total: number; par: number; top: { rank: number; name: string; total: number; me: boolean }[]; me: { rank: number; total: number; name: string } | null }
+interface BoardReply {
+  total: number; dist?: [number, number][];
+  top: { rank: number; name: string; total: number; me: boolean }[];
+  me: { rank: number; total: number; name: string; below: number; tied: number } | null;
+}
 
-async function post(slot: HTMLElement) {
+async function post(slot: HTMLElement, setShare: (topPct: number | null) => void) {
   slot.innerHTML = '<p class="dboard-note">Posting your round…</p>';
   const r = await api<{ rank: number; players: number }>('/api/orbit', {
     method: 'POST',
@@ -268,15 +447,30 @@ async function post(slot: HTMLElement) {
   });
   if ('error' in r && r.error !== 'day closed') {
     slot.innerHTML = `<p class="dboard-note">Couldn't post your round (${r.error === 'offline' ? 'no connection' : r.error}). <a href="#" class="retry">Try again</a></p>`;
-    slot.querySelector<HTMLAnchorElement>('.retry')!.onclick = (e) => { e.preventDefault(); void post(slot); };
+    slot.querySelector<HTMLAnchorElement>('.retry')!.onclick = (e) => { e.preventDefault(); void post(slot, setShare); };
     return;
   }
   const b = await api<BoardReply>(`/api/orbit?day=${day}&player=${me().id}`);
   if ('error' in b) { slot.innerHTML = ''; return; }
-  const score = (n: number) => `${n} (${vsPar(n - b.par)})`;
-  slot.innerHTML = boardHtml(`Today · ${b.total} golfer${b.total === 1 ? '' : 's'}`,
+  const score = (n: number) => `${n} (${vsPar(n - totalPar)})`;
+  let html = '';
+  const pct = b.me ? beatPct(b.me.below, b.me.tied, b.total) : null;
+  if (pct !== null) {
+    html += `<p class="dboard-note" style="font-size:15px;color:var(--ink)">Better than <b>${pct}%</b> of today's golfers</p>`;
+    setShare(Math.max(1, 100 - pct));
+  }
+  if (b.dist && b.dist.length > 1) {
+    const rel = b.dist.map(([tot, n]) => [tot - totalPar, n] as const);
+    const lo = Math.max(rel[0][0], -8), hi2 = Math.min(rel[rel.length - 1][0], lo + 16);
+    const counts = Array.from({ length: hi2 - lo + 1 }, () => 0);
+    for (const [d, n] of rel) counts[Math.min(hi2, Math.max(lo, d)) - lo] += n;
+    const mineAt = b.me ? Math.min(hi2, Math.max(lo, b.me.total - totalPar)) - lo : null;
+    html += histHtml('Everyone today, against par', counts, mineAt, vsPar(lo), vsPar(hi2));
+  }
+  html += boardHtml(`Today · ${b.total} golfer${b.total === 1 ? '' : 's'}`,
     b.top.slice(0, 10).map((x) => ({ rank: x.rank, name: x.name, score: score(x.total), me: x.me })),
     b.me && { rank: b.me.rank, name: b.me.name, score: score(b.me.total), me: true });
+  slot.innerHTML = html;
   void loadTrails().then(() => {
     const mine = toTrail(me().name || 'YOU', true, save.shots);
     if (mine) trails = [...trails, mine];
@@ -284,25 +478,25 @@ async function post(slot: HTMLElement) {
 }
 
 // ---------- drawing ----------
+function circle(x: number, y: number, r: number) { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, Math.PI * 2); }
+
 function drawBody(b: Hole['bodies'][number], t: number) {
-  const x = X(b.x), y = Y(b.y), r = b.r * s;
-  // the reach of its pull, as faint rings
-  ctx.strokeStyle = b.sun ? 'rgba(255,150,60,0.10)' : `hsla(${b.hue},60%,70%,0.08)`;
+  const x = X(b.x), y = Y(b.y), r = b.r * S();
+  // how far its pull reaches: faint rings out to the edge of it
+  ctx.strokeStyle = b.sun ? 'rgba(255,150,60,0.10)' : `hsla(${b.hue},60%,70%,0.09)`;
   ctx.lineWidth = 1;
-  for (let k = 1; k <= 3; k++) {
-    ctx.beginPath(); ctx.arc(x, y, r * (1 + k * 0.55 * (b.g / 1500)), 0, Math.PI * 2); ctx.stroke();
-  }
+  for (let k = 1; k <= 3; k++) { circle(x, y, r * (1 + (K.reach - 1) * (k / 3))); ctx.stroke(); }
   if (b.sun) {
     const flick = 1 + Math.sin(t * 0.008) * 0.04;
     const glow = ctx.createRadialGradient(x, y, r * 0.3, x, y, r * 2.4 * flick);
     glow.addColorStop(0, 'rgba(255,200,80,0.55)');
     glow.addColorStop(1, 'rgba(255,90,20,0)');
     ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(x, y, r * 2.4 * flick, 0, Math.PI * 2); ctx.fill();
+    circle(x, y, r * 2.4 * flick); ctx.fill();
     const core = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r);
     core.addColorStop(0, '#fff6c8'); core.addColorStop(0.5, '#ffc23d'); core.addColorStop(1, '#ff6a1f');
     ctx.fillStyle = core;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    circle(x, y, r); ctx.fill();
     return;
   }
   const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
@@ -314,75 +508,197 @@ function drawBody(b: Hole['bodies'][number], t: number) {
     ctx.beginPath(); ctx.ellipse(x, y, r * 1.6, r * 0.42, -0.35, Math.PI, Math.PI * 2); ctx.stroke();
   }
   ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-  if (b.ring) {
-    ctx.beginPath(); ctx.ellipse(x, y, r * 1.6, r * 0.42, -0.35, 0, Math.PI); ctx.stroke();
+  circle(x, y, r); ctx.fill();
+  if (b.ring) { ctx.beginPath(); ctx.ellipse(x, y, r * 1.6, r * 0.42, -0.35, 0, Math.PI); ctx.stroke(); }
+}
+
+function drawMoons() {
+  hole.moons.forEach((m, i) => {
+    const p = hole.bodies[m.p], at = moonAt(hole, hs, i);
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.setLineDash([3, 6]);
+    circle(X(p.x), Y(p.y), m.d * S()); ctx.stroke();
+    ctx.setLineDash([]);
+    const x = X(at.x), y = Y(at.y), r = m.r * S();
+    const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, 0, x, y, r);
+    g.addColorStop(0, '#f4f2ea'); g.addColorStop(1, `hsl(${m.hue},10%,38%)`);
+    ctx.fillStyle = g;
+    circle(x, y, r); ctx.fill();
+  });
+}
+
+function drawGates(t: number) {
+  if (hole.gates.length !== 2) return;
+  const [a, b] = hole.gates;
+  ctx.strokeStyle = 'rgba(195,155,255,0.12)';
+  ctx.setLineDash([2, 10]);
+  ctx.beginPath(); ctx.moveTo(X(a.x), Y(a.y)); ctx.lineTo(X(b.x), Y(b.y)); ctx.stroke();
+  ctx.setLineDash([]);
+  for (const [k, g] of hole.gates.entries()) {
+    const x = X(g.x), y = Y(g.y), r = GATE_R * S();
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 1.8);
+    glow.addColorStop(0, 'rgba(40,10,70,0.9)'); glow.addColorStop(0.6, 'rgba(150,100,255,0.35)'); glow.addColorStop(1, 'rgba(150,100,255,0)');
+    ctx.fillStyle = glow;
+    circle(x, y, r * 1.8); ctx.fill();
+    ctx.strokeStyle = '#c39bff';
+    ctx.lineWidth = 2;
+    for (let j = 0; j < 2; j++) {
+      const a0 = (k ? -1 : 1) * t * 0.004 + j * Math.PI;
+      ctx.beginPath(); ctx.arc(x, y, r * 0.85, a0, a0 + 2.1); ctx.stroke();
+    }
   }
+}
+
+function drawStar(t: number) {
+  if (!hole.star || hs.star) return;
+  const x = X(hole.star.x), y = Y(hole.star.y), r = STAR_R * S() * (1 + Math.sin(t * 0.006) * 0.12);
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 2.2);
+  glow.addColorStop(0, 'rgba(255,226,122,0.5)'); glow.addColorStop(1, 'rgba(255,226,122,0)');
+  ctx.fillStyle = glow;
+  circle(x, y, r * 2.2); ctx.fill();
+  ctx.fillStyle = '#ffe27a';
+  ctx.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5 + t * 0.0006, rr = k % 2 ? r * 0.45 : r;
+    ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+}
+
+// The green's tide, drawn as drifting motes (decoration only).
+const motes = Array.from({ length: 26 }, () => ({ a: Math.random() * Math.PI * 2, r: Math.sqrt(Math.random()), p: Math.random() }));
+function drawGreen(t: number, dt: number) {
+  const x = X(hole.cup.x), y = Y(hole.cup.y), R = K.green * S();
+  const g = ctx.createRadialGradient(x, y, R * 0.2, x, y, R);
+  g.addColorStop(0, 'rgba(111,211,255,0.06)'); g.addColorStop(1, 'rgba(111,211,255,0)');
+  ctx.fillStyle = g;
+  circle(x, y, R); ctx.fill();
+  const tl = Math.hypot(hole.tide.x, hole.tide.y) || 1, ux = hole.tide.x / tl, uy = hole.tide.y / tl;
+  ctx.strokeStyle = 'rgba(160,220,255,0.22)';
+  ctx.lineWidth = 1.2;
+  for (const m of motes) {
+    m.p += dt * 0.25 * (tl / K.slope);
+    if (m.p > 1) { m.p -= 1; m.a = Math.random() * Math.PI * 2; m.r = Math.sqrt(Math.random()); }
+    // each mote drifts across the green along the tide
+    const bx = Math.cos(m.a) * m.r * K.green * 0.9, by = Math.sin(m.a) * m.r * K.green * 0.9;
+    const along = (m.p - 0.5) * 120;
+    const wx = hole.cup.x + bx + ux * along, wy = hole.cup.y + by + uy * along;
+    if (Math.hypot(wx - hole.cup.x, wy - hole.cup.y) > K.green) continue;
+    const a = Math.sin(m.p * Math.PI) * 0.35;
+    ctx.globalAlpha = a;
+    ctx.beginPath(); ctx.moveTo(X(wx), Y(wy)); ctx.lineTo(X(wx + ux * 14), Y(wy + uy * 14)); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  void t;
 }
 
 function drawCup(t: number) {
-  const x = X(hole.cup.x), y = Y(hole.cup.y), r = CUP_R * s;
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.2);
+  const x = X(hole.cup.x), y = Y(hole.cup.y), r = CUP_R * S();
+  // the reach of its pull
+  ctx.strokeStyle = 'rgba(111,211,255,0.10)';
+  ctx.setLineDash([2, 5]);
+  circle(x, y, K.well * S()); ctx.stroke();
+  ctx.setLineDash([]);
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
   g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.45, 'rgba(40,120,170,0.5)'); g.addColorStop(1, 'rgba(111,211,255,0)');
   ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, Math.PI * 2); ctx.fill();
+  circle(x, y, r * 2.4); ctx.fill();
   ctx.strokeStyle = ACCENT;
   ctx.lineWidth = 2;
   for (let k = 0; k < 3; k++) {
-    const a = t * 0.003 + (k * Math.PI * 2) / 3;
-    ctx.beginPath(); ctx.arc(x, y, r * (0.7 + k * 0.25), a, a + 2.2); ctx.stroke();
+    const a = t * 0.003 * (1 + k * 0.3) + (k * Math.PI * 2) / 3;
+    ctx.beginPath(); ctx.arc(x, y, r * (0.7 + k * 0.3), a, a + 2.2); ctx.stroke();
   }
 }
 
-function frame(now: number) {
+/** The onboarding hint: a ghost finger dragging back from the ball, over and over, until the first touch. */
+function drawGhost(now: number) {
+  const k = (now / 2400) % 1;
+  const ease = (v: number) => 1 - (1 - v) * (1 - v);
+  const dx = hole.cup.x - ball.x, dy = hole.cup.y - ball.y, dl = Math.hypot(dx, dy) || 1;
+  const reach = 150 * ease(Math.min(1, k / 0.6)); // world units of pull
+  const fx = ball.x - (dx / dl) * reach, fy = ball.y - (dy / dl) * reach;
+  const a = k < 0.75 ? 1 : 1 - (k - 0.75) / 0.25;
+  ctx.globalAlpha = 0.7 * a;
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 5]);
+  ctx.beginPath(); ctx.moveTo(X(ball.x), Y(ball.y)); ctx.lineTo(X(fx), Y(fy)); ctx.stroke();
+  ctx.setLineDash([]);
+  for (let i = 1; i <= 6; i++) {
+    const t2 = (i / 6) * (reach / 150);
+    ctx.fillStyle = `rgba(255,255,255,${0.8 - i * 0.1})`;
+    circle(X(ball.x + (dx / dl) * 300 * t2), Y(ball.y + (dy / dl) * 300 * t2), 2.4); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  circle(X(fx), Y(fy), 13); ctx.fill();
+  ctx.strokeStyle = 'rgba(111,211,255,0.9)';
+  circle(X(fx), Y(fy), 17 + Math.sin(now * 0.01) * 2); ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function frame(now: number, dt: number) {
   ctx.clearRect(0, 0, sw, sh);
-  // stars
   for (const st of stars) {
     const a = 0.35 + 0.35 * Math.sin(now * 0.0015 + st.t);
     ctx.fillStyle = `rgba(220,230,255,${a * (0.4 + st.z * 0.6)})`;
     const z = 0.6 + st.z * 1.4;
     ctx.fillRect(st.x, st.y, z, z);
   }
-  // field edge
+  // field edge, where the dust thickens
   ctx.strokeStyle = 'rgba(255,255,255,0.07)';
   ctx.setLineDash([6, 8]);
-  ctx.strokeRect(X(0), Y(0), W * s, H * s);
+  ctx.strokeRect(X(0), Y(0), W * S(), H * S());
   ctx.setLineDash([]);
 
+  drawGreen(now, dt);
   for (const b of hole.bodies) drawBody(b, now);
+  drawMoons();
+  drawGates(now);
+  drawStar(now);
   drawCup(now);
-  // tee
   ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-  ctx.beginPath(); ctx.arc(X(hole.tee.x), Y(hole.tee.y), 18 * s, 0, Math.PI * 2); ctx.stroke();
+  circle(X(hole.tee.x), Y(hole.tee.y), 18 * S()); ctx.stroke();
 
-  // trail
-  if (trail.length > 1) {
-    for (let i = 1; i < trail.length; i++) {
-      ctx.strokeStyle = `rgba(111,211,255,${(i / trail.length) * 0.6})`;
-      ctx.lineWidth = Math.max(1, BALL_R * s * 0.6 * (i / trail.length));
-      ctx.beginPath(); ctx.moveTo(X(trail[i - 1].x), Y(trail[i - 1].y)); ctx.lineTo(X(trail[i].x), Y(trail[i].y)); ctx.stroke();
+  // Where everyone else's first shot came to rest: a hint, before your own first stroke.
+  if (phase === 'aim' && strokes === 0 && !drag) {
+    for (const t of trails) {
+      const f = !t.me && t.holes[hi]?.first;
+      if (!f) continue;
+      ctx.fillStyle = `hsla(${t.hue},80%,75%,0.32)`;
+      circle(X(f.x), Y(f.y), 2.6); ctx.fill();
     }
+  }
+
+  // the ball's trail, wider and brighter the faster it went
+  for (let i = 1; i < trail.length; i++) {
+    const a = trail[i - 1], b = trail[i], k = i / trail.length;
+    ctx.strokeStyle = `rgba(111,211,255,${k * (0.25 + Math.min(0.5, b.v / 2400))})`;
+    ctx.lineWidth = Math.max(1, ballPx() * k * (0.5 + Math.min(0.9, b.v / 1600)));
+    ctx.beginPath(); ctx.moveTo(X(a.x), Y(a.y)); ctx.lineTo(X(b.x), Y(b.y)); ctx.stroke();
   }
 
   // aim
   if (drag && phase === 'aim') {
-    const dx = (drag.cx - drag.sx) / s, dy = (drag.cy - drag.sy) / s;
+    const { dx, dy } = pull();
     const len = Math.hypot(dx, dy);
-    if (len > 12) {
+    if (len > MIN_PULL) {
       const k = Math.min(1, MAX_DRAG / len);
-      const pull = Math.min(1, len / MAX_DRAG);
-      ctx.strokeStyle = `hsl(${200 - pull * 170},90%,65%)`;
+      const pw = Math.min(1, len / MAX_DRAG);
+      ctx.strokeStyle = `hsl(${200 - pw * 170},90%,65%)`;
       ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(X(ball.x), Y(ball.y)); ctx.lineTo(X(ball.x + dx * k), Y(ball.y + dy * k)); ctx.stroke();
-      const pts = preview(hole, ball, launch(dx, dy));
+      const pts = preview(hole, hs, ball, launch(quantize(dx), quantize(dy)), PREVIEW[hi] ?? 1);
+      const fade = Math.floor(pts.length * 0.7);
       pts.forEach((p, i) => {
-        ctx.fillStyle = `rgba(255,255,255,${0.85 - (i / pts.length) * 0.7})`;
-        ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), 2.6, 0, Math.PI * 2); ctx.fill();
+        const late = i >= fade; // the last 30% fainter: the dots get less sure
+        ctx.fillStyle = `rgba(255,255,255,${late ? 0.3 - ((i - fade) / Math.max(1, pts.length - fade)) * 0.22 : 0.9 - (i / pts.length) * 0.35})`;
+        circle(X(p.x), Y(p.y), late ? 2 : 2.8); ctx.fill();
       });
       ctx.fillStyle = '#fff';
       ctx.font = '600 13px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`${Math.round(pull * 100)}%`, X(ball.x), Y(ball.y) + 34);
+      ctx.fillText(`${Math.round(pw * 100)}%`, X(ball.x), Y(ball.y) + Math.max(34, ballPx() + 22));
     }
   }
 
@@ -392,23 +708,23 @@ function frame(now: number) {
     for (const t of [...trails].sort((a, b) => Number(a.me) - Number(b.me))) {
       const th = t.holes[swarm.hole];
       if (!th) continue;
-      const total = th.shots.reduce((a, sh) => a + sh.length, 0);
+      const total = th.shots.reduce((a, sh2) => a + sh2.length, 0);
       let left = Math.max(1, Math.floor(total * f));
       let head: { x: number; y: number } | null = null;
       ctx.strokeStyle = t.me ? 'rgba(255,255,255,0.95)' : `hsla(${t.hue},85%,70%,0.4)`;
       ctx.lineWidth = t.me ? 2.2 : 1.3;
-      for (const sh of th.shots) {
+      for (const sh2 of th.shots) {
         if (left <= 0) break;
-        const n = Math.min(sh.length, left);
+        const n = Math.min(sh2.length, left);
         left -= n;
         ctx.beginPath();
-        sh.slice(0, n).forEach((p, k) => (k ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y))));
+        sh2.slice(0, n).forEach((p, k) => (k ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y))));
         ctx.stroke();
-        head = sh[n - 1];
+        head = sh2[n - 1];
       }
       if (head) {
         ctx.fillStyle = t.me ? '#fff' : `hsl(${t.hue},85%,72%)`;
-        ctx.beginPath(); ctx.arc(X(head.x), Y(head.y), t.me ? 4 : 2.6, 0, Math.PI * 2); ctx.fill();
+        circle(X(head.x), Y(head.y), t.me ? 4 : 2.6); ctx.fill();
       }
     }
     if (phase === 'view') {
@@ -419,37 +735,75 @@ function frame(now: number) {
     }
   }
 
-  // ball
-  let br = BALL_R * s;
+  // sparks
+  for (const p of sparks) {
+    const k = 1 - p.life / p.max;
+    ctx.globalAlpha = Math.max(0, k);
+    ctx.fillStyle = p.color;
+    circle(X(p.x), Y(p.y), p.size * (0.5 + k * 0.5)); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // ball: stretched along its flight when fast
+  let br = ballPx();
   if (phase === 'sunk' || phase === 'swarm') br *= Math.max(0, 1 - sinkT * 2);
   if (phase === 'view' || phase === 'done') br = 0;
   if (br > 0.5) {
-    ctx.shadowColor = ACCENT; ctx.shadowBlur = 12;
+    const sp = phase === 'fly' ? Math.hypot(ball.vx, ball.vy) : 0;
+    const stretch = 1 + Math.min(0.9, sp / 1800);
+    ctx.save();
+    ctx.translate(X(ball.x), Y(ball.y));
+    if (sp > 1) ctx.rotate(Math.atan2(ball.vy, ball.vx));
+    ctx.shadowColor = ACCENT; ctx.shadowBlur = 14;
     ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(X(ball.x), Y(ball.y), br, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.ellipse(0, 0, br * stretch, br / Math.sqrt(stretch), 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   }
-  if (phase === 'aim' && !drag && save.strokes === 0 && save.holes.length === 0) {
+  if (phase === 'fly' && flight.t > 2.2 && !fast) {
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = '500 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('tap to speed up', sw / 2, sh - 18);
+  }
+
+  const firstShot = save.holes.length === 0 && strokes === 0;
+  if (firstShot && !touched && (phase === 'aim' || phase === 'intro')) drawGhost(now);
+  if (phase === 'aim' && !drag && firstShot) {
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
     ctx.font = '500 14px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Drag back anywhere, let go to shoot', sw / 2, Math.min(sh - 24, Y(hole.tee.y) + 60));
+    ctx.fillText('Drag back anywhere, let go to shoot', sw / 2, Math.min(sh - 24, Y(hole.tee.y) + 70));
   }
 
-  // toast
-  if (toast) {
-    const a = Math.min(1, (1.6 - toast.t) * 2);
-    if (a <= 0) toast = null;
+  if (flash > 0) {
+    ctx.fillStyle = `rgba(${flashColor},${flash})`;
+    ctx.fillRect(0, 0, sw, sh);
+  }
+
+  if (callout) {
+    const c = callout;
+    const a = Math.min(1, (c.life - c.t) * 2.5, c.t * 8);
+    if (c.t >= c.life) callout = null;
     else {
-      ctx.globalAlpha = a;
+      const pop = 1 + 0.35 * Math.max(0, 1 - c.t * 5);
+      const y = sh * 0.4;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, a);
+      ctx.translate(sw / 2, y);
+      ctx.scale(pop, pop);
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#fff';
-      ctx.font = '800 34px system-ui, sans-serif';
-      ctx.fillText(toast.text, sw / 2, sh * 0.42);
-      ctx.fillStyle = ACCENT;
-      ctx.font = '600 16px system-ui, sans-serif';
-      ctx.fillText(toast.sub, sw / 2, sh * 0.42 + 28);
-      ctx.globalAlpha = 1;
+      ctx.fillStyle = c.color;
+      ctx.shadowColor = c.big ? c.color : 'transparent';
+      ctx.shadowBlur = c.big ? 18 : 0;
+      ctx.font = `800 ${c.big ? Math.min(46, sw / 9) : 32}px system-ui, sans-serif`;
+      ctx.fillText(c.text, 0, 0);
+      ctx.shadowBlur = 0;
+      if (c.sub) {
+        ctx.fillStyle = ACCENT;
+        ctx.font = '600 16px system-ui, sans-serif';
+        ctx.fillText(c.sub, 0, 30);
+      }
+      ctx.restore();
     }
   }
 }
@@ -459,17 +813,22 @@ let last = performance.now(), acc = 0;
 function loop(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (toast) toast.t += dt;
+  if (callout) callout.t += dt;
   if (phase === 'fly') {
-    acc += dt;
-    while (acc >= DT && phase === 'fly') {
+    acc += dt * (fast ? 4 : 1);
+    let n = 0;
+    while (acc >= DT && phase === 'fly' && n++ < 80) {
       acc -= DT;
-      const end = step(hole, ball, flight);
-      if (flight.t % (DT * 3) < DT) {
-        trail.push({ x: ball.x, y: ball.y });
-        if (trail.length > 60) trail.shift();
+      const end = step(hole, ball, flight, hs);
+      if (flight.hit || Math.hypot(ball.vx, ball.vy) > 280) onHit();
+      const k = Math.round(flight.t / DT);
+      if (k % 2 === 0) path.push({ x: ball.x, y: ball.y });
+      if (k % 2 === 0) {
+        trail.push({ x: ball.x, y: ball.y, v: Math.hypot(ball.vx, ball.vy) });
+        if (trail.length > 70) trail.shift();
       }
-      if (end) { acc = 0; land(end); }
+      if (flight.hit === 'warp') trail = [];
+      if (end) { acc = 0; path.push({ x: ball.x, y: ball.y }); land(end); }
     }
   } else acc = 0;
   if (swarm) {
@@ -482,7 +841,41 @@ function loop(now: number) {
     ball.x += (hole.cup.x - ball.x) * Math.min(1, dt * 10);
     ball.y += (hole.cup.y - ball.y) * Math.min(1, dt * 10);
   }
-  frame(now);
+  // sparks
+  for (const p of sparks) {
+    p.life += dt;
+    if (p.spin) {
+      p.spin.a += p.spin.w * dt;
+      p.spin.r *= Math.max(0, 1 - dt * 2.6);
+      p.x = p.spin.cx + Math.cos(p.spin.a) * p.spin.r;
+      p.y = p.spin.cy + Math.sin(p.spin.a) * p.spin.r;
+    } else {
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vx *= 1 - dt * 2.5; p.vy *= 1 - dt * 2.5;
+    }
+  }
+  sparks = sparks.filter((p) => p.life < p.max);
+  flash = Math.max(0, flash - dt * 1.6);
+  // shake
+  shake.a = Math.max(0, shake.a - dt * 30);
+  shake.x = (Math.random() * 2 - 1) * shake.a;
+  shake.y = (Math.random() * 2 - 1) * shake.a;
+  // camera: drift toward the cup when the ball is near it
+  let tz = 1, tx = W / 2, ty = H / 2;
+  if (phase === 'aim' || phase === 'fly' || phase === 'sunk') {
+    const d = Math.hypot(ball.x - hole.cup.x, ball.y - hole.cup.y);
+    if (d < 450) {
+      const k = 1 - d / 450;
+      tz = 1 + 0.55 * k * k * (2 - k); // up to about 1.55x
+      tx = W / 2 + ((ball.x + hole.cup.x) / 2 - W / 2) * Math.min(1, k * 1.6);
+      ty = H / 2 + ((ball.y + hole.cup.y) / 2 - H / 2) * Math.min(1, k * 1.6);
+    }
+  }
+  if (!drag) { // never move the view under a finger that's aiming
+    const e = Math.min(1, dt * 2.2);
+    cam.z += (tz - cam.z) * e; cam.x += (tx - cam.x) * e; cam.y += (ty - cam.y) * e;
+  }
+  frame(now, dt);
   requestAnimationFrame(loop);
 }
 
@@ -490,20 +883,21 @@ function loop(now: number) {
 muteButton();
 if (finished(save)) {
   hole = holes[HOLES - 1];
+  hs = holeState(hole);
   ball.x = hole.cup.x; ball.y = hole.cup.y;
   phase = 'done';
   finish();
 } else {
   placeBall();
-  const resuming = save.holes.length > 0 || save.strokes > 0;
+  const resuming = save.holes.length > 0 || strokes > 0;
+  touched = resuming;
+  const twistLine = `<p><b>${twist.name}:</b> ${twist.blurb}</p>`;
   showCard({
     kicker: `Orbit Golf #${num}`,
-    title: resuming ? 'Welcome back' : 'Five holes in orbit',
+    title: resuming ? 'Welcome back' : 'Bend it into the wormhole',
     html: resuming
-      ? `<p>You are on hole <b>${save.holes.length + 1}</b> of ${HOLES}.</p>`
-      : `<p><b>Drag back anywhere</b> and let go to shoot. The dots show where the ball starts to go.</p>
-         <p>Planets pull the ball. <b>Suns burn it</b> and lost balls come back: +1 stroke.</p>
-         <p>Sink it in the wormhole. Par today is <b>${totalPar}</b>, same holes for everyone.</p>`,
+      ? `<p>You are on hole <b>${save.holes.length + 1}</b> of ${HOLES}.</p>${twistLine}`
+      : `<p>Drag back, let go. Par <b>${totalPar}</b> today.</p>${twistLine}`,
     button: { label: resuming ? 'Keep playing' : 'Tee off', onClick: () => { closeCard(); phase = 'aim'; updateHud(); blip(440, 0.08); } },
   });
 }

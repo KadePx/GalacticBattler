@@ -61,6 +61,36 @@ export function streak(game: string, finished: (v: unknown) => boolean): number 
   return n;
 }
 
+/** Streak, best streak and days played, from every saved day of this game on this device. */
+export function stats(game: string, finished: (v: unknown) => boolean): { streak: number; best: number; played: number } {
+  const days: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) ?? '';
+      const d = k.slice(game.length + 1);
+      if (k.startsWith(game + ':') && isDayKey(d) && finished(loadDay(game, d))) days.push(d);
+    }
+  } catch { /* no storage */ }
+  days.sort();
+  let best = 0, run = 0, prev = '';
+  for (const d of days) {
+    run = prev && Date.parse(d + 'T00:00:00Z') - Date.parse(prev + 'T00:00:00Z') === 864e5 ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = d;
+  }
+  return { streak: streak(game, finished), best, played: days.length };
+}
+
+/** The game's address, written so chat apps make it a link. */
+export const link = (slug: string) => `https://itskade.space/${slug}`;
+
+/** A short vibration on phones (off with the mute button). */
+export function buzz(p: number | number[]) {
+  if (isMuted() || typeof navigator === 'undefined' || !navigator.vibrate) return;
+  if ((navigator as unknown as { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive === false) return;
+  try { navigator.vibrate(p); } catch { /* not allowed */ }
+}
+
 /** "5h 12m" until the next puzzle (midnight UTC). */
 export function untilNext(now = Date.now()): string {
   const next = Date.parse(dayKey(now) + 'T00:00:00Z') + 864e5;

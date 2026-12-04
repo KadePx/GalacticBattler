@@ -50,3 +50,26 @@
 .dname input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .dname button { font: inherit; font-weight: 700; padding: 10px 14px; border-radius: 10px; border: 0; cursor: pointer; background: var(--accent); color: #0b0c12; }
 .dname-err { color: #ff8a7a; font-size: 13px; min-height: 1em; margin-top: 4px; }
+
+/* the other two dailies, under a result card */
+.dtrio { margin-top: 16px; text-align: left; }
+.dtrio-row {
+  display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; margin-top: 6px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05); color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 600;
+}
+.dtrio-row span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.dtrio-row:hover { background: rgba(255, 255, 255, 0.1); }
+.dtrio-row.done { color: var(--dim); font-weight: 500; }
+.dtrio-go { color: var(--accent); }
+.dtrio-all { margin-top: 8px; width: 100%; font: inherit; font-weight: 700; padding: 10px; border-radius: 10px; border: 1px dashed var(--accent); background: none; color: var(--accent); cursor: pointer; }
+
+/* how everyone did: a small bar chart with your bar lit */
+.dhist { margin-top: 14px; }
+.dhist-bars { display: flex; align-items: flex-end; gap: 3px; height: 64px; }
+.dhist-bars div { flex: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: rgba(255, 255, 255, 0.16); }
+.dhist-bars div.me { background: var(--accent); }
+.dhist-axis { display: flex; justify-content: space-between; color: var(--dim); font-size: 11px; margin-top: 3px; }
+.dhist-note { color: var(--ink); font-size: 14px; margin-top: 6px; text-align: center; }
+.dhist-bars div.bad { background: rgba(255, 110, 100, 0.45); }
+.dhist-bars div.good { background: rgba(240, 190, 80, 0.55); }
+.dhist-bars div.me { background: var(--accent); outline: 2px solid var(--ink); }

@@ -5,19 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#0b0c12" />
     <title>Chain Pop – Free in Your Browser</title>
-    <meta name="description" content="Chain Pop is a free browser game. One board a day, three taps. Set off chain reactions and clear as much of it as you can." />
+    <meta name="description" content="Chain Pop is a free browser game. One board a day, three taps, and everything swells after each one. Set off chain reactions and beat par." />
     <link rel="canonical" href="https://itskade.space/chain-pop/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="itskade.space" />
     <meta property="og:url" content="https://itskade.space/chain-pop/" />
     <meta property="og:title" content="Chain Pop – Free in Your Browser" />
-    <meta property="og:description" content="Chain Pop is a free browser game. One board a day, three taps. Set off chain reactions and clear as much of it as you can." />
+    <meta property="og:description" content="Chain Pop is a free browser game. One board a day, three taps, and everything swells after each one. Set off chain reactions and beat par." />
     <meta property="og:image" content="https://itskade.space/thumbs/chain-pop.svg" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Chain Pop – Free in Your Browser" />
-    <meta name="twitter:description" content="Chain Pop is a free browser game. One board a day, three taps. Set off chain reactions and clear as much of it as you can." />
+    <meta name="twitter:description" content="Chain Pop is a free browser game. One board a day, three taps, and everything swells after each one. Set off chain reactions and beat par." />
     <meta name="twitter:image" content="https://itskade.space/thumbs/chain-pop.svg" />
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Chain Pop","url":"https://itskade.space/chain-pop/","description":"Chain Pop is a free browser game. One board a day, three taps. Set off chain reactions and clear as much of it as you can.","image":"https://itskade.space/thumbs/chain-pop.svg","gamePlatform":["Web browser","Desktop","Mobile"],"applicationCategory":"Game","operatingSystem":"Any","playMode":"SinglePlayer","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Kade","url":"https://itskade.space/"},"isPartOf":{"@type":"WebSite","name":"itskade.space","url":"https://itskade.space/"}}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Chain Pop","url":"https://itskade.space/chain-pop/","description":"Chain Pop is a free browser game. One board a day, three taps, and everything swells after each one. Set off chain reactions and beat par.","image":"https://itskade.space/thumbs/chain-pop.svg","gamePlatform":["Web browser","Desktop","Mobile"],"applicationCategory":"Game","operatingSystem":"Any","playMode":"SinglePlayer","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Kade","url":"https://itskade.space/"},"isPartOf":{"@type":"WebSite","name":"itskade.space","url":"https://itskade.space/"}}</script>
     <!-- Site icons until the game has its own (scripts/make-icons.mjs draws them into public/chain-pop/). -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -33,12 +33,24 @@
       #home:hover { color: var(--ink); }
       @media (max-width: 480px) { #home span { display: none; } }
       #score { top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); color: var(--accent); font-weight: 700; white-space: nowrap; }
+      #bar { bottom: max(12px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; }
+      #bar[hidden] { display: none; }
+      #bar button { font: inherit; font-weight: 700; padding: 9px 14px; border-radius: 8px; border: 0; cursor: pointer; background: rgba(255, 255, 255, 0.1); color: var(--ink); white-space: nowrap; }
+      #bar button.main { background: var(--accent); color: #0b0c12; }
+      .cp-medal { font-size: 40px; vertical-align: -4px; }
+      .cp-par { font-size: 20px; font-weight: 700; color: var(--dim); }
+      .cp-taps { display: flex; justify-content: center; gap: 14px; font-size: 18px; font-weight: 800; color: var(--ink); }
     </style>
   </head>
   <body>
     <div id="game"></div>
     <a id="home" class="hud" href="/" aria-label="itskade.space">‹<span> itskade.space</span></a>
     <div id="score" class="hud"></div>
+    <div id="bar" class="hud" hidden>
+      <button id="results" class="main">Results</button>
+      <button id="lineBtn">Watch the line</button>
+      <button id="parBtn">Par's taps</button>
+    </div>
     <script type="module" src="/src/chainpop/main.ts"></script>
   </body>
 </html>

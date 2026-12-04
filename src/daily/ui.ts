@@ -2,6 +2,7 @@
 // with share, streak and the countdown to tomorrow's puzzle. Styles in ./daily.css.
 import './daily.css';
 import { isMuted, share, toggleMute, untilNext } from './day';
+import { trioHtml, trioShare, type TrioSlug } from './trio';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -22,6 +23,9 @@ export interface Card {
   button?: { label: string; onClick: () => void }; // main action ("Tee off", "Look at the board")
   countdown?: boolean; // "Next puzzle in 5h 12m"
   streak?: number;
+  best?: number; // best streak
+  played?: number;
+  trio?: { slug: TrioSlug; day: string; num: number }; // show the other dailies under the card
 }
 
 /** Shows the card; returns its element. `.dslot` in it is an empty spot for things that load later (a leaderboard). */
@@ -30,18 +34,19 @@ export function showCard(c: Card): HTMLElement {
   root = document.createElement('div');
   root.className = 'dcard-wrap';
   root.innerHTML = `
-    <div class="dcard" role="dialog" aria-modal="true">
+    <div class="dcard" role="dialog" aria-modal="true" aria-labelledby="dtitle">
       ${c.kicker ? `<div class="dkick">${esc(c.kicker)}</div>` : ''}
-      <h1>${esc(c.title)}</h1>
+      <h1 id="dtitle">${esc(c.title)}</h1>
       <div class="dbody">${c.html}</div>
       ${c.share ? `<pre class="dshare">${esc(c.share)}</pre>` : ''}
-      <div class="dslot"></div>
       <div class="dbtns">
         ${c.button ? `<button class="dmain">${esc(c.button.label)}</button>` : ''}
         ${c.share ? `<button class="dsharebtn">Share result</button>` : ''}
       </div>
-      ${c.streak ? `<div class="dfoot">🔥 ${c.streak} day${c.streak === 1 ? '' : 's'} in a row</div>` : ''}
+      ${c.streak ? `<div class="dfoot">🔥 ${c.streak} day${c.streak === 1 ? '' : 's'} in a row${c.best && c.best > c.streak ? ` · best ${c.best}` : ''}${c.played && c.played > 1 ? ` · ${c.played} played` : ''}</div>` : ''}
       ${c.countdown ? `<div class="dfoot">Next puzzle in <b class="dnext">${untilNext()}</b></div>` : ''}
+      <div class="dslot"></div>
+      ${c.trio ? trioHtml(c.trio.slug, c.trio.day) : ''}
     </div>`;
   document.body.append(root);
   const main = root.querySelector<HTMLButtonElement>('.dmain');
@@ -55,6 +60,17 @@ export function showCard(c: Card): HTMLElement {
       const r = await share(c.share!);
       sb.textContent = r === 'copied' ? 'Copied!' : r === 'shared' ? 'Shared!' : 'Select the text above to copy';
     };
+  }
+  const all = c.trio ? trioShare(c.trio.day, c.trio.num) : null;
+  if (all) {
+    const b = document.createElement('button');
+    b.className = 'dtrio-all';
+    b.textContent = 'Share all three';
+    b.onclick = async () => {
+      const r = await share(all);
+      b.textContent = r === 'copied' ? 'Copied all three!' : r === 'shared' ? 'Shared!' : all;
+    };
+    root.querySelector('.dtrio')?.append(b);
   }
   if (c.countdown) {
     timer = window.setInterval(() => {
