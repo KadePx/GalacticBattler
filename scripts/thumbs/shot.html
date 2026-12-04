@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Dev-only thumbnail stage (npm run thumbs): today's game(s) in iframes started past the intro card,
+     plus a title strip. Headless Chrome screenshots this page at 1280x720. -->
+<html><head><meta charset="utf-8" />
+<style>
+  html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: #0b0c12; font-family: system-ui, "Segoe UI", sans-serif; }
+  .row { position: absolute; inset: 0; display: flex; }
+  iframe { flex: 1; border: 0; height: 720px; }
+  .row.three iframe { border-right: 2px solid #0b0c12; }
+  .title {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 120px 48px 36px; color: #fff; pointer-events: none;
+    background: linear-gradient(to top, rgba(8, 9, 14, 0.95) 0, rgba(8, 9, 14, 0.75) 45%, rgba(8, 9, 14, 0) 100%);
+  }
+  .title b { display: block; font-size: 68px; line-height: 1; letter-spacing: -1px; }
+  .title span { display: block; margin-top: 12px; font-size: 28px; color: var(--accent); font-weight: 600; }
+  .site { position: absolute; top: 28px; right: 36px; color: rgba(255, 255, 255, 0.7); font-size: 22px; font-weight: 600; }
+</style></head>
+<body>
+<div class="row" id="row"></div>
+<div class="site">itskade.space</div>
+<div class="title"><b id="t"></b><span id="s"></span></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const games = q.get('g').split(',');
+  document.getElementById('t').textContent = q.get('title');
+  document.getElementById('s').textContent = q.get('sub');
+  document.body.style.setProperty('--accent', q.get('accent') || '#7cc4ff');
+  const row = document.getElementById('row');
+  if (games.length > 1) row.classList.add('three');
+  // Play a moment so the picture has action: a shot in flight, a chain going off.
+  function act(f, a) {
+    const c = f.contentDocument.querySelector('#game canvas') || f.contentDocument.querySelector('canvas');
+    if (!c) return;
+    const r = c.getBoundingClientRect();
+    const fire = (type, x, y) => c.dispatchEvent(new f.contentWindow.PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
+    const [ax, ay, bx = ax, by = ay] = a.split(':').map(Number); // fractions of the canvas; a tap if no end point
+    const x0 = r.left + ax * r.width, y0 = r.top + ay * r.height, x1 = r.left + bx * r.width, y1 = r.top + by * r.height;
+    fire('pointermove', x0, y0); fire('pointerdown', x0, y0);
+    for (let i = 1; i <= 8; i++) fire('pointermove', x0 + ((x1 - x0) * i) / 8, y0 + ((y1 - y0) * i) / 8);
+    fire('pointerup', x1, y1);
+    f.contentWindow.dispatchEvent(new f.contentWindow.Event('pointerup'));
+  }
+  for (const g of games) {
+    const f = document.createElement('iframe');
+    f.src = `/${g}/?thumb`;
+    f.onload = () => {
+      // start each game and hide its top bar so the game itself shows
+      // start the game (Tee off / Start / Descend), then hide the top bar
+      setTimeout(() => f.contentDocument?.querySelector('.dcard .dmain')?.click(), 300);
+      const hide = () => f.contentDocument?.querySelectorAll('.hud').forEach((e) => (e.style.display = 'none'));
+      hide(); setInterval(hide, 200);
+      if (q.has('act')) q.get('act').split(';').forEach((a, i) => setTimeout(() => act(f, a), 1200 + i * 2500));
+    };
+    row.append(f);
+  }
+</script>
+</body></html>
