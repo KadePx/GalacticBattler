@@ -9,11 +9,23 @@ export const FIG_OF: Record<string, string> = { baker: 'baker-cook', cook: 'bake
 /** Which people's set of figures each people uses (humans: the main set); half-elves and half-orcs use the elf and orc sets. */
 export const RACE_SET: Partial<Record<RaceK, string>> = { dwarf: 'dwarf', elf: 'elf', halfling: 'halfling', orc: 'orc', goblin: 'goblin', halfelf: 'elf', halforc: 'orc' };
 
-export interface FigWho { race: RaceK; sex: 0 | 1; stage: number; prof?: string; ruler?: boolean; /** made by a player: plain clothes at any trade, so they keep one look of their own sex */ player?: boolean }
+/**
+ * Looks drawn for one colonist from their player's own description, once reviewed: '<town id>:<colonist id>' to the
+ * figure's name under custom/. Shown to everyone, kept while that colonist lives, and worn from their teens on.
+ */
+export const CUSTOM_LOOKS: Record<string, string> = {
+  '2c1:66': 'custom/look-1', // Meric Goodbough of Fallowcross: a snow leopard with a frost blade (look request 1)
+};
+
+/** The custom figure for a colonist of a town, if they have one. */
+export const customLook = (town: string, id: number): string | undefined => CUSTOM_LOOKS[`${town}:${id}`];
+
+export interface FigWho { race: RaceK; sex: 0 | 1; stage: number; prof?: string; ruler?: boolean; /** their own drawn look, if they have one */ custom?: string; /** made by a player: plain clothes at any trade, so they keep one look of their own sex */ player?: boolean }
 
 /** The figure for someone, or '' where nothing is drawn for them (a baby, say). `has` tells whether a figure is drawn. */
 export function figureFor(has: (fig: string) => boolean, w: FigWho): string {
   if (w.stage === STAGE.BABY) return '';
+  if (w.custom && w.stage >= STAGE.TEEN && has(w.custom)) return w.custom;
   const sx = w.sex ? 'man' : 'woman';
   let f: string;
   if (w.stage === STAGE.CHILD) f = w.sex ? 'child-boy' : 'child-girl';

@@ -31,7 +31,7 @@ import { actText } from '../words';
 import { yearsAt } from '../look';
 import { Art, HH, HW, hash, opaque, picFromCanvas, stripsOf, type Pic } from './art';
 import { campParts, drawCamp, drawLists, joustRiders, listParts, type Part } from './flat';
-import { figureFor } from './figs';
+import { customLook, figureFor } from './figs';
 import { Ground } from './ground';
 import { PAL, doorOf, endWall, flatWall, paintBlock, paintFigure, paintInside, paintPart, paintSmall, paintSite, paintWallTile, seasonPlant, seedOf, snowRoof, snowy, windowsOf } from './paint';
 
@@ -1075,7 +1075,7 @@ export class IsoView {
 
   /** Which animated figure (B10) stands for a colonist, or '' (babies are carried; no art: the old sprite). */
   private figureOf(c: Colony, p: Pawn): string {
-    return figureFor((f) => this.art.has('person', `${f}/face/south`), { race: p.race, sex: p.sex, stage: stage(c, p), prof: p.prof, ruler: c.gov?.ruler === p.id, player: !!p.owner });
+    return figureFor((f) => this.art.has('person', `${f}/face/south`), { race: p.race, sex: p.sex, stage: stage(c, p), prof: p.prof, ruler: c.gov?.ruler === p.id, player: !!p.owner, custom: customLook(c.id, p.id) });
   }
 
   /**
@@ -1115,6 +1115,7 @@ export class IsoView {
       const base = fig.slice(fig.lastIndexOf('/') + 1);
       let verb = WORK_VERB[`${base}:${p.prof}`] ?? WORK_VERB[base];
       if (verb && base !== fig && !at(verb, 0)) verb = WORK_VERB[base];
+      if (fig.startsWith('custom/')) verb = 'work-own'; // a drawn look has one loop of its own for any trade
       const loop = (pose: string): Pic | undefined => at(pose, Math.floor(tf * 48 + p.id) % 8);
       let pic: Pic | undefined;
       const trade = !!PROFS[p.prof] && !/^(ruler|teen|unskilled|child|elder)/.test(base);

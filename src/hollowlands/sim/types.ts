@@ -247,6 +247,8 @@ export interface Pawn {
   built?: number;
   /** finished an apprenticeship */
   graduated?: boolean;
+  /** how many times each kind of thing has been written in their story, for life (the story itself is trimmed) */
+  dc?: Record<string, number>;
   /** skills they have mastered (level 12+), in the order earned */
   mastered?: number[];
   /** the trade the player asked for (a profession key) */
@@ -283,6 +285,8 @@ export interface Dead {
   saint?: 1;
   prev?: Id;
   rank?: number;
+  /** their lifetime counts, as on the living */
+  dc?: Record<string, number>;
 }
 
 export interface Bld {

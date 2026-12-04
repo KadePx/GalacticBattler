@@ -5,7 +5,7 @@ import { STAGE, stage } from '../../sim/pawn';
 import type { Colony, Dead, Pawn, Visitor } from '../../sim/types';
 import { stageOfAge, yearsAt } from '../look';
 import { loadSheet, sprOf, type Sheet } from './creatorIso';
-import { figureFor } from './figs';
+import { customLook, figureFor } from './figs';
 
 let sheet: Sheet | null = null;
 const urls = new Map<string, string>();
@@ -69,5 +69,5 @@ export function pixelFace(c: Colony, p: Pawn | Dead | Visitor, size: number): st
   if ('arr' in p) return boxed(sh, figureFor(has(sh), { race: p.race, sex: p.sex, stage: Math.max(STAGE.CHILD, stageOfAge(p.race, yearsAt(p.born, c.tick))), prof: GUEST_PROF[p.k] }), size);
   const dead = 'died' in p;
   const st = Math.max(STAGE.CHILD, dead ? stageOfAge(p.race, yearsAt(p.born, p.died)) : stage(c, p));
-  return boxed(sh, figureFor(has(sh), { race: p.race, sex: p.sex, stage: st, prof: p.prof, ruler: !dead && c.gov?.ruler === p.id, player: !!p.owner }), size);
+  return boxed(sh, figureFor(has(sh), { race: p.race, sex: p.sex, stage: st, prof: p.prof, ruler: !dead && c.gov?.ruler === p.id, player: !!p.owner, custom: customLook(c.id, p.id) }), size);
 }

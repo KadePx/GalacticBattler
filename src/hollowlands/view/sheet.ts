@@ -29,10 +29,13 @@ export function tierOf(lv: number): string {
 
 // ---------- Deeds ----------
 
-/** How many times each kind of thing is written in their story. */
+/** How many times each kind of thing has been written in their story. */
 function tally(p: Pawn | Dead): Map<string, number> {
   const n = new Map<string, number>();
   for (const b of p.bio) n.set(b.k, (n.get(b.k) ?? 0) + 1);
+  // the colony keeps a count for life once they have a story to trim; the larger of the two is the truth
+  const dc = p.dc;
+  if (dc) for (const k in dc) if (dc[k] > (n.get(k) ?? 0)) n.set(k, dc[k]);
   return n;
 }
 const sum = (n: Map<string, number>, keys: string[]): number => { let k = 0; for (const key of keys) k += n.get(key) ?? 0; return k; };
@@ -124,9 +127,10 @@ const FEATS: [string, string, string, ((s: string | undefined) => boolean)?][] =
 
 function featsHeld(p: Pawn): number[] {
   const out: number[] = [];
+  const n = tally(p);
   for (let i = 0; i < FEATS.length; i++) {
     const [k, , , ok] = FEATS[i];
-    if (p.bio.some((b) => b.k === k && (!ok || ok(b.s)))) out.push(i);
+    if (ok ? (p.dc?.[k + '_awe'] ?? 0) > 0 || p.bio.some((b) => b.k === k && ok(b.s)) : n.has(k)) out.push(i);
   }
   return out;
 }
