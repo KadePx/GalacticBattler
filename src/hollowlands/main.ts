@@ -29,6 +29,7 @@ import { IsoView } from './view/iso/isoView';
 import { usePixelFaces } from './view/card';
 import { Panels, type Sel } from './view/panels';
 import { causeText, esc } from './view/words';
+import { bestsAfter, gains, ordinal, keepQuests, levelOf, questsOf, snapOf, type Bests, type Snap } from './view/sheet';
 
 /** Real milliseconds per tick at 1x: the pace the shared world will run at. */
 const TICK_MS = DEFAULT_MS_PER_DAY / TICKS_PER_DAY;
@@ -267,6 +268,36 @@ function syncMine(): void {
 }
 
 /** After each frame: has the colonist we sent arrived (or been turned away)? */
+/** The level my colonist had when last looked at, to say so when it goes up. */
+let myLevel = 0;
+let myQuests: string[] | null = null;
+let myWatched = 0;
+function watchLevel(): void {
+  const p = myPawn();
+  if (!p) { myLevel = 0; myQuests = null; myWatched = 0; return; }
+  const qKey = `hl.q.${here}.${p.id}`;
+  if (myWatched !== p.id) {
+    // somebody new to watch (a first look, an heir, another town): nothing they already hold is news
+    myWatched = p.id;
+    let had: string[] = [];
+    try { const j = JSON.parse(store.get(qKey) ?? '[]') as unknown; if (Array.isArray(j)) had = j.filter((x): x is string => typeof x === 'string'); } catch { /* start over */ }
+    keepQuests(p.id, had);
+    myQuests = questsOf(c, p).done;
+    keepQuests(p.id, myQuests);
+    store.set(qKey, JSON.stringify(myQuests));
+    myLevel = levelOf(p).lv;
+    return;
+  }
+  const lv = levelOf(p).lv;
+  const done = questsOf(c, p).done;
+  const fresh = done.filter((q) => !myQuests!.includes(q));
+  if (fresh.length) { keepQuests(p.id, done); store.set(qKey, JSON.stringify(done)); }
+  if (lv > myLevel) toast(fresh.length ? `${p.first} reached level ${lv} and finished a quest: ${fresh[0]}` : `${p.first} reached level ${lv}`);
+  else if (fresh.length) toast(`${p.first} finished a quest: ${fresh[0]}`);
+  myLevel = Math.max(myLevel, lv);
+  myQuests = done;
+}
+
 function watchMine(now: number): void {
   if (pending) {
     const p = myPawn();
@@ -297,7 +328,7 @@ function watchMine(now: number): void {
       toast('The colony had no room for them. Try again later.');
     }
   }
-  if (now >= nextMine) { nextMine = now + 400; syncMine(); }
+  if (now >= nextMine) { nextMine = now + 400; syncMine(); watchLevel(); }
 }
 
 /**
@@ -327,7 +358,23 @@ async function digest(force = false): Promise<void> {
     seen = Math.max(arrived - 1, c.tick - TICKS_PER_DAY * (force ? 10 : 5));
   }
   store.set(key, String(c.tick));
-  if (!force && c.tick - seen < TICKS_PER_DAY) return;
+  // what they have gained since this browser last showed them (level, skills, deeds, standing, silver).
+  // The look is only put away when the box is shown, so a gain is never swallowed unseen.
+  watchLevel();
+  const snapKey = `hl.snap.${here}.${mine.id}`;
+  const nowSnap = snapOf(c, mine);
+  let won: [string, boolean][] = [];
+  try { const old = JSON.parse(store.get(snapKey) ?? 'null') as Snap | null; if (old && Array.isArray(old.sk)) won = gains(old, nowSnap, mine.id); else if (!old) store.set(snapKey, JSON.stringify(nowSnap)); } catch { /* a fresh start */ }
+  const bigNews = won.some(([t]) => /^(Level|Quest|Their dream|Feat|Now called|Overtook|Passed by)/.test(t));
+  if (!force && c.tick - seen < TICKS_PER_DAY && !bigNews) return;
+  store.set(snapKey, JSON.stringify(nowSnap));
+  // personal bests and the run of days visited
+  const bestKey = `hl.best.${here}.${mine.id}`;
+  const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  let oldBest: Bests | null = null;
+  try { oldBest = JSON.parse(store.get(bestKey) ?? 'null') as Bests | null; } catch { /* a fresh start */ }
+  const { best, news } = bestsAfter(oldBest && typeof oldBest.streak === 'number' ? oldBest : null, nowSnap, iso(new Date()), iso(new Date(Date.now() - 864e5)));
+  store.set(bestKey, JSON.stringify(best));
   // everything in the window: what is still in the colony's log, plus older events from the archive
   let events: Ev[] = c.log.slice();
   const keyOf = (e: Ev): string => e.t + e.k + (e.a ?? '') + (e.b ?? '');
@@ -354,7 +401,7 @@ async function digest(force = false): Promise<void> {
   // the colony at large: only what everyone would be talking about
   const BIG = new Set(['raid', 'death', 'looted', 'seized', 'rescued', 'hero', 'rout', 'war_declared', 'war_on_us', 'warband', 'peace_sued', 'peace_made', 'settlers', 'founded', 'ruler', 'usurped', 'coup', 'election', 'outbreak', 'fire', 'fire_spread', 'berserk_hit', 'murder', 'trial', 'saint', 'schism', 'joined', 'blight', 'raidout', 'raidback', 'match', 'discovery', 'firstbuilt']);
   const colony = inWindow.filter((e) => !theirs(e) && !kin(e) && BIG.has(e.k));
-  if (!own.length && !near.length && !colony.length) { if (force) toast('Nothing much has happened lately.'); return; }
+  if (!own.length && !near.length && !colony.length && !won.length) { if (force) toast('Nothing much has happened lately.'); return; }
   const count = (k: string): number => inWindow.filter((e) => e.k === k).length;
   const deaths = count('death');
   const births = count('birth');
@@ -367,6 +414,7 @@ async function digest(force = false): Promise<void> {
   const el = document.createElement('div');
   el.id = 'world';
   el.innerHTML = `<div class="wbox panel"><div class="whead"><b>${force ? 'Lately' : 'While you were away'}</b><span>${days >= 1 ? `${days} game ${days === 1 ? 'day' : 'days'}` : 'The last few hours'} in ${esc(c.name)}${tally ? ': ' + esc(tally) : ''}</span><button class="icon" data-x title="Close" aria-label="Close">&times;</button></div><div class="wlist">` +
+    `<div class="gains"><span class="glv">Level ${nowSnap.lv}</span>${nowSnap.rank ? `<span>${ordinal(nowSnap.rank)} in town</span>` : ''}${best.streak >= 2 ? `<span class="streak" title="Days in a row you have looked in">${best.streak} days running</span>` : ''}${news.map((t) => `<span class="best">${esc(t)}</span>`).join('')}${won.map(([t, good]) => `<span class="${good ? 'up' : 'down'}">${esc(t)}</span>`).join('')}${won.length || news.length ? '' : '<span>A steady stretch: nothing lost, nothing won</span>'}</div>` +
     (mineRows ? `<h3 class="wsec">${esc(mine.first)}</h3>${mineRows}` : `<h3 class="wsec">${esc(mine.first)}</h3><div class="wrow"><span></span><b style="font-weight:500">A quiet stretch for them.</b></div>`) +
     (near.length ? `<h3 class="wsec">Their people</h3>${rows(near, 15)}` : '') +
     (colony.length ? `<h3 class="wsec">In the colony</h3>${rows(colony, 20)}` : '') +

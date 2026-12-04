@@ -434,6 +434,33 @@
       #top .brand::before { background: #e9c45a; box-shadow: inset -3px -3px 0 #b5463c, 0 0 0 2px #120c16; width: 12px; height: 12px; }
       #top .brand { letter-spacing: 0.04em; }
       .pt, .pt canvas, .wmap, .wtrips { image-rendering: pixelated; }
+      .sheet { display: flex; gap: 10px; align-items: stretch; margin: 10px 0 6px; }
+      .sheet .lvl { flex: none; width: 62px; display: grid; place-items: center; align-content: center; background: var(--accent); color: var(--accentInk); border: 2px solid var(--line); box-shadow: inset 0 -3px 0 rgba(120, 80, 20, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.35); }
+      .sheet .lvl small { font-size: 10px; letter-spacing: 0.08em; font-weight: 700; } .sheet .lvl b { font-size: 26px; line-height: 1; font-weight: 700; }
+      .sheet .shd { flex: 1; min-width: 0; display: grid; gap: 5px; align-content: center; }
+      .sheet .cls { font-weight: 700; font-size: 16px; color: var(--accent2); }
+      .sheet .xp { height: 8px; background: #1b1420; border: 2px solid var(--line); } .sheet .xp i { display: block; height: 100%; background: var(--good); }
+      .sheet .best { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--dim); } .sheet .best b { color: var(--ink); } .sheet .best .coin { color: var(--accent2); margin-left: auto; }
+      .row .lv { font-style: normal; font-size: 11px; font-weight: 600; color: var(--accent2); margin-left: 4px; }
+      .deeds { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 6px; }
+      .deeds span { background: var(--raise); border: 2px solid var(--line); padding: 0 7px; font-size: 12.5px; color: var(--dim); } .deeds b { color: var(--accent2); }
+      .gains { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 10px; }
+      .gains span { background: var(--raise); border: 2px solid var(--line); padding: 1px 8px; font-size: 13px; font-weight: 600; }
+      .gains .glv { background: var(--accent); color: var(--accentInk); } .gains .up { color: var(--good); } .gains .down { color: var(--bad); }
+      .renown { font-size: 13px; color: var(--dim); margin: 0 0 8px; } .renown b { color: var(--accent2); font-size: 15px; } .renown a { color: var(--ink); text-decoration: underline; cursor: pointer; }
+      .quests { border: 2px solid var(--line); background: var(--raise); padding: 6px 9px 8px; margin: 0 0 10px; display: grid; gap: 7px; }
+      .quests h4 { margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; } .quests h4 small { color: var(--good); letter-spacing: 0; text-transform: none; }
+      .quests .q { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 13px; } .quests .q span { font-weight: 600; } .quests .q em { font-style: normal; color: var(--dim); font-size: 12px; text-align: right; }
+      .quests .q .xp { grid-column: 1 / -1; height: 6px; background: #1b1420; border: 2px solid var(--line); } .quests .q .xp i { display: block; height: 100%; background: var(--accent2); }
+      .quests .q.main span { color: var(--accent2); } .quests .q.main .xp i { background: var(--accent); } .quests .q.done .xp i { background: var(--good); }
+      .row .rk { flex: none; width: 24px; text-align: center; font-style: normal; font-weight: 700; font-size: 13px; color: var(--dim); } .row .rk.top { color: var(--accent); }
+      .sheet .ename { font-style: normal; font-size: 12px; font-weight: 600; color: var(--accentInk); background: var(--accent2); padding: 0 6px; margin-left: 4px; white-space: nowrap; }
+      .feats { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 8px; }
+      .feats span { border: 2px solid var(--line); background: #1b1420; padding: 0 7px; font-size: 12.5px; color: var(--ink); } .feats small { color: var(--dim); margin-left: 6px; font-size: 11px; }
+      .feats .r2 { border-color: var(--accent2); color: var(--accent2); } .feats .r1 { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(255, 210, 90, 0.25); }
+      .renown .gap { color: var(--ink); font-size: 13px; }
+      .gains .best { background: var(--accent2); color: var(--accentInk); } .gains .streak { color: var(--accent); }
+      .th .you { font-style: normal; font-weight: 500; font-size: 11.5px; color: var(--accent2); margin-left: 6px; } .th small { color: var(--dim); font-weight: 500; }
       .wbox { width: min(924px, 100%); }
       .wmapbox { margin: 0 auto; }
       .wmap { border: 0; background: #1b1420; }

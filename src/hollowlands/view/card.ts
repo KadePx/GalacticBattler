@@ -30,6 +30,7 @@ import type { Visitor } from '../sim/types';
 import { NB_INFO } from '../sim/neigh';
 import { clockText, evText } from '../text';
 import { lookBlock, type LookInfo } from './asks';
+import { sheetHtml } from './sheet';
 import { DEVOTION, ILL_NAMES, PART_NAMES, STAGE_NAMES, actText, bioText, causeText, esc, faithName, moodColor, moodWord, pretty, qualityWord } from './words';
 
 type Who = Pawn | Dead;
@@ -292,6 +293,7 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
   else if (p.drunk > 30) flags += '<span class="tie dim">Tipsy</span>';
   if (p.hp < 60) flags += '<span class="tie bad">Badly hurt</span>';
   if (flags) h += `<div class="flags">${flags}</div>`;
+  h += sheetHtml(c, p);
 
   const gone = !!awayById(c, p.id);
   if (ui.mine && gone) h += `<div class="note">${esc(p.first)} is away with an expedition. You can lean on them again when they are home.</div>`;

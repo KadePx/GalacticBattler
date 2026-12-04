@@ -3,6 +3,7 @@
 // second and only written to the page when the text actually changed. Read-only: nothing
 // here touches the colony.
 
+import { levelOf, recordsHtml, standings } from './sheet';
 import { festivalName } from '../sim/festivals';
 import { SEASON_NAMES, TICKS_PER_DAY, when } from '../config';
 import { CROPS, TPL } from '../sim/data/buildings';
@@ -95,7 +96,7 @@ export class Panels {
   tab: Tab = 'feed';
   shut = false;
   private filter: 'all' | 'notable' | 'mine' = savedFilter();
-  private sort: 'mood' | 'name' | 'player' = 'mood';
+  private sort: 'mood' | 'name' | 'player' | 'renown' = 'mood';
   private ui: CardUi = { open: new Set(), allRel: false, following: false };
   private last = new Map<HTMLElement, string>();
   private holding = false;
@@ -189,7 +190,7 @@ export class Panels {
     else if (d.act === 'recap') this.hooks.recap();
     else if (d.act === 'look') this.hooks.look();
     else if (d.filter === 'all' || d.filter === 'notable' || d.filter === 'mine') { this.filter = d.filter; this.feedKey = ''; try { localStorage.setItem('hl.feed', d.filter); } catch { /* private mode */ } }
-    else if (d.sort === 'mood' || d.sort === 'name' || d.sort === 'player') this.sort = d.sort;
+    else if (d.sort === 'mood' || d.sort === 'name' || d.sort === 'player' || d.sort === 'renown') this.sort = d.sort;
     this.dirty = true;
   }
 
@@ -222,7 +223,7 @@ export class Panels {
     if (this.dirty || now >= this.nextBody) {
       this.nextBody = now + 500;
       this.dirty = false;
-      if (!this.shut) this.put(this.sbody, this.tab === 'feed' ? this.feed(c, v.me) : this.tab === 'people' ? this.people(c, v) : this.colony(c));
+      if (!this.shut) this.put(this.sbody, this.tab === 'feed' ? this.feed(c, v.me) : this.tab === 'people' ? this.people(c, v) : this.colony(c, v.me));
       this.drawCard(c, v);
     }
   }
@@ -275,9 +276,12 @@ export class Panels {
 
   private people(c: Colony, v: ViewState): string {
     const chip = (k: string, label: string): string => `<button class="chip${this.sort === k ? ' on' : ''}" data-sort="${k}">${label}</button>`;
-    let h = `<div class="filters"><span class="hint" style="margin:0 4px 0 0">Sort by</span>${chip('mood', 'Mood, lowest first')}${chip('name', 'Name')}${chip('player', '◆ Players first')}</div>`;
+    let h = `<div class="filters"><span class="hint" style="margin:0 4px 0 0">Sort by</span>${chip('mood', 'Mood, lowest first')}${chip('name', 'Name')}${chip('renown', 'Renown')}${chip('player', '◆ Players first')}</div>`;
     const byName = (a: Pawn, b: Pawn): number => a.first.localeCompare(b.first) || a.id - b.id;
-    const list = c.pawns.slice().sort(this.sort === 'mood' ? (a, b) => a.mood - b.mood || a.id - b.id : this.sort === 'player' ? (a, b) => (a.id === v.me ? -1 : b.id === v.me ? 1 : 0) || (b.owner ? 1 : 0) - (a.owner ? 1 : 0) || byName(a, b) : byName);
+    // by renown: the grown in order of standing, children after them
+    const st = this.sort === 'renown' ? standings(c) : null;
+    const list = st ? [...st.order, ...c.pawns.filter((p) => !st.renown.has(p.id)).sort(byName)]
+      : c.pawns.slice().sort(this.sort === 'mood' ? (a, b) => a.mood - b.mood || a.id - b.id : this.sort === 'player' ? (a, b) => (a.id === v.me ? -1 : b.id === v.me ? 1 : 0) || (b.owner ? 1 : 0) - (a.owner ? 1 : 0) || byName(a, b) : byName);
     const selId = v.sel && v.sel.k === 'pawn' ? v.sel.id : 0;
     // visitors first, marked as guests: they are not counted among the colony's people
     const here = guests(c);
@@ -306,19 +310,20 @@ export class Panels {
       }
     }
     if (here.length || away.length) h += `<h3>People of ${esc(c.name)}</h3>`;
-    for (const p of list) h += this.personRow(c, p, p.id === selId, p.id === v.me);
+    let place = 0;
+    for (const p of list) h += this.personRow(c, p, p.id === selId, p.id === v.me, st?.renown.has(p.id) ? [++place, st.renown.get(p.id)!] : undefined);
     return h;
   }
 
-  private personRow(c: Colony, p: Pawn, sel: boolean, mine: boolean): string {
+  private personRow(c: Colony, p: Pawn, sel: boolean, mine: boolean, rank?: [number, number]): string {
     const trade = PROFS[p.prof]?.name ?? (stage(c, p) < 2 ? 'Child' : '');
-    return `<div class="row${sel ? ' sel' : ''}" data-p="${p.id}">${face(c, p, 38)}<div class="n"><b class="${mine ? 'mine' : p.owner ? 'player' : ''}"${mine ? ' title="Your colonist"' : p.owner ? ' title="Made by a player"' : ''}>${mine || p.owner ? '<i class="pm">◆</i>' : ''}${esc(fullName(p))}</b><small>${esc(raceName(p.race))}${trade ? ' · ' + esc(trade) : ''}</small><small class="plain">${esc(actText(c, p))}</small></div>` +
-      `<div class="v" title="Mood"><i class="dot" style="background:${moodColor(p)}"></i>${Math.round(p.mood)}</div></div>`;
+    return `<div class="row${sel ? ' sel' : ''}" data-p="${p.id}">${rank ? `<i class="rk${rank[0] <= 3 ? ' top' : ''}">${rank[0]}</i>` : ''}${face(c, p, 38)}<div class="n"><b class="${mine ? 'mine' : p.owner ? 'player' : ''}"${mine ? ' title="Your colonist"' : p.owner ? ' title="Made by a player"' : ''}>${mine || p.owner ? '<i class="pm">◆</i>' : ''}${esc(fullName(p))}${stage(c, p) >= 2 ? ` <i class="lv">Lv ${levelOf(p).lv}</i>` : ''}</b><small>${esc(raceName(p.race))}${trade ? ' · ' + esc(trade) : ''}</small><small class="plain">${esc(actText(c, p))}</small></div>` +
+      (rank ? `<div class="v" title="Renown">${rank[1]}</div></div>` : `<div class="v" title="Mood"><i class="dot" style="background:${moodColor(p)}"></i>${Math.round(p.mood)}</div></div>`);
   }
 
   // ---------- Colony ----------
 
-  private colony(c: Colony): string {
+  private colony(c: Colony, me: Id = 0): string {
     const fd = foodDays(c);
     let mood = 0;
     for (const p of c.pawns) mood += p.mood;
@@ -412,6 +417,7 @@ export class Panels {
       const st = stage(c, p);
       ages[st < 3 ? 0 : st === 3 ? 1 : 2]++;
     }
+    h += recordsHtml(c, me);
     h += `<h3>Peoples <span class="legend">${ages[0]} young · ${ages[1]} grown · ${ages[2]} old</span></h3>`;
     for (const [k, n] of [...byRace].sort((a, b) => b[1] - a[1])) {
       const R = RACES[k as keyof typeof RACES];
