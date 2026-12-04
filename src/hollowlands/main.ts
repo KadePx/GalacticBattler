@@ -29,6 +29,9 @@ import { IsoView } from './view/iso/isoView';
 import { usePixelFaces } from './view/card';
 import { Panels, type Sel } from './view/panels';
 import { causeText, esc } from './view/words';
+import { ITEMS } from './sim/data/items';
+import { SKILL_NAMES } from './sim/types';
+import { ITEM_TOTAL, collectionHtml } from './view/gearView';
 import { bestsAfter, gains, ordinal, keepQuests, levelOf, questsOf, snapOf, type Bests, type Snap } from './view/sheet';
 
 /** Real milliseconds per tick at 1x: the pace the shared world will run at. */
@@ -272,6 +275,55 @@ function syncMine(): void {
 let myLevel = 0;
 let myQuests: string[] | null = null;
 let myWatched = 0;
+/** What my colonist had when last looked at, to float what they gain over their head. */
+let mySkills: number[] = [];
+let myCoin = 0;
+let myItems = 0;
+let myQuestOn = '';
+
+/** Kinds of item my colonists have ever held (this browser, any town, any life). */
+let seenSet: Set<string> | null = null;
+function seenItems(): Set<string> {
+  if (!seenSet) {
+    seenSet = new Set();
+    try { const j = JSON.parse(store.get('hl.items') ?? '[]') as unknown; if (Array.isArray(j)) for (const k of j) if (typeof k === 'string' && ITEMS[k]) seenSet.add(k); } catch { /* start over */ }
+  }
+  return seenSet;
+}
+
+/** A word that rises from my colonist and fades: what they just gained. */
+function floatUp(text: string, cls = ''): void {
+  const at = map.screenOf(meId);
+  const host = document.getElementById('floats');
+  if (!at || !host || host.childElementCount > 6) return;
+  // only where they can be seen: nothing floats in from off the edge of the map
+  if (at.x < 20 || at.y < 80 || at.x > window.innerWidth - 20 || at.y > window.innerHeight - 20) return;
+  const el = document.createElement('div');
+  el.className = 'float ' + cls;
+  el.textContent = text;
+  el.style.left = `${Math.round(at.x)}px`;
+  el.style.top = `${Math.round(at.y - 46 - host.childElementCount * 18)}px`;
+  host.appendChild(el);
+  window.setTimeout(() => el.remove(), 2600);
+}
+
+/** Skills, silver, things and quests: what has my colonist gained since the last look? */
+function watchGains(p: Pawn, first: boolean): void {
+  const sk = p.sk.map((v) => Math.floor(v || 0));
+  const coin = Math.floor(p.coin);
+  const seen = seenItems();
+  let fresh = false;
+  for (const i of p.items ?? []) if (!seen.has(i[0])) { seen.add(i[0]); fresh = true; if (!first && ITEMS[i[0]]) { toast(`${p.first} has a new thing: ${ITEMS[i[0]].name}`); floatUp(ITEMS[i[0]].name, 'gold'); } }
+  if (fresh) store.set('hl.items', JSON.stringify([...seen]));
+  const qOn = p.quest && p.quest[2] > c.tick ? p.quest[0] : '';
+  if (!first) {
+    for (let i = 0; i < sk.length; i++) if (sk[i] > (mySkills[i] ?? sk[i])) floatUp(`+${sk[i] - mySkills[i]} ${SKILL_NAMES[i]}`, 'up');
+    if (coin >= myCoin + 5) floatUp(`+${coin - myCoin} silver`, 'coin');
+    if (myQuestOn && !qOn && p.bio.length && p.bio[p.bio.length - 1].k === 'quest') { toast(`${p.first} did what they set out to do`); floatUp('Quest done', 'gold'); }
+  }
+  mySkills = sk; myCoin = coin; myItems = p.items?.length ?? 0; myQuestOn = qOn;
+}
+
 function watchLevel(): void {
   const p = myPawn();
   if (!p) { myLevel = 0; myQuests = null; myWatched = 0; return; }
@@ -286,14 +338,17 @@ function watchLevel(): void {
     keepQuests(p.id, myQuests);
     store.set(qKey, JSON.stringify(myQuests));
     myLevel = levelOf(p).lv;
+    watchGains(p, true);
     return;
   }
+  watchGains(p, false);
   const lv = levelOf(p).lv;
   const done = questsOf(c, p).done;
   const fresh = done.filter((q) => !myQuests!.includes(q));
   if (fresh.length) { keepQuests(p.id, done); store.set(qKey, JSON.stringify(done)); }
-  if (lv > myLevel) toast(fresh.length ? `${p.first} reached level ${lv} and finished a quest: ${fresh[0]}` : `${p.first} reached level ${lv}`);
-  else if (fresh.length) toast(`${p.first} finished a quest: ${fresh[0]}`);
+  if (lv > myLevel) floatUp(`Level ${lv}`, 'gold');
+  if (lv > myLevel) toast(fresh.length ? `${p.first} reached level ${lv} and passed a milestone: ${fresh[0]}` : `${p.first} reached level ${lv}`);
+  else if (fresh.length) toast(`${p.first} passed a milestone: ${fresh[0]}`);
   myLevel = Math.max(myLevel, lv);
   myQuests = done;
 }
@@ -365,7 +420,7 @@ async function digest(force = false): Promise<void> {
   const nowSnap = snapOf(c, mine);
   let won: [string, boolean][] = [];
   try { const old = JSON.parse(store.get(snapKey) ?? 'null') as Snap | null; if (old && Array.isArray(old.sk)) won = gains(old, nowSnap, mine.id); else if (!old) store.set(snapKey, JSON.stringify(nowSnap)); } catch { /* a fresh start */ }
-  const bigNews = won.some(([t]) => /^(Level|Quest|Their dream|Feat|Now called|Overtook|Passed by)/.test(t));
+  const bigNews = won.some(([t]) => /^(Level|Milestone|New:|Their dream|Feat|Now called|Overtook|Passed by)/.test(t));
   if (!force && c.tick - seen < TICKS_PER_DAY && !bigNews) return;
   store.set(snapKey, JSON.stringify(nowSnap));
   // personal bests and the run of days visited
@@ -654,7 +709,7 @@ function frame(dt: number): void {
   map.render(c, c.tick - 1 + acc, dt);
   const now = performance.now();
   watchMine(now);
-  ui?.update(c, { sel, follow, speed, me: meId }, now);
+  ui?.update(c, { sel, follow, speed, me: meId, seen: seenItems().size }, now);
 }
 
 async function boot(): Promise<void> {
@@ -724,10 +779,20 @@ async function boot(): Promise<void> {
       else c.inq.push({ t: c.tick + 1, k: 'answer', owner: me, v });
       ui?.touch();
     },
-    nudge: (k, v) => {
-      if (live) void live.send('act', { k, o: v, v }).then((err) => toast(err || 'They will get to it soon.'));
-      else c.inq.push({ t: c.tick + 1, k: 'nudge', owner: me, kind: k, o: v, v });
+    nudge: (k, v, o) => {
+      const said = k === 'boon' ? 'Good fortune is on its way.' : k === 'quest' ? 'They have taken it up.' : k === 'buy' ? 'Off to the pedlar.' : 'They will get to it soon.';
+      if (live) void live.send('act', { k, o: o ?? v, v }).then((err) => toast(err || said));
+      else { c.inq.push({ t: c.tick + 1, k: 'nudge', owner: me, kind: k, o: o ?? v, v }); toast(said); }
       ui?.touch();
+    },
+    collection: () => {
+      document.getElementById('world')?.remove();
+      const seen = seenItems();
+      const el = document.createElement('div');
+      el.id = 'world';
+      el.innerHTML = `<div class="wbox panel"><div class="whead"><b>Collection</b><span>${seen.size} of ${ITEM_TOTAL} things found by your colonists, in any town and any life</span><button class="icon" data-x title="Close" aria-label="Close">&times;</button></div><div class="wlist">${collectionHtml(seen)}</div></div>`;
+      el.addEventListener('click', (e) => { if (e.target === el || (e.target as HTMLElement).closest('[data-x]')) el.remove(); });
+      document.body.appendChild(el);
     },
   });
   layout();

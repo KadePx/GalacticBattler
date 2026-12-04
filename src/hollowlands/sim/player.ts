@@ -8,6 +8,8 @@ import { log, note } from './events';
 import { think } from './mood';
 import { awayPawns, volunteer } from './exped';
 import { fillPaint } from './create';
+import { ITEM_LIST } from './data/items';
+import { boonReady, buyItem, canGift, canTeach, owns, stockOf, takeBoon, takeQuest } from './gear';
 import { STAGE, ownedPawn, pawnById, stage } from './pawn';
 import { SKILLS, type Colony, type Dead, type Input, type Pawn } from './types';
 
@@ -16,7 +18,7 @@ export const RESOLVE_CAP = 6;
 export const RESOLVE_TICKS = 1800;
 export const RESOLVE_START = 2;
 
-export interface NudgeDef { k: string; name: string; blurb: string; cost: number; needs: 'person' | 'skill' | 'self' | 'trade' }
+export interface NudgeDef { k: string; name: string; blurb: string; cost: number; needs: 'person' | 'skill' | 'self' | 'trade' | 'buy' | 'boon' | 'quest' }
 export const NUDGES: Record<string, NudgeDef> = {
   befriend: { k: 'befriend', name: 'Reach out', blurb: 'Seek them out and try to get closer.', cost: 1, needs: 'person' },
   court: { k: 'court', name: 'Court', blurb: 'Let them know how you feel.', cost: 1, needs: 'person' },
@@ -26,6 +28,12 @@ export const NUDGES: Record<string, NudgeDef> = {
   stay: { k: 'stay', name: 'Put down roots', blurb: 'Whatever happens, this is home.', cost: 1, needs: 'self' },
   trade: { k: 'trade', name: 'Ask for a trade', blurb: 'Take up this trade if the colony has a place for it. Whoever holds it now is found other work.', cost: 1, needs: 'trade' },
   venture: { k: 'venture', name: 'Step forward', blurb: 'Go with the next expedition the colony sends out. Days away, and not safe, but you will be brought home alive.', cost: 1, needs: 'self' },
+  gift: { k: 'gift', name: 'Give a gift', blurb: 'Seek them out and give them something of yours. Few things warm a heart faster.', cost: 1, needs: 'person' },
+  spar: { k: 'spar', name: 'Train together', blurb: 'An afternoon practising your best skill side by side. You both come away better.', cost: 1, needs: 'person' },
+  learn: { k: 'learn', name: 'Ask to be taught', blurb: 'Ask them to show you what they do best. Works when they know a good deal more than you.', cost: 1, needs: 'person' },
+  buy: { k: 'buy', name: 'Buy', blurb: "Buy from the pedlar's stock with your own silver.", cost: 0, needs: 'buy' },
+  boon: { k: 'boon', name: 'Choose a boon', blurb: 'A small piece of good fortune, now and then.', cost: 0, needs: 'boon' },
+  quest: { k: 'quest', name: 'Take up a quest', blurb: 'Set them on one thing for a while.', cost: 0, needs: 'quest' },
   focus: { k: 'focus', name: 'Focus', blurb: 'Throw yourself into this work for a few days.', cost: 1, needs: 'skill' },
 };
 
@@ -66,6 +74,15 @@ export function nudge(c: Colony, e: Input): void {
     volunteer(c, p);
     return;
   }
+  if (def.needs === 'buy') { buyItem(c, p, Number(e.v)); return; }
+  if (def.needs === 'boon') { takeBoon(c, p, Number(e.v), (n) => {
+    // settle what has built up first (as spend does), so points already earned are not counted twice
+    const have = resolveOf(c, p);
+    const part = have >= RESOLVE_CAP ? 0 : Math.max(0, c.tick - (p.resT ?? c.tick)) % RESOLVE_TICKS;
+    p.res = Math.min(RESOLVE_CAP, have + n);
+    p.resT = p.res >= RESOLVE_CAP ? c.tick : c.tick - part;
+  }); return; }
+  if (def.needs === 'quest') { takeQuest(c, p, Number(e.v)); return; }
   if (def.needs === 'self') {
     if (!spend(c, p, def.cost)) return;
     p.roots = def.k === 'stay' ? 1 : -1;
@@ -86,8 +103,17 @@ export function nudge(c: Colony, e: Input): void {
   if (def.needs === 'person') {
     const o = pawnById(c, Number(e.o));
     if (!o || o === p || o.gone) return;
+    const once = def.k === 'gift' || def.k === 'spar' || def.k === 'learn';
+    let gk: string | undefined;
+    if (def.k === 'gift') {
+      gk = ITEM_LIST[Number(e.v)]?.k;
+      if (!gk || !canGift(p, o, gk)) return;
+    }
+    if (def.k === 'learn' && !canTeach(p, o)) return;
     if (!spend(c, p, def.cost)) return;
-    p.urge = [def.k, o.id, c.tick + TICKS_PER_DAY * 3, 3];
+    p.giftK = gk;
+    // (a meeting asked for once is given longer to come about: some people are hard to catch)
+    p.urge = [def.k, o.id, c.tick + TICKS_PER_DAY * (once ? 6 : 3), once ? 1 : 3];
     log(c, 'nudge', p.id, o.id, def.k);
   } else {
     const s = Number(e.v);
@@ -147,4 +173,26 @@ export function passHeirloom(c: Colony, p: Pawn): void {
   think(c, to, 'heirloom', p.id);
   note(c, to, 'heirloom', p.id, p.heirloom);
   log(c, 'heirloom', to.id, p.id, p.heirloom);
+}
+
+/** Would this nudge do anything right now? Asked by the host before it is queued, so nothing is spent or stored for a no-op. */
+export function nudgeOk(c: Colony, p: Pawn, kind: string, o: number, v: number): string | null {
+  const def = NUDGES[kind];
+  if (!def) return 'No such thing.';
+  if (stage(c, p) < STAGE.TEEN) return 'They are too young for that yet.';
+  if (def.needs === 'boon') return boonReady(c, p) ? null : 'No boon is waiting yet.';
+  if (def.needs === 'quest') return p.quest && p.quest[2] > c.tick ? 'They have a quest already, or the board has not changed yet.' : null;
+  if (def.needs === 'buy') {
+    const d = ITEM_LIST[v];
+    if (!d || d.price <= 0 || !stockOf(c).some((x) => x.k === d.k)) return 'The pedlar does not have that today.';
+    if (owns(p, d.k)) return 'They have one already.';
+    return p.coin >= d.price ? null : 'Not enough silver.';
+  }
+  if (def.needs === 'person') {
+    const t = pawnById(c, o);
+    if (!t || t === p || t.gone) return 'They are not here.';
+    if (def.k === 'gift') return ITEM_LIST[v] && canGift(p, t, ITEM_LIST[v].k) ? null : 'That cannot be given to them.';
+    if (def.k === 'learn') return canTeach(p, t) ? null : 'They have nothing to teach that you do not know.';
+  }
+  return null;
 }

@@ -5,6 +5,7 @@
 // between visits, like quests once done and personal bests, is kept in that browser alone.)
 
 import { GOALS } from '../sim/create';
+import { ITEMS } from '../sim/data/items';
 import { PROFS } from '../sim/data/professions';
 import { DREAMS } from '../sim/dreams';
 import { stage } from '../sim/pawn';
@@ -156,6 +157,7 @@ function town(c: Colony): Town {
     for (const [, k, , worth] of deedsOf(p)) n += k * worth;
     if (p.dreamT) n += 30;
     if (c.gov.ruler === p.id) n += 40;
+    for (const i of p.items ?? []) n += (ITEMS[i[0]]?.rare ?? 0) * 2;
     renown.set(p.id, n);
     order.push(p);
   }
@@ -248,7 +250,7 @@ export function sheetHtml(c: Colony, p: Pawn): string {
   const name = p.epi ? null : earnedName(p);
   let h = `<div class="sheet"><div class="lvl" title="Level comes from everything they have learned: ${Math.floor(total)} skill points in all, ${PER_LEVEL} to a level."><small>LEVEL</small><b>${lv}</b></div>`;
   h += `<div class="shd"><div class="cls">${esc(tierOf(lv))} ${esc(cls)}${name ? ` <i class="ename" title="${esc(name[1])}">${esc(name[0])}</i>` : ''}</div><div class="xp" title="${Math.round(frac * 100)}% of the way to level ${lv + 1}"><i style="width:${(frac * 100).toFixed(0)}%"></i></div>`;
-  h += `<div class="best">${best.map(([v, i]) => `<span>${SKILL_NAMES[i]} <b>${v}</b></span>`).join('') || '<span>Still finding their feet</span>'}<span class="coin" title="Silver and belongings to their name">${Math.round(p.coin)} silver</span></div></div></div>`;
+  h += `<div class="best">${best.map(([v, i]) => `<span><img class="ico" src="/hollow-lands/icons/sk-${i}.png" width="16" height="16" alt=""> ${SKILL_NAMES[i]} <b>${v}</b></span>`).join('') || '<span>Still finding their feet</span>'}<span class="coin" title="Silver and belongings to their name">${Math.round(p.coin)} silver</span></div></div></div>`;
   const deeds = deedsOf(p);
   if (deeds.length) h += `<div class="deeds">${deeds.map(([label, n, tip]) => `<span title="${esc(tip)}"><b>${n}</b> ${esc(label)}</span>`).join('')}</div>`;
   const t = town(c);
@@ -268,7 +270,7 @@ export function sheetHtml(c: Colony, p: Pawn): string {
   const q = questsOf(c, p);
   const bar = (x: Quest): string => `<div class="q${x.main ? ' main' : ''}${x.have >= x.need ? ' done' : ''}" title="${esc(x.tip)}"><span>${x.main ? '★ ' : ''}${esc(x.name)}</span><em>${esc(x.note)}</em>${x.need > 1 || x.have >= x.need ? `<div class="xp"><i style="width:${Math.min(100, Math.round((x.have / x.need) * 100))}%"></i></div>` : ''}</div>`;
   if (q.main || q.open.length) {
-    h += `<div class="quests"><h4>Quests${q.done.length ? ` <small title="${esc(q.done.join(' · '))}">${q.done.length} done</small>` : ''}</h4>${q.main ? bar(q.main) : ''}${q.open.map(bar).join('')}</div>`;
+    h += `<div class="quests"><h4>Milestones${q.done.length ? ` <small title="${esc(q.done.join(' · '))}">${q.done.length} done</small>` : ''}</h4>${q.main ? bar(q.main) : ''}${q.open.map(bar).join('')}</div>`;
   }
   return h;
 }
@@ -307,7 +309,7 @@ export function recordsHtml(c: Colony, me: number): string {
 
 export interface Snap {
   t: number; lv: number; sk: number[]; coin: number; friends: number; deeds: Record<string, number>;
-  q?: string[]; rank?: number; dream?: boolean; name?: string; feats?: string[];
+  q?: string[]; rank?: number; dream?: boolean; name?: string; feats?: string[]; items?: string[];
   /** everyone grown, in order of standing, and what to call them */
   ord?: number[]; nm?: Record<number, string>;
 }
@@ -321,7 +323,7 @@ export function snapOf(c: Colony, p: Pawn): Snap {
   return {
     t: c.tick, lv: levelOf(p).lv, sk: p.sk.map((v) => Math.floor(v || 0)), coin: Math.round(p.coin), friends: friendsOf(p), deeds,
     q: questsOf(c, p).done, rank: t.place.get(p.id), dream: !!p.dreamT, name: (p.epi ? null : earnedName(p))?.[0] ?? '',
-    feats: (t.feats.get(p.id) ?? []).map((i) => FEATS[i][1]), ord: t.order.map((o) => o.id), nm,
+    feats: (t.feats.get(p.id) ?? []).map((i) => FEATS[i][1]), items: (p.items ?? []).map((i) => ITEMS[i[0]]?.name ?? i[0]), ord: t.order.map((o) => o.id), nm,
   };
 }
 
@@ -334,7 +336,8 @@ export function gains(a: Snap, b: Snap, id: number): [string, boolean][] {
   if (b.dream && a.dream === false) out.push(['Their dream came true', true]);
   if (b.name && a.name !== undefined && b.name !== a.name) out.push([`Now called ${b.name}`, true]);
   if (a.feats && b.feats) for (const f of b.feats) if (!a.feats.includes(f)) out.push([`Feat: ${f}`, true]);
-  if (a.q && b.q) for (const name of b.q) if (!a.q.includes(name)) out.push([`Quest done: ${name}`, true]);
+  if (a.items && b.items) for (const name of b.items) if (!a.items.includes(name)) out.push([`New: ${name}`, true]);
+  if (a.q && b.q) for (const name of b.q) if (!a.q.includes(name)) out.push([`Milestone: ${name}`, true]);
   // who they passed, and who passed them: only among those still here both times
   if (a.ord && b.ord && a.rank && b.rank) {
     const was = new Map(a.ord.map((x, i) => [x, i] as const));

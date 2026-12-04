@@ -31,12 +31,13 @@ import { NB_INFO } from '../sim/neigh';
 import { clockText, evText } from '../text';
 import { lookBlock, type LookInfo } from './asks';
 import { sheetHtml } from './sheet';
+import { ITEM_TOTAL, handHtml, interactHtml, packHtml } from './gearView';
 import { DEVOTION, ILL_NAMES, PART_NAMES, STAGE_NAMES, actText, bioText, causeText, esc, faithName, moodColor, moodWord, pretty, qualityWord } from './words';
 
 type Who = Pawn | Dead;
 
 /** What the card remembers between redraws (which rows are open, and so on). */
-export interface CardUi { open: Set<string>; allRel: boolean; following: boolean; mine?: boolean; /** my look prompt, live world only (undefined: not shown) */ look?: LookInfo | null }
+export interface CardUi { open: Set<string>; allRel: boolean; following: boolean; mine?: boolean; /** my own colonist's id, when I have one here */ meId?: number; /** how many kinds of item my colonists have ever held */ seen?: number; /** my look prompt, live world only (undefined: not shown) */ look?: LookInfo | null }
 
 // Portrait SVG text is cached per person and size; it only changes when their looks do.
 const faces = new Map<string, { key: string; svg: string }>();
@@ -294,6 +295,10 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
   if (p.hp < 60) flags += '<span class="tie bad">Badly hurt</span>';
   if (flags) h += `<div class="flags">${flags}</div>`;
   h += sheetHtml(c, p);
+  h += packHtml(p);
+  // someone else, while my own colonist is here: what mine can do about them
+  const mineP = !ui.mine && ui.meId ? c.pawns.find((x) => x.id === ui.meId && !x.gone) : undefined;
+  if (mineP && stage(c, p) >= 2) h += interactHtml(c, mineP, p);
 
   const gone = !!awayById(c, p.id);
   if (ui.mine && gone) h += `<div class="note">${esc(p.first)} is away with an expedition. You can lean on them again when they are home.</div>`;
@@ -306,6 +311,7 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
       const who = p.ask.o ? person(c, p.ask.o) : undefined;
       h += `<div class="askbox"><b>${esc(def.title)}</b><span>${esc(def.text).replace('{o}', who ? whoLink(c, who.id) : 'Someone')}</span><div class="nudges">${def.opts.map(([v, label]) => `<button class="btn sm go" data-act="answer" data-v="${v}">${esc(label)}</button>`).join('')}</div><span class="hint">If you do not choose within ${hours} game ${hours === 1 ? 'hour' : 'hours'}, ${esc(p.first)} decides alone.</span></div>`;
     }
+    if (st >= 2) h += handHtml(c, p, ui.seen ?? 0, ITEM_TOTAL);
     const res = resolveOf(c, p);
     const wait = resolveWait(c, p);
     const mins = Math.ceil((wait * 6) / 60);
@@ -314,7 +320,7 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
     const lean: string[] = [];
     if (p.urge && p.urge[2] > c.tick) lean.push(`${esc(NUDGES[p.urge[0]]?.name ?? p.urge[0])}: ${whoLink(c, p.urge[1])}`);
     if (p.focus && p.focus[1] > c.tick) lean.push(`Focused on ${esc(SKILL_NAMES[p.focus[0]].toLowerCase())}`);
-    h += `<div class="hint">${lean.length ? lean.join(' · ') + '. ' : ''}You cannot command them, only lean on them. Open someone under Relationships to reach out, court, make peace or confront; or pick work to focus on:</div>`;
+    h += `<div class="hint">${lean.length ? lean.join(' · ') + '. ' : ''}You cannot command them, only lean on them. Open anyone's card to reach out, court, train together, ask to be taught, give a gift, make peace or confront; or pick work to focus on:</div>`;
     h += `<div class="nudges"><button class="btn sm${p.roots === -1 ? ' on' : ''}" data-act="nudge" data-k="yearn" data-v="0" title="${esc(NUDGES.yearn.blurb)} Costs 1 Resolve."${res >= 1 && p.roots !== -1 ? '' : ' disabled'}>${esc(NUDGES.yearn.name)}</button><button class="btn sm${p.vol !== undefined && p.vol > c.tick ? ' on' : ''}" data-act="nudge" data-k="venture" data-v="0" title="${esc(NUDGES.venture.blurb)} Costs 1 Resolve."${res >= 1 && !(p.vol !== undefined && p.vol > c.tick) && stage(c, p) === 3 ? '' : ' disabled'}>${esc(NUDGES.venture.name)}</button><button class="btn sm${p.roots === 1 ? ' on' : ''}" data-act="nudge" data-k="stay" data-v="0" title="${esc(NUDGES.stay.blurb)} Costs 1 Resolve."${res >= 1 && p.roots !== 1 ? '' : ' disabled'}>${esc(NUDGES.stay.name)}</button></div>`;
     if (p.roots === -1) {
       const talk = c.settle ?? 0;

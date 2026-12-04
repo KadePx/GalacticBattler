@@ -1,6 +1,7 @@
 // Turns what the sim records into words. Display only: changing the wording here never
 // changes what happens in a colony.
 
+import { ITEMS } from './sim/data/items';
 import { SEASON_NAMES, when } from './config';
 import { TPL } from './sim/data/buildings';
 import { TECHS } from './sim/data/tech';
@@ -195,7 +196,7 @@ export const WEIGHT: Record<string, number> = {
   odd_goat: 3, odd_ring: 3, odd_raven: 3, odd_ogre: 3, odd_ghost: 3, odd_mushroom: 3, odd_coat: 3, odd_oath: 3, odd_bones: 2, odd_cat: 2, odd_weep: 2,
   schism: 3, fire_spread: 3, match_sent: 3, match: 3,
   asked: 2, blackmail: 3, prosthetic: 2, captured: 3, ransomed: 1, freed: 3, escaped: 3, plot: 3, plot_fades: 2, cult_whisper: 2, cult_found: 3, rite: 2, cult_rises: 3,
-  raidout: 3, raiders_from: 2, raidback: 3, war_declared: 3, war_on_us: 3, incident: 2, set_out: 3, pen_stocked: 2, master: 3, dream: 3, festival_set: 1, festival: 2, contest: 2, apprenticed: 2, graduated: 2, bought_beasts: 1, dogcame: 2, adopted: 2, dogdied: 2, dogbark: 2, slaughter: 1, warband: 3, peace_sued: 3, peace_made: 3, spotted: 2, brokeup: 1, berserk_hit: 3, subdued: 3, subdue_failed: 2,
+  raidout: 3, raiders_from: 2, raidback: 3, war_declared: 3, war_on_us: 3, incident: 2, set_out: 3, pen_stocked: 2, master: 3, dream: 3, item: 2, gave_item: 2, boon: 1, quest_set: 1, quest: 2, festival_set: 1, festival: 2, contest: 2, apprenticed: 2, graduated: 2, bought_beasts: 1, dogcame: 2, adopted: 2, dogdied: 2, dogbark: 2, slaughter: 1, warband: 3, peace_sued: 3, peace_made: 3, spotted: 2, brokeup: 1, berserk_hit: 3, subdued: 3, subdue_failed: 2,
   market: 2, market_first: 3, market_sale: 2, carter: 1, alms: 1, feast_paid: 2,
   feast_set: 2, audience: 2, prosper: 2, home_lost: 2, razed: 1, castle: 3, walls: 3, siege: 3, breach: 3, mended: 2,
   discovery: 3, firstbuilt: 3, cleared: 1, chronicle: 2, tech_trader: 1, glazed_first: 2, jewels_first: 2,
@@ -435,6 +436,11 @@ export function evText(c: Colony, e: Ev): string {
     case 'blackmail': return `${a} is making ${b} pay to keep a secret.`;
     case 'heir': return `${full(c, e.a)} takes up where ${first(c, e.b)} left off.`;
     case 'heirloom': return `${a} now keeps ${b}'s ${e.s ?? 'keepsake'}.`;
+    case 'item': { const [how, k] = (e.s ?? '').split('|'); const d = ITEMS[k]; const what = d ? d.name.toLowerCase() : 'something'; const an = /^[aeiou]/i.test(what) ? 'an' : 'a'; const the = /^the /i.test(what) ? what : `${an} ${what}`; return how === 'bought' ? `${a} bought ${the} from the pedlar.` : how === 'found' ? `${a} came by ${the}.` : `${a} has earned ${the}.`; }
+    case 'gave_item': return `${a} gave ${b} a gift: ${(e.s ?? 'something').toLowerCase()}.`;
+    case 'boon': return `${a} has had a stroke of good fortune.`;
+    case 'quest_set': return `${a} has set out to: ${(e.s ?? 'do something').toLowerCase()}.`;
+    case 'quest': return `${a} did what they set out to do: ${(e.s ?? 'something').toLowerCase()}.`;
     case 'nudge': return e.s === 'yearn' ? `${a} has begun to look at the road.` : e.s === 'stay' ? `${a} has decided this is home.` : e.s === 'focus' ? `${a} has thrown themselves into their work.` : e.s === 'trade' ? (e.n !== undefined && e.n >= 0 && PROF_LIST[e.n] ? `${a} has asked to work as ${/^[aeiou]/i.test(PROF_LIST[e.n].name) ? 'an' : 'a'} ${PROF_LIST[e.n].name.toLowerCase()}.` : `${a} will take whatever trade suits them.`) : `${a} has ${b} on their mind.`;
     case 'blabbed': return `Drunk, ${a} let slip the secret they came here to bury. ${e.n} heard it.`;
     case 'joined': return e.s?.startsWith('match:') ? `${full(c, e.a)} has arrived from ${e.s.slice(6)}, sent to be married.` : e.s?.startsWith('rescued:') ? `${full(c, e.a)} has come home with the expedition, freed from a cage at ${e.s.slice(8)}, and means to stay.` : e.s?.startsWith('exile:') ? `${full(c, e.a)} has arrived, cast out of ${e.s.slice(6)}.` : e.s?.startsWith('migrant:') ? `${full(c, e.a)} has come from ${e.s.slice(8)} to start again.` : e.s === 'refugee' ? `${full(c, e.a)} staggered in off the road, fleeing something worse.` : `${full(c, e.a)} has come to live here.`;

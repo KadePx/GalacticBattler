@@ -12,7 +12,7 @@ import { founderHash, isClean, isFounderId } from '../../commonworld/shared/text
 import type { D1 } from '../../net/db';
 import { DEFAULT_MS_PER_DAY, HARD_CAP, SIM_V, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_YEAR } from '../config';
 import { checkSpec, type PawnSpec } from '../sim/create';
-import { NUDGES, heirsOf, resolveOf } from '../sim/player';
+import { NUDGES, heirsOf, nudgeOk, resolveOf } from '../sim/player';
 import { ownedPawn } from '../sim/pawn';
 import { awayPawns } from '../sim/exped';
 import { roadPawns, siteStat } from '../sim/neigh';
@@ -375,8 +375,13 @@ export class ColonyHost {
           if (!p && def && ownedPawn(c, h)) return json({ error: 'Your colonist is away with an expedition.' }, 409);
           if (!p || !def) return json({ error: 'You have no colonist to nudge.' }, 409);
           // count nudges already on their way, so a quick double press cannot overspend
-          const waiting = c.inq.filter((i) => i.k === 'nudge' && i.owner === h).length;
+          const mine = c.inq.filter((i) => i.k === 'nudge' && i.owner === h);
+          const waiting = mine.filter((i) => (NUDGES[String(i.kind)]?.cost ?? 0) > 0).length;
           if (resolveOf(c, p) - waiting < def.cost) return json({ error: 'Not enough Resolve yet.' }, 409);
+          // nothing is queued (or saved) for a nudge that would do nothing, and one free nudge of a kind at a time
+          if (def.cost === 0 && mine.some((i) => i.kind === def.k)) return json({ error: 'Already on its way.' }, 409);
+          const why = nudgeOk(c, p, def.k, Number(body.o) || 0, Number(body.v) || 0);
+          if (why) return json({ error: why }, 409);
           const e = await this.queue({ t: 0, k: 'nudge', owner: h, kind: def.k, o: Number(body.o) || 0, v: Number(body.v) || 0 });
           return json({ ok: true, at: e.t });
         }

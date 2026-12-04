@@ -30,7 +30,7 @@ export type Sel = { k: 'pawn'; id: Id } | { k: 'dead'; id: Id } | { k: 'bld'; id
 export type Tab = 'feed' | 'people' | 'colony';
 
 /** What the controller tells the panels about the current view. */
-export interface ViewState { sel: Sel; follow: Id; speed: number; /** my own colonist (living, or the last one lost), 0 for none */ me: Id }
+export interface ViewState { /** kinds of item my colonists have ever held */ seen?: number; sel: Sel; follow: Id; speed: number; /** my own colonist (living, or the last one lost), 0 for none */ me: Id }
 
 /** What the panels ask the controller to do. */
 export interface Hooks {
@@ -52,7 +52,9 @@ export interface Hooks {
   /** Panels opened, closed or resized: the visible part of the map changed. */
   layout(): void;
   /** Lean on my colonist: a kind of nudge and who or what it is about. */
-  nudge(k: string, v: number): void;
+  nudge(k: string, v: number, o?: number): void;
+  /** Show every item there is, and which I have found. */
+  collection(): void;
   /** Answer the question my colonist has been asked. */
   answer(v: string): void;
   /** Copy a link to the person whose card is open. */
@@ -184,7 +186,8 @@ export class Panels {
     else if (d.act === 'find') this.hooks.find();
     else if (d.act === 'findguest') this.hooks.findGuest();
     else if (d.act === 'allrel') this.ui.allRel = !this.ui.allRel;
-    else if (d.act === 'nudge' && d.k) this.hooks.nudge(d.k, Number(d.v));
+    else if (d.act === 'nudge' && d.k) this.hooks.nudge(d.k, Number(d.v), d.o !== undefined ? Number(d.o) : undefined);
+    else if (d.act === 'collection') this.hooks.collection();
     else if (d.act === 'answer' && d.v) this.hooks.answer(d.v);
     else if (d.act === 'share') this.hooks.share();
     else if (d.act === 'recap') this.hooks.recap();
@@ -472,7 +475,7 @@ export class Panels {
     let body = '';
     if (s?.k === 'pawn') {
       const p = pawnById(c, s.id) ?? awayById(c, s.id);
-      if (p) { this.ui.following = v.follow === p.id; this.ui.mine = v.me === p.id; title = p.first; body = pawnCard(c, p, this.ui); }
+      if (p) { this.ui.following = v.follow === p.id; this.ui.mine = v.me === p.id; this.ui.meId = v.me; this.ui.seen = v.seen; title = p.first; body = pawnCard(c, p, this.ui); }
     } else if (s?.k === 'dead') {
       const d = c.dead.find((x) => x.id === s.id);
       if (d) { title = d.left ? 'Gone from the colony' : 'In memory'; body = deadCard(c, d); }

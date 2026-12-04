@@ -247,6 +247,14 @@ export const TH_LIST: ThDef[] = [
   h('taughtchild', 'Passed something on to {o}', 3, DAY),
 
   h('heirloom', 'Keeps something of {o}\'s', 4, DAY * 20),
+  h('newthing', 'Has something new to call their own', 3, DAY * 4),
+  h('gifted', 'Was given a gift by {o}', 5, DAY * 6, { op: 12 }),
+  h('gave', 'Gave {o} something of their own', 2, DAY * 3, { op: 4 }),
+  h('sparred', 'Spent a good afternoon practising with {o}', 2, DAY * 3, { op: 5 }),
+  h('wastaught', 'Was shown how by {o}', 2, DAY * 4, { op: 6 }),
+  h('boon_rest', 'Slept better than they have in years', 6, DAY * 3),
+  h('boon_cheer', 'An evening that went just right', 8, DAY * 2),
+  h('questdone', 'Did what they set out to do', 5, DAY * 3),
 
   h('friendleft', 'A friend has gone with the settlers', -5, DAY * 8),
 

@@ -1,5 +1,6 @@
 // The colony's event log and each colonist's own life record.
 
+import { FOUND, ITEM_CAP } from './data/items';
 import type { Colony, Fact, Id, Pawn } from './types';
 
 const LOG_KEEP = 1200;
@@ -24,11 +25,24 @@ function countKind(dc: Record<string, number>, k: string, s?: string): void {
   if (k === 'n_dragon' && s === 'awe') dc.n_dragon_awe = (dc.n_dragon_awe ?? 0) + 1;
 }
 
+/** A deed that earns something to keep, the first time the count is reached (see data/items.ts). */
+function earn(c: Colony, p: Pawn, k: string): void {
+  for (const [kind, item, need] of FOUND) {
+    if (kind !== k || (p.dc?.[kind] ?? 0) < need) continue;
+    if ((p.items?.length ?? 0) >= ITEM_CAP || p.items?.some((i) => i[0] === item)) continue;
+    (p.items ??= []).push([item, c.tick]);
+    log(c, 'item', p.id, undefined, `earned|${item}`);
+    bump(c, 'items');
+  }
+}
+
 /** Write a line in someone's life story. */
 export function note(c: Colony, p: Pawn, k: string, o?: Id, s?: string): void {
   // the story forgets its middle when it grows long; the count of each kind of thing never does
   if (!p.dc) { p.dc = {}; for (const b of p.bio) countKind(p.dc, b.k, b.s); }
   countKind(p.dc, k, s);
+  earn(c, p, k);
+  if (k === 'n_dragon' && s === 'awe') earn(c, p, 'n_dragon_awe');
   p.bio.push({ t: c.tick, k, o, s });
   if (p.bio.length > 80) p.bio.splice(8, 1); // keep the earliest and the latest
 }

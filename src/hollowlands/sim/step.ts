@@ -21,6 +21,7 @@ import { dailyWild, stepWild } from './wild';
 import { dailyHerd, stepHerd } from './herd';
 import { dailyGuild } from './guild';
 import { dailyDreams } from './dreams';
+import { dailyGear } from './gear';
 import { dailyMarket, tickMarket } from './market';
 import { dailyTech } from './tech';
 import { dailyVisitors, stepVisitors } from './visit';
@@ -53,6 +54,7 @@ function daily(c: Colony): void {
   dailyVisitors(c);
   dailyNature(c);
   dailyExped(c);
+  dailyGear(c);
   if (c.nb) dailyNeigh(c);
   // let go of faded memories and of people long forgotten
   for (const p of c.pawns) {

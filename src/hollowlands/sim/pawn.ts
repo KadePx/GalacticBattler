@@ -1,5 +1,6 @@
 // Making colonists and reading them: age, life stage, stats, personality.
 
+import { ITEMS } from './data/items';
 import { TICKS_PER_YEAR } from '../config';
 import { ADULTHOODS, BACKS, CHILDHOODS } from './data/backstories';
 import { RACES } from './data/races';
@@ -187,7 +188,7 @@ export function normPawn(p: Pawn): Pawn {
     act: { k: a.k, t0: a.t0, ta: a.ta, t1: a.t1, sx: a.sx, sy: a.sy, tx: a.tx, ty: a.ty, path: a.path, w: a.w, b: a.b, o: a.o, d: a.d, why: a.why },
     food: p.food, rest: p.rest, joy: p.joy, soc: p.soc, mood: p.mood, th: p.th, sit: p.sit, rel: p.rel, mo: p.mo, fa: p.fa, sp: p.sp, crush: p.crush, home: p.home, prof: p.prof, rank: p.rank,
     faith: p.faith, dev: p.dev, goal: p.goal, hp: p.hp, brk: p.brk, low: p.low, high: p.high, drunk: p.drunk, cloth: p.cloth, lastBrk: p.lastBrk, preg: p.preg, know: p.know, bio: p.bio,
-    owner: p.owner, coin: p.coin, insp: p.insp, say: p.say, inj: p.inj, perm: p.perm, ill: p.ill, booze: p.booze, phobia: p.phobia, secret: p.secret, heirloom: p.heirloom, res: p.res, resT: p.resT, urge: p.urge, focus: p.focus, prev: p.prev, roots: p.roots, leaveT: p.leaveT, wantProf: p.wantProf, appr: p.appr, graduated: p.graduated, mastered: p.mastered, dc: p.dc, dreamT: p.dreamT, built: p.built, ask: p.ask, thrall: p.thrall, cult: p.cult, tool: p.tool, vol: p.vol, gone: p.gone,
+    owner: p.owner, coin: p.coin, insp: p.insp, say: p.say, inj: p.inj, perm: p.perm, ill: p.ill, booze: p.booze, phobia: p.phobia, secret: p.secret, heirloom: p.heirloom, res: p.res, resT: p.resT, urge: p.urge, focus: p.focus, prev: p.prev, roots: p.roots, leaveT: p.leaveT, wantProf: p.wantProf, appr: p.appr, graduated: p.graduated, mastered: p.mastered, dc: p.dc, items: p.items, giftK: p.giftK, boonT: p.boonT, quest: p.quest, dreamT: p.dreamT, built: p.built, ask: p.ask, thrall: p.thrall, cult: p.cult, tool: p.tool, vol: p.vol, gone: p.gone,
   };
 }
 
@@ -200,6 +201,8 @@ export function gainXp(p: Pawn, s: number, hours: number): void {
   const pm = p.pas[s] === 2 ? 1.6 : p.pas[s] === 1 ? 1 : 0.3;
   let learn = stat(p, 'learn');
   if (p.insp && p.insp[0] === 'insight') learn *= 3;
+  // the right tool to hand helps a little
+  if (p.items) for (const i of p.items) if (ITEMS[i[0]]?.sk === s) { learn *= 1.15; break; }
   const lv = p.sk[s];
   p.sk[s] = Math.min(20, lv + (0.007 * hours * learn * pm) / (1 + lv * 0.3));
 }
@@ -305,6 +308,6 @@ export function makePawn(c: Colony, r: Rand, o: MakeOpts = {}): Pawn {
 export function toDead(c: Colony, p: Pawn, cause: string, by?: Id, left = false): Dead {
   return {
     id: p.id, first: p.first, fam: p.fam, epi: p.epi, race: p.race, sex: p.sex, born: p.born, died: c.tick, cause, by,
-    look: p.look, traits: p.traits, bc: p.bc, ba: p.ba, prof: p.prof, mo: p.mo, fa: p.fa, sp: p.sp, bio: p.bio, grave: -1, left: left || undefined, owner: p.owner, faith: p.faith, rank: p.rank, prev: p.prev, dc: p.dc,
+    look: p.look, traits: p.traits, bc: p.bc, ba: p.ba, prof: p.prof, mo: p.mo, fa: p.fa, sp: p.sp, bio: p.bio, grave: -1, left: left || undefined, owner: p.owner, faith: p.faith, rank: p.rank, prev: p.prev, dc: p.dc, items: p.items,
   };
 }

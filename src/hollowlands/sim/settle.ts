@@ -156,6 +156,10 @@ export function importPawns(c: Colony, msg: SettlerMsg, r: Rand): Id {
     p.prof = '';
     p.rank = 2;
     p.urge = undefined;
+    // (ticks do not carry from one colony's clock to another's)
+    p.giftK = undefined;
+    p.quest = undefined;
+    p.boonT = undefined;
     p.thrall = undefined;
     p.ask = undefined;
     p.say = undefined;

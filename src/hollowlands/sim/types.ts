@@ -249,6 +249,14 @@ export interface Pawn {
   graduated?: boolean;
   /** how many times each kind of thing has been written in their story, for life (the story itself is trimmed) */
   dc?: Record<string, number>;
+  /** what they own: [item, the tick they came by it] */
+  items?: [string, number][];
+  /** the item they mean to give away at their next meeting (a player's nudge) */
+  giftK?: string;
+  /** when their player last chose a boon */
+  boonT?: number;
+  /** the quest their player set them on: [which, where the count stood at the start, the tick it lapses] */
+  quest?: [string, number, number];
   /** skills they have mastered (level 12+), in the order earned */
   mastered?: number[];
   /** the trade the player asked for (a profession key) */
@@ -287,6 +295,8 @@ export interface Dead {
   rank?: number;
   /** their lifetime counts, as on the living */
   dc?: Record<string, number>;
+  /** what they owned at the end */
+  items?: [string, number][];
 }
 
 export interface Bld {

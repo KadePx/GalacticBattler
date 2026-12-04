@@ -26,6 +26,7 @@ import { STAGE, gainXp, has, idleAct, mkAct, pawnById, per, posAt, stage, stat }
 import { Rand, S } from './rng';
 import { addFact, attracted, favourite, insult, interact, learn, opinion } from './social';
 import { expAct } from './exped';
+import { meetFor } from './gear';
 import { neighAct } from './neigh';
 import { benchFor, lampAct, lampDone, processionAct } from './street';
 import { AX, B, type ActK, type Bld, type Colony, type Pawn, type WorkK } from './types';
@@ -882,7 +883,7 @@ export function finish(c: Colony, p: Pawn): void {
       if (a.why === 'urge' && p.urge && p.urge[1] === o.id) {
         // the player leaned on them: this meeting has a purpose
         const k = p.urge[0];
-        force = k === 'court' ? (attracted(c, p, o, opinion(c, p, o)) ? 'flirt' : 'praise') : k === 'peace' ? 'apologise' : k === 'confront' ? 'insult' : r.pick(['deeptalk', 'praise', 'chat']);
+        force = k === 'court' ? (attracted(c, p, o, opinion(c, p, o)) ? 'flirt' : 'praise') : k === 'peace' ? 'apologise' : k === 'confront' ? 'insult' : meetFor(c, p, o, k) ?? r.pick(['deeptalk', 'praise', 'chat']);
         if (--p.urge[3] <= 0) p.urge = undefined;
       }
       interact(c, p, o, new Rand(c.seed, S.SOC, t, p.id, 2), near, force);

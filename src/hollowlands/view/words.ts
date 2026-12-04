@@ -217,6 +217,12 @@ export function bioText(c: Colony, b: Bio): string {
     case 'break': return (BREAK_BIO[b.s ?? ''] ?? 'Broke down') + '.';
     case 'contest': return `Won the ${b.s ?? 'contest'} at the festival.`;
     case 'dream': return `Their dream came true: they ${b.s ?? 'got what they wanted'}.`;
+    case 'bought': return `Bought from the pedlar: ${(b.s ?? 'something').toLowerCase()}.`;
+    case 'gave': return `Gave ${o} a gift: ${(b.s ?? 'something').toLowerCase()}.`;
+    case 'given': return `Was given a gift by ${o}: ${(b.s ?? 'something').toLowerCase()}.`;
+    case 'sparred': return `Spent an afternoon practising ${b.s ?? 'their craft'} with ${o}.`;
+    case 'taught': return `Was shown something of ${b.s ?? 'their craft'} by ${o}.`;
+    case 'quest': return `Did what they set out to do: ${(b.s ?? 'something').toLowerCase()}.`;
     case 'rescued_someone': return `Rescued ${o} from raiders.`;
     case 'master': return `Earned the title ${b.s ?? 'master'}.`;
     case 'apprenticed': return `Apprenticed to ${o}.`;
