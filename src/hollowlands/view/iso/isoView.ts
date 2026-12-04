@@ -559,7 +559,7 @@ export class IsoView {
         let e = k;
         while (e + 1 < L && gap(e + 1)) e++;
         const a0 = built(k - 1), b0 = built(e + 1);
-        if (!a0 || !b0 || e - k > 14) continue;
+        if (!a0 || !b0 || e - k > 40) continue;
         for (let q = k; q <= e; q++) virt.set(line[q][1] * W + line[q][0], a0 === B.PALISADE && b0 === B.PALISADE ? 'palisade' : 'town');
       }
       sig = Math.imul(sig ^ (virt.size * 977), 16777619);
