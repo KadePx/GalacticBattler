@@ -35,7 +35,8 @@
         padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
         touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
       }
-      #app { width: 100%; height: 100%; }
+      /* a slim gutter on the left keeps the home button off the game */
+      #app { width: calc(100% - 52px); margin-left: 52px; height: 100%; }
       canvas { image-rendering: pixelated; image-rendering: crisp-edges; outline: 1px solid #1a2140; }
       #rotate {
         display: none; position: fixed; inset: 0; z-index: 10; background: #05060f; color: #ffd166;
@@ -48,8 +49,10 @@
         #rotate { display: flex; }
       }
     </style>
+    <link rel="stylesheet" href="/src/shared/home-link.css" />
   </head>
   <body>
+    <a class="kade-home icon" href="/" title="Back to all games on itskade.space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.4l5.8 5.2M3.9 6.3V13.6h3.2V9.8h1.8v3.8h3.2V6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>itskade.space</span></a>
     <div id="frame"><div id="app"></div></div>
     <div id="rotate"><div><span>&#8635;</span>Turn your phone sideways to play</div></div>
     <script type="module" src="/src/main.ts"></script>

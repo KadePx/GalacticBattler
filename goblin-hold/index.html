@@ -276,7 +276,6 @@
       .offer.deedrow:not(.owned) { opacity: 0.85; }
       .offer.deedrow:not(.owned) .ustar { color: var(--dim); }
       body:has(.overlay.show) #toasts { display: none; }
-      .back { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; z-index: 6; color: var(--dim); text-decoration: none; font-size: 13px; }
 
       /* event card: parchment */
       #event .sheet { background: #efe2c2; color: #3a2a1c; border: 2px solid #8a6a40; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), inset 0 0 0 4px #e2d2ac; max-width: 460px; }
@@ -437,6 +436,7 @@
         #goal .ghead b { font-size: 14px; }
       }
     </style>
+    <link rel="stylesheet" href="/src/shared/home-link.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
@@ -536,7 +536,7 @@
       </div>
     </div>
 
-    <a class="back" id="backLink" href="/">&larr; itskade.space</a>
+    <a id="backLink" class="kade-home" href="/" title="Back to all games on itskade.space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.4l5.8 5.2M3.9 6.3V13.6h3.2V9.8h1.8v3.8h3.2V6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>itskade.space</span></a>
 
     <script type="module" src="/src/goblinhold/main.ts"></script>
     <section class="seo-about" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0" aria-label="About Goblin Hold">
