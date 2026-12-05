@@ -6,6 +6,7 @@ import { royalWedding } from './neigh';
 import { techBld } from './known';
 import { endFestival } from './festivals';
 import { HARD_CAP, SOFT_CAP, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_YEAR } from '../config';
+import { petBereft } from './herd';
 import { touch } from './cache';
 import { cells, shapeOf } from './data/buildings';
 import { RACES, childRace } from './data/races';
@@ -198,6 +199,7 @@ export function die(c: Colony, p: Pawn, cause: string, by?: Id): void {
   bump(c, 'death_' + cause);
   maybeSaint(c, d, p);
   passHeirloom(c, p);
+  petBereft(c, p);
   const pi = posAt(c, p, c.tick);
   const px = pi % c.w;
   const py = Math.floor(pi / c.w);

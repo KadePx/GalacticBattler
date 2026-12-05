@@ -96,6 +96,9 @@ export function baseSkills(spec: Pick<PawnSpec, 'race' | 'age' | 'bc' | 'ba'>): 
   });
 }
 
+/** A name: 2 to 16 letters (apostrophes and hyphens allowed after the first). Colonists' and pets' names alike. */
+export const NAME_RE = /^[\p{L}][\p{L}'-]{1,15}$/u;
+
 export function checkSpec(spec: PawnSpec): SpecCheck {
   const errors: string[] = [];
   const R = RACES[spec.race];
@@ -140,7 +143,7 @@ export function checkSpec(spec: PawnSpec): SpecCheck {
   // (the editor's fields are optional: a spec from before them, or from the classic creator, has none)
   if (L) for (const k of Object.keys(LOOK_PAINT) as (keyof typeof LOOK_PAINT)[]) if (L[k] !== undefined && (!(L[k] >= 0 && L[k] < LOOK_PAINT[k]) || Math.floor(L[k]) !== L[k])) errors.push('Bad looks.');
   if (L && (!Array.isArray(L.marks) || L.marks.length > 3 || L.marks.some((m) => !(m >= 1 && m <= 6)))) errors.push('Bad looks.');
-  const name = /^[\p{L}][\p{L}'-]{1,15}$/u;
+  const name = NAME_RE;
   if (!name.test(spec.first ?? '')) errors.push('Give them a first name (2 to 16 letters).');
   if (!name.test(spec.fam ?? '')) errors.push('Give them a family name (2 to 16 letters).');
   if (spec.epi && !/^[\p{L}][\p{L}' -]{2,23}$/u.test(spec.epi)) errors.push('The epithet must be 3 to 24 letters.');

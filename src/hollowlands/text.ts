@@ -196,7 +196,7 @@ export const WEIGHT: Record<string, number> = {
   odd_goat: 3, odd_ring: 3, odd_raven: 3, odd_ogre: 3, odd_ghost: 3, odd_mushroom: 3, odd_coat: 3, odd_oath: 3, odd_bones: 2, odd_cat: 2, odd_weep: 2,
   schism: 3, fire_spread: 3, match_sent: 3, match: 3,
   asked: 2, blackmail: 3, prosthetic: 2, captured: 3, ransomed: 1, freed: 3, escaped: 3, plot: 3, plot_fades: 2, cult_whisper: 2, cult_found: 3, rite: 2, cult_rises: 3,
-  raidout: 3, raiders_from: 2, raidback: 3, war_declared: 3, war_on_us: 3, incident: 2, set_out: 3, pen_stocked: 2, master: 3, dream: 3, item: 2, gave_item: 2, urged: 2, boon: 1, quest_set: 1, quest: 2, festival_set: 1, festival: 2, contest: 2, apprenticed: 2, graduated: 2, bought_beasts: 1, dogcame: 2, adopted: 2, dogdied: 2, dogbark: 2, slaughter: 1, warband: 3, peace_sued: 3, peace_made: 3, spotted: 2, brokeup: 1, berserk_hit: 3, subdued: 3, subdue_failed: 2,
+  raidout: 3, raiders_from: 2, raidback: 3, war_declared: 3, war_on_us: 3, incident: 2, set_out: 3, pen_stocked: 2, master: 3, dream: 3, item: 2, gave_item: 2, urged: 2, boon: 1, quest_set: 1, quest: 2, festival_set: 1, festival: 2, contest: 2, apprenticed: 2, graduated: 2, bought_beasts: 1, dogcame: 2, adopted: 2, dogdied: 2, dogbark: 2, catcame: 2, petask: 1, petgot: 2, petnamed: 1, petplay: 1, pettaken: 2, petdied: 2, petsaved: 3, slaughter: 1, warband: 3, peace_sued: 3, peace_made: 3, spotted: 2, brokeup: 1, berserk_hit: 3, subdued: 3, subdue_failed: 2,
   market: 2, market_first: 3, market_sale: 2, carter: 1, alms: 1, feast_paid: 2,
   feast_set: 2, audience: 2, prosper: 2, home_lost: 2, razed: 1, castle: 3, walls: 3, siege: 3, breach: 3, mended: 2,
   discovery: 3, firstbuilt: 3, cleared: 1, chronicle: 2, tech_trader: 1, glazed_first: 2, jewels_first: 2,
@@ -476,7 +476,24 @@ export function evText(c: Colony, e: Ev): string {
     case 'graduated': return `${a} has finished their apprenticeship under ${b}.`;
     case 'pen_stocked': return `The new pen has its first beasts: chickens and goats bought from a farm down the road.`;
     case 'dogcame': return `A stray dog wandered in off the road. They are calling it ${e.s}.`;
-    case 'adopted': return `${e.s} the dog has decided ${a} is their person.`;
+    case 'adopted': return `${e.s} the ${e.n === 1 ? 'cat' : e.n === 2 ? 'lizard' : 'dog'} has decided ${a} is their person.`;
+    case 'catcame': return `A stray cat slipped in at the gate. They are calling it ${e.s}.`;
+    case 'petask': return `${a} is asking around for a ${e.s === 'cat' ? 'cat' : 'dog'} of their own.`;
+    case 'petgot': {
+      const [how, k, name] = (e.s ?? '').split('|');
+      const kind = k === 'cat' ? 'cat' : k === 'lizard' ? 'lizard' : 'dog';
+      const who = e.a ? person(c, e.a) : undefined;
+      const them = who ? (who.sex ? 'him' : 'her') : 'them';
+      if (how === 'bought') return `${a} bought a ${k === 'cat' ? 'kitten' : k === 'dog' ? 'puppy' : 'young ' + kind} from the pedlar. Its name is ${name}.`;
+      if (how === 'boon') return `A stray ${kind} followed ${a} home and would not be sent away. Its name is ${name}.`;
+      if (how === 'grant') return k === 'lizard' ? `A small green lizard has taken to ${a} and follows ${them} everywhere. It answers to ${name}.` : k === 'cat' ? `A cat has taken to ${a} and made ${them === 'them' ? 'their' : them === 'him' ? 'his' : 'her'} house its own. It answers to ${name}.` : `A dog has taken to ${a} and follows ${them} everywhere. It answers to ${name}.`;
+      return `A stray ${kind} came in off the road and went straight to ${a}, who had been asking for one. Its name is ${name}.`;
+    }
+    case 'petnamed': { const [k, name] = (e.s ?? '').split('|'); return `${a} has named their ${k || 'pet'} ${name}.`; }
+    case 'petplay': { const [k, name] = (e.s ?? '').split('|'); return `${a} spent a while playing with ${name} the ${k || 'pet'}.`; }
+    case 'pettaken': { const [k, name] = (e.s ?? '').split('|'); return `${a} has taken in ${name}, ${b}'s ${k || 'pet'}.`; }
+    case 'petdied': { const [k, name] = (e.s ?? '').split('|'); return `${name}, ${e.a ? a + "'s" : 'the colony'} ${k || 'pet'}, has died.`; }
+    case 'petsaved': return `${e.s} the dog threw itself between ${a} and a blow meant for them.`;
     case 'dogdied': return `${e.s}, ${e.a ? a + "'s" : 'the colony'} dog, has died.`;
     case 'dogbark': return `${e.s} started barking at something out past the fields.`;
     case 'slaughter': return `With the stores low, ${a} slaughtered a ${e.s}.`;

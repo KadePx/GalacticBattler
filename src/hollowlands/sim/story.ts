@@ -19,7 +19,7 @@ import { importPawns } from './settle';
 import { cells } from './data/buildings';
 import { PLAYABLE } from './data/races';
 import { canFight, spawnRaid } from './combat';
-import { buyBeasts } from './herd';
+import { buyBeasts, grantPet, rename } from './herd';
 import { foodUnits } from './econ';
 import { bump, log, note } from './events';
 import { infect, tend, wound } from './health';
@@ -118,6 +118,9 @@ export function applyInputs(c: Colony): void {
       }
     }
     else if (e.k === 'nudge') nudge(c, e);
+    // the owner of the world: a name put right, a pet given
+    else if (e.k === 'rename') rename(c, String(e.what), Number(e.id), String(e.first ?? ''), String(e.fam ?? ''));
+    else if (e.k === 'petgrant') grantPet(c, Number(e.id), String(e.kind), String(e.name ?? ''));
     else if (e.k === 'news') {
       log(c, 'news', undefined, undefined, String(e.what) + ':' + String(e.name) + ':' + String(e.who ?? ''));
       // something a neighbour has worked out: our own people start puzzling over it too

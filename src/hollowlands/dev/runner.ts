@@ -23,6 +23,10 @@ import { infect } from '../sim/health';
 import { Rand } from '../sim/rng';
 import { callParty } from '../sim/exped';
 import { forcePact } from '../sim/neigh';
+import { pedlarPet, petOf } from '../sim/herd';
+import { die } from '../sim/life';
+import { grantResolve } from '../sim/player';
+import { fillPaint } from '../sim/create';
 import { ART_FIT } from '../sim/data/artfit';
 import { artFitHash, artFitSource, sameText } from './artfitGen';
 
@@ -272,7 +276,7 @@ function many(): void {
 async function golden(update: boolean): Promise<void> {
   const fs = await fsMod();
   const path = 'src/hollowlands/dev/golden.json';
-  const run = (): { hash: string; mid: string; exp: string; nb: string } => {
+  const run = (): { hash: string; mid: string; exp: string; nb: string; pet: string } => {
     const c = createColony({ seed: 7, pop: 16 });
     for (let k = 0; k < TICKS_PER_DAY * 45; k++) step(c);
     // save and load half way: a restored colony must carry on exactly the same
@@ -286,7 +290,7 @@ async function golden(update: boolean): Promise<void> {
     }
     const a = colonyHash(c);
     copies.forEach((x, n) => { const b = colonyHash(x); if (a !== b) { console.error(`FAIL: reloaded copy ${n} drifted (${a} vs ${b})`); process.exit(1); } });
-    return { hash: a, mid, exp: expCase(), nb: neighCase() };
+    return { hash: a, mid, exp: expCase(), nb: neighCase(), pet: petCase() };
   };
   // a second case that reaches an expedition: a town of 50, a party called on day 21, and reload
   // copies taken while it musters, while it is away and as it comes home
@@ -332,6 +336,60 @@ async function golden(update: boolean): Promise<void> {
     copies.forEach((x, n) => { const b = colonyHash(x); if (a !== b) { console.error(`FAIL: neighbours case, reloaded copy ${n} drifted (${a} vs ${b})`); process.exit(1); } });
     return a;
   }
+  // a fourth case that takes pets through a whole life: a player's colonist asks for a cat, names it, plays with it and
+  // treats it; another buys the pedlar's puppy; the owner of the world grants a lizard and puts a name right; wolves
+  // come; an expedition goes out; the cat's person dies; the pets grow old and die. Reload copies all the way.
+  function petCase(): string {
+    const c = createColony({ seed: 11, pop: 50 });
+    for (let k = 0; k < TICKS_PER_DAY * 12; k++) step(c);
+    while (c.tick % TICKS_PER_DAY !== 30) step(c);
+    const fail = (why: string): never => { console.error('FAIL: the golden pets case: ' + why); return process.exit(1); };
+    const grown = c.pawns.filter((p) => stage(c, p) === STAGE.ADULT && !p.thrall && !petOf(c, p));
+    const [one, two, three] = grown;
+    const copies: Colony[] = [];
+    const all = (f: (x: Colony) => void): void => { for (const x of [c, ...copies]) f(x); };
+    const by = (x: Colony, id: number): (typeof c.pawns)[number] | undefined => x.pawns.find((p) => p.id === id);
+    all((x) => { for (const [id, who] of [[one.id, 'pa'], [two.id, 'pb']] as const) { const p = by(x, id)!; p.owner = who; fillPaint(p.look, p.id); grantResolve(x, p); p.coin = 60; } });
+    const send = (owner: string, kind: string, v = 0, s = ''): void => all((x) => { x.inq.push({ t: x.tick + 1, k: 'nudge', owner, kind, o: 0, v, s }); });
+    const marks = new Set([3, 200, 500, 760, 1300, 2000, 3100, 4700]);
+    let got = -1;
+    let named = false;
+    let bought = false;
+    let died = false;
+    let aged = false;
+    send('pa', 'pet', 1, '');
+    all((x) => { x.inq.push({ t: x.tick + 2, k: 'petgrant', id: three.id, kind: 'lizard', name: 'Basilisk' }); });
+    for (let k = 0; k < TICKS_PER_DAY * 26; k++) {
+      step(c);
+      for (const x of copies) step(x);
+      if (marks.has(k)) copies.push(deserialize(serialize(c)));
+      const mine = by(c, one.id);
+      const cat = mine ? petOf(c, mine) : undefined;
+      if (got < 0 && cat) { got = k; send('pa', 'petname', 0, 'Mog'); }
+      if (got >= 0 && !named && cat?.name === 'Mog') { named = true; all((x) => { x.inq.push({ t: x.tick + 1, k: 'rename', what: 'pet', id: cat.id, first: 'Tibbles', fam: '' }, { t: x.tick + 1, k: 'rename', what: 'pawn', id: three.id, first: 'Renamed', fam: 'Anew' }); }); }
+      // every morning: play and a treat; the pedlar's basket, when there is something in it
+      if (k % TICKS_PER_DAY === 100 && cat) { send('pa', 'petplay'); send('pa', 'pettreat'); }
+      const basket = pedlarPet(c);
+      if (!bought && basket && k % TICKS_PER_DAY === 120) { send('pb', 'petbuy', basket === 'cat' ? 1 : 0, 'Bramblepaw'); bought = true; }
+      if (k === TICKS_PER_DAY * 8) all((x) => { x.inq.push({ t: x.tick + 1, k: 'raid', kind: 'wolf', n: 3 }); for (const a of x.herd ?? []) if (a.owner) a.bond = 90; });
+      if (k === TICKS_PER_DAY * 10) all((x) => { if (x.exp) x.exp.l = []; callParty(x, { k: 'tomb', name: 'the Barrow of Kings', d: 2, p: 'relic', far: 1 }); });
+      if (k === TICKS_PER_DAY * 16 + 50 && mine && cat) { all((x) => { const p = by(x, one.id); if (p) die(x, p, 'sick'); }); died = true; }
+      if (k === TICKS_PER_DAY * 22) { all((x) => { for (const a of x.herd ?? []) if (a.owner) a.born = x.tick - TICKS_PER_DAY * 60 * 20; }); aged = true; }
+    }
+    if (got < 0 || got > TICKS_PER_DAY * 3 + 2) fail(`the cat asked for never came in three days (${got})`);
+    if (!named) fail('the cat was never named');
+    if (!bought) fail('the pedlar never had a puppy or kitten in 26 days');
+    if (!died || !aged) fail('the owner did not live to day 16 with the cat');
+    const st = c.stats;
+    const lines = new Set(c.log.map((e) => e.k));
+    for (const want of ['petask', 'petgot', 'petnamed', 'petplay', 'petdied']) if (!lines.has(want)) fail('no feed line ' + want);
+    if (!(st.pets >= 3)) fail(`only ${st.pets} pets were come by`);
+    if ((c.herd ?? []).some((a) => a.pet)) fail('a pet twenty years old is still alive');
+    if (!c.pawns.concat([]).some((p) => p.first === 'Renamed' && p.fam === 'Anew') && !c.dead.some((d) => d.first === 'Renamed')) fail('the colonist was not renamed');
+    const a = colonyHash(c);
+    copies.forEach((x, n) => { const b = colonyHash(x); if (a !== b) { console.error(`FAIL: pets case, reloaded copy ${n} drifted (${a} vs ${b})`); process.exit(1); } });
+    return a;
+  }
   // the sim's table of pictured footprints must match art.json, and a change to it is a sim change
   const fitPath = 'src/hollowlands/sim/data/artfit.ts';
   if (fs.existsSync('art/hollow-lands/art.json') && !sameText(fs.readFileSync(fitPath, 'utf8'), artFitSource(fs.readFileSync('art/hollow-lands/art.json', 'utf8')))) {
@@ -341,18 +399,19 @@ async function golden(update: boolean): Promise<void> {
   const art = artFitHash(ART_FIT);
   const one = run();
   const two = run();
-  if (one.hash !== two.hash || one.exp !== two.exp || one.nb !== two.nb) { console.error(`FAIL: two identical runs differ (${one.hash}/${one.exp}/${one.nb} vs ${two.hash}/${two.exp}/${two.nb})`); process.exit(1); }
+  if (one.hash !== two.hash || one.exp !== two.exp || one.nb !== two.nb || one.pet !== two.pet) { console.error(`FAIL: two identical runs differ (${one.hash}/${one.exp}/${one.nb}/${one.pet} vs ${two.hash}/${two.exp}/${two.nb}/${two.pet})`); process.exit(1); }
   if (update || !fs.existsSync(path)) {
     fs.writeFileSync(path, JSON.stringify({ ...one, art }, null, 2) + '\n');
-    console.log(`golden updated: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb}, picture table ${art})`);
+    console.log(`golden updated: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb}, pets case ${one.pet}, picture table ${art})`);
     return;
   }
-  const want = JSON.parse(fs.readFileSync(path, 'utf8')) as { hash: string; exp?: string; nb?: string; art?: string };
+  const want = JSON.parse(fs.readFileSync(path, 'utf8')) as { hash: string; exp?: string; nb?: string; pet?: string; art?: string };
   if (want.art !== art) { console.error(`FAIL: the sim's picture table (artfit.ts) changed (${want.art} -> ${art}). That moves new buildings: bump SIM_V and, if intended, run with --update.`); process.exit(1); }
+  if (want.pet !== one.pet) { console.error(`FAIL: golden pets hash changed (${want.pet} -> ${one.pet}). If the sim change is intended, run with --update.`); process.exit(1); }
   if (want.nb !== one.nb) { console.error(`FAIL: golden neighbours hash changed (${want.nb} -> ${one.nb}). If the sim change is intended, run with --update.`); process.exit(1); }
   if (want.exp !== one.exp) { console.error(`FAIL: golden expedition hash changed (${want.exp} -> ${one.exp}). If the sim change is intended, run with --update.`); process.exit(1); }
   if (want.hash !== one.hash) { console.error(`FAIL: golden hash changed (${want.hash} -> ${one.hash}). If the sim change is intended, run with --update.`); process.exit(1); }
-  console.log(`golden ok: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb}, picture table ${art})`);
+  console.log(`golden ok: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb}, pets case ${one.pet}, picture table ${art})`);
 }
 
 async function size(): Promise<void> {

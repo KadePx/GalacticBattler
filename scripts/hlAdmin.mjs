@@ -2,6 +2,9 @@
 //   npm run hl:admin -- region                      list the colonies
 //   npm run hl:admin -- status <colony>             a colony's state
 //   npm run hl:admin -- raid <colony> <kind> [n]    send trouble (bandit, slaver, orc, wolf, ghoul, troll, boar)
+//   npm run hl:admin -- rename <colony> pawn <id> "<first>" ["<family>"]   put a colonist's name right
+//   npm run hl:admin -- rename <colony> pet <animal id> "<name>"           put a pet's name right
+//   npm run hl:admin -- pet <colony> <pawn id> <dog|cat|lizard> ["<name>"] give a colonist a pet (one each; not held to the town's limit)
 //   npm run hl:admin -- pace <colony> <msPerDay>    change how long a game day lasts (1440000 = one year per real day)
 //   npm run hl:admin -- wipe --confirm [seed]       end this world and start a new one (every colony and colonist is lost)
 //   npm run hl:admin -- looks [all]                 look prompts waiting for review in this world (all: every prompt ever)
@@ -39,6 +42,16 @@ if (cmd === 'region') {
   for (const s of r.body.sites ?? []) console.log(`${s.id.padEnd(8)} ${s.name.padEnd(18)} ${String(s.pop).padStart(3)} people${s.ruler ? '  ruled by ' + s.ruler : ''}${s.dead ? '  (abandoned)' : ''}${s.from ? '  from ' + s.from : ''}`);
 } else if (cmd === 'status' && colony) console.log(await call(`c/${colony}/admin/status`));
 else if (cmd === 'raid' && colony && a) console.log(await call(`c/${colony}/admin/raid`, { kind: a, n: Number(b) || 3 }));
+else if (cmd === 'rename' && colony && (a === 'pawn' || a === 'pet') && Number(b) && args[4]) {
+  const r = await call(`c/${colony}/admin/rename`, { what: a, id: Number(b), first: args[4], fam: args[5] ?? '' });
+  console.log(r.status === 200 ? `renamed: takes effect at tick ${r.body.at} (about a minute)` : `error ${r.status}: ${r.body.error ?? JSON.stringify(r.body)}`);
+}
+else if (cmd === 'rename') { console.log('usage: rename <colony> pawn <id> "<first>" ["<family>"]  |  rename <colony> pet <animal id> "<name>"'); process.exit(1); }
+else if (cmd === 'pet' && colony && Number(a) && b) {
+  const r = await call(`c/${colony}/admin/pet`, { id: Number(a), kind: b, name: args[4] ?? '' });
+  console.log(r.status === 200 ? `granted: the ${b} arrives at tick ${r.body.at} (about a minute)` : `error ${r.status}: ${r.body.error ?? JSON.stringify(r.body)}`);
+}
+else if (cmd === 'pet') { console.log('usage: pet <colony> <pawn id> <dog|cat|lizard> ["<name>"]'); process.exit(1); }
 else if (cmd === 'pace' && colony && a) console.log(await call(`c/${colony}/admin/pace`, { msPerDay: Number(a) }));
 else if (cmd === 'wipe') {
   if (!process.argv.includes('--confirm')) { console.log('This ends the whole world. Run again with --confirm.'); process.exit(1); }
@@ -95,4 +108,4 @@ else if (cmd === 'wishes') {
     if (w.reply) console.log(`       reply: ${safe(w.reply).replace(/\n/g, '\n              ')}`);
   }
 }
-else console.log('usage: region | status <colony> | raid <colony> <kind> [n] | pace <colony> <msPerDay> | looks [all] | looks approve <id> | looks reject <id> "<reason>" | wishes [new|all|...] | wishes mark <id> <status> ["reply"] | wishes export [file]   [--local | --url <base>]');
+else console.log('usage: region | status <colony> | raid <colony> <kind> [n] | rename <colony> pawn|pet <id> "<name>" ["<family>"] | pet <colony> <pawn id> <dog|cat|lizard> ["<name>"] | pace <colony> <msPerDay> | looks [all] | looks approve <id> | looks reject <id> "<reason>" | wishes [new|all|...] | wishes mark <id> <status> ["reply"] | wishes export [file]   [--local | --url <base>]');

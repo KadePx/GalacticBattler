@@ -14,6 +14,7 @@ import { DEFAULT_MS_PER_DAY, HARD_CAP, MAX_OWNED, SIM_V, TICKS_PER_DAY, TICKS_PE
 import { checkSpec, type PawnSpec } from '../sim/create';
 import { NUDGES, heirsOf, nudgeOk, resolveOf } from '../sim/player';
 import { ownedPawn } from '../sim/pawn';
+import { grantWhy, isPet, renameWhy } from '../sim/herd';
 import { awayPawns } from '../sim/exped';
 import { roadPawns, siteStat } from '../sim/neigh';
 import type { SiteStat } from '../sim/routes';
@@ -381,9 +382,12 @@ export class ColonyHost {
           if (resolveOf(c, p) - waiting < def.cost) return json({ error: 'Not enough Resolve yet.' }, 409);
           // nothing is queued (or saved) for a nudge that would do nothing, and one free nudge of a kind at a time
           if (def.cost === 0 && mine.some((i) => i.kind === def.k)) return json({ error: 'Already on its way.' }, 409);
-          const why = nudgeOk(c, p, def.k, Number(body.o) || 0, Number(body.v) || 0);
+          // a pet's name is the player's own words, shown to everyone: the same filter as a colonist's name
+          const s = def.needs === 'pet' && typeof body.s === 'string' ? body.s.trim().slice(0, 32) : '';
+          if (s && !isClean(s)) return json({ error: 'Please choose different words.' }, 400);
+          const why = nudgeOk(c, p, def.k, Number(body.o) || 0, Number(body.v) || 0, s);
           if (why) return json({ error: why }, 409);
-          const e = await this.queue({ t: 0, k: 'nudge', owner: h, kind: def.k, o: Number(body.o) || 0, v: Number(body.v) || 0 });
+          const e = await this.queue({ t: 0, k: 'nudge', owner: h, kind: def.k, o: Number(body.o) || 0, v: Number(body.v) || 0, ...(def.needs === 'pet' && { s }) });
           return json({ ok: true, at: e.t });
         }
         if (path.startsWith('admin/')) {
@@ -405,6 +409,27 @@ export class ColonyHost {
             this.retime(ms / TICKS_PER_DAY);
             await this.save();
             return json({ ok: true, ...this.state() });
+          }
+          if (path === 'admin/rename') {
+            // a name put right: an input like any other, so every copy of the colony changes it at the same tick
+            const what = String(body.what ?? '');
+            const id = Number(body.id) || 0;
+            const first = String(body.first ?? '').trim();
+            const fam = String(body.fam ?? '').trim();
+            const why = renameWhy(c, what, id, first, fam);
+            if (why) return json({ error: why }, 400);
+            const e = await this.queue({ t: 0, k: 'rename', what, id, first, fam });
+            return json({ ok: true, at: e.t });
+          }
+          if (path === 'admin/pet') {
+            const id = Number(body.id) || 0;
+            const kind = String(body.kind ?? '');
+            const name = String(body.name ?? '').trim();
+            const why = !isPet(kind) ? 'The kind must be dog, cat or lizard.' : grantWhy(c, id, kind, name);
+            if (why) return json({ error: why }, 400);
+            if (c.inq.some((i) => i.k === 'petgrant' && Number(i.id) === id)) return json({ error: 'One is already on its way to them.' }, 409);
+            const e = await this.queue({ t: 0, k: 'petgrant', id, kind, name });
+            return json({ ok: true, at: e.t });
           }
           if (path === 'admin/raid') {
             const e = await this.queue({ t: 0, k: 'raid', kind: String(body.kind ?? 'bandit'), n: Math.max(1, Math.min(12, Number(body.n) || 3)) });

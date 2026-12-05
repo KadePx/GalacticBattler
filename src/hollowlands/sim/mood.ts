@@ -2,6 +2,7 @@
 // all gets too much (or goes wonderfully well).
 
 import { TICKS_PER_DAY, TICKS_PER_HOUR, dayOf, hourOf, seasonOf, DAYS_PER_SEASON } from '../config';
+import { BOND_HIGH, petOf } from './herd';
 import { techBld, techScan } from './known';
 import { RACES } from './data/races';
 import { TH } from './data/thoughts';
@@ -188,6 +189,14 @@ function situ(c: Colony, p: Pawn, st: number, asleep: boolean): void {
     else if (p.phobia === 'fire') { const b = c.blds.find((x) => x.id === c.sb[i]); if (b?.k === 'smithy' || (p.act.k === 'work' && p.act.w === 'cook')) add('fear_fire'); }
     else if (p.phobia === 'water') { const t = c.ter[i]; if (t === 5 || t === 6 || (p.act.k === 'work' && p.act.w === 'fish') || p.act.k === 'bathe') add('fear_water'); }
     else if (p.phobia === 'birds' && !asleep && !c.sb[i] && (c.tick + p.id * 7) % 170 < 10) think(c, p, 'fear_birds');
+  }
+  // a pet of their own: a small steady comfort, more once it is truly theirs; a lizard's person likes a clear warm day as much as it does
+  if (c.herd && c.herd.length && st >= STAGE.CHILD && c.stats.petSeen > 0 && dayOf(c.tick) >= c.stats.petSeen) {
+    const a = petOf(c, p);
+    if (a) {
+      add((a.bond ?? 0) >= BOND_HIGH ? 'petbond' : 'haspet');
+      if (a.k === 'lizard' && c.weather === 0 && c.temp >= 14 && !asleep) { const h = hourOf(c.tick); if (h >= 9 && h < 17) add('petsun'); }
+    }
   }
   if (p.preg) add('pregnant');
   if (p.cloth < 25) add('ragged');
