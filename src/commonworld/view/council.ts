@@ -130,6 +130,24 @@ function riversOf(w: World, civ: number): number[] {
   return [...out];
 }
 
+/** For a people's first years: three orders worth setting before leaving them to it. */
+function firstOrders(w: World, c: Civ): string {
+  if (w.tick - c.born > 10 * TICKS_PER_YEAR || c.parent >= 0) return '';
+  return `<div class="warnbox"><b>Three good first orders</b><br>1. <b>Settling</b>: choose Eager while there is open land around you, and a direction if you want to reach a river or the coast first.<br>2. <b>Priorities</b>: raise Growth for a young people; raise Army if a neighbour is close.<br>3. <b>Learning</b>: add one or two things to the scholars' list.<br><span class="legend">Then leave them to it. A year passes every hour; a look-in once or twice a day is plenty.</span></div>`;
+}
+
+/** What is waiting on the player right now, for the top of the return summary. */
+export function needsYou(w: World, civ: number): string {
+  const items: string[] = [];
+  for (const o of w.omens) if (o.civ === civ) items.push(o.k === 'appoint' ? 'An empty seat at your court needs filling.' : o.k === 'plot' ? 'Your general is plotting.' : o.k === 'war' ? 'War has come: your people ask how to meet it.' : o.k === 'claim' ? 'Two claim your throne.' : 'Your people await a sign.');
+  const offers = w.offers.filter((o) => o.to === civ);
+  if (offers.length) items.push(`${offers.length} ${offers.length === 1 ? 'proposal from another people waits' : 'proposals from other peoples wait'} for your answer.`);
+  const wars = w.wars.filter((x) => x.end < 0 && [x.atk, x.def, ...x.atkAllies, ...x.defAllies].includes(civ));
+  if (wars.length) items.push(`Your people are at war (${wars.map((x) => esc(x.name)).join(', ')}).`);
+  if (!items.length) return '';
+  return `<div class="warnbox"><b>Waiting for you</b><br>${items.join('<br>')}<div class="row2" style="margin-top:8px"><button class="btn gold" data-open="mine">Open your council</button></div></div>`;
+}
+
 /** Tabs of the council. More arrive with later systems. */
 export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm'], ['market', 'Market'], ['diplo', 'Diplomacy'], ['war', 'War'], ['court', 'Court']];
 
@@ -149,7 +167,7 @@ export function joinHtml(w: World, me: string, msPerTick: number): string {
     ${idle.length ? idle.map(({ c, towns, pop }) => `<div class="nrow"><div>${banner(c, 18)} <a href="#" data-civ="${c.id}" style="color:${civColor(c.hue, 70)}">${esc(c.name)}</a><span class="legend"> · ${towns} ${towns === 1 ? 'town' : 'towns'} · ${fmt(pop)} people${c.parent >= 0 ? ` · broke from the ${esc(w.civs[c.parent].name)}` : ''}</span></div><button class="btn sm" data-claim="${c.id}">Lead them</button></div>`).join('') : '<p class="legend">None right now. They appear when a realm splits in revolt or civil war.</p>'}`;
 }
 
-export function councilHtml(w: World, civ: number, msPerTick: number, queued: Queued[], naming: string, tab = 'council', pendingOrd: Partial<Orders> = {}, dip: DipForm = emptyForm()): string {
+export function councilHtml(w: World, civ: number, msPerTick: number, queued: Queued[], naming: string, tab = 'council', pendingOrd: Partial<Orders> = {}, dip: DipForm = emptyForm(), push: 'off' | 'on' | 'denied' | 'none' = 'none'): string {
   const c = w.civs[civ];
   if (c.died >= 0) {
     return `<div class="civhead">${banner(c, 56)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub" style="color:var(--red)">Fell in ${yearOf(c.died)} AW</div></div></div>
@@ -178,7 +196,7 @@ export function councilHtml(w: World, civ: number, msPerTick: number, queued: Qu
 
   const head = `<div class="civhead">${banner(c, 56)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub">Your people · ${yearOf(w.tick) - yearOf(c.born)} years old${c.protectedUntil > w.tick ? ' · under protection' : ''}</div></div></div>
     <div class="tabs">${COUNCIL_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-ctab="${k}">${l}${(k === 'council' && omens.length) || (k === 'diplo' && w.offers.some((o) => o.to === civ)) || (k === 'war' && w.wars.some((x) => x.end < 0 && [x.atk, x.def, ...x.atkAllies, ...x.defAllies].includes(civ))) ? '<span class="badge">!</span>' : ''}</button>`).join('')}</div>`;
-  if (tab === 'realm') return head + realmHtml(w, c, pendingOrd);
+  if (tab === 'realm') return head + firstOrders(w, c) + realmHtml(w, c, pendingOrd);
   if (tab === 'market') return head + marketHtml(w, c);
   if (tab === 'court') return head + courtHtml(w, c);
   if (tab === 'war') return head + warHtml(w, c, shownOrders(c, pendingOrd));
@@ -191,6 +209,7 @@ export function councilHtml(w: World, civ: number, msPerTick: number, queued: Qu
     ${omens.length ? `<h3>Your people await a sign</h3>${omens.map((o) => omenCard(w, o, c, msPerTick, can(COST.omen), qOmens.has(o.id))).join('')}` : ''}
     <h3>Naming rights <span class="legend">${COST.name} influence each</span></h3>
     ${names.join('') || '<p class="legend">Nothing to name right now. New towns, great people, wonders and rivers in your land can be named while they are young.</p>'}
+    ${push === 'none' ? '' : `<h3>Notifications</h3>${push === 'on' ? '<p class="legend">On for this device: you are told when war comes, a treaty is proposed, or your court needs you (at most one every two hours).</p><button class="btn sm" data-push="off">Turn off</button>' : push === 'denied' ? '<p class="legend">Blocked in this browser. Allow notifications for this site in your browser settings to use them.</p>' : '<p class="legend">Hear when war comes, when someone proposes a treaty, or when your court needs a decision. At most one every two hours.</p><button class="btn sm gold" data-push="on">Turn on notifications</button>'}`}
 `;
 }
 
@@ -240,7 +259,7 @@ export function digestHtml(w: World, hist: History, civ: number, fromTick: numbe
     const delta = (a: number, b: number) => `${fmt(a)} → <b>${fmt(b)}</b>${b > a ? ' <span class="up">▲</span>' : b < a ? ' <span class="down">▼</span>' : ''}`;
     head = `<div class="civhead">${banner(c, 44)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub">${c.died >= 0 ? `<span style="color:var(--red)">fell in ${yearOf(c.died)} AW</span>` : 'your people'}</div></div></div>
       <div class="kv"><div>People</div><div>${delta(p0, p1)}</div><div>Towns</div><div>${delta(s0, s1)}</div><div>New knowledge</div><div>${techs} ${techs === 1 ? 'tech' : 'techs'}</div></div>
-      ${w.omens.some((o) => o.civ === civ) ? '<button class="btn gold" data-open="mine" style="margin-top:10px">Your people await a sign</button>' : ''}`;
+      ${c.died < 0 ? needsYou(w, civ) : ''}`;
   }
   return `<div class="dhead"><div class="dt">While you were away</div><div class="legend">${nowYear - fromYear} years passed (${realTime(span, msPerTick)}) · ${fromYear}–${nowYear} AW</div></div>
     ${head}<div class="dbody">${body || '<p class="legend">A quiet time. Nothing much happened.</p>'}</div>

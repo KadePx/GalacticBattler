@@ -13,6 +13,8 @@ interface Env {
   CW_ADMIN_KEY?: string;
   TURNSTILE_SITEKEY?: string;
   TURNSTILE_SECRET?: string;
+  VAPID_PUBLIC?: string; // base64url, the 65-byte uncompressed P-256 point
+  VAPID_PRIVATE?: string; // base64url, the 32-byte private scalar
 }
 
 async function turnstile(secret: string, token: string, ip: string): Promise<boolean> {
@@ -22,6 +24,19 @@ async function turnstile(secret: string, token: string, ip: string): Promise<boo
   if (ip !== 'local') body.append('remoteip', ip);
   const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body });
   return ((await r.json()) as { success?: boolean }).success === true;
+}
+const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
+/** Send an empty web push (VAPID, no payload). The page's service worker fetches the text itself. */
+async function webPush(pub: string, priv: string, endpoint: string): Promise<number> {
+  const p = unb64u(pub);
+  const key = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', d: priv, x: b64u(p.slice(1, 33)), y: b64u(p.slice(33, 65)), ext: true }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const enc = (o: unknown) => b64u(new TextEncoder().encode(JSON.stringify(o)));
+  const unsigned = `${enc({ typ: 'JWT', alg: 'ES256' })}.${enc({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'https://itskade.space/commonworld/' })}`;
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(unsigned)));
+  const r = await fetch(endpoint, { method: 'POST', headers: { authorization: `vapid t=${unsigned}.${b64u(sig)}, k=${pub}`, ttl: '86400', 'content-length': '0' } });
+  return r.status;
 }
 // Minimal shapes of the runtime types we use (avoids a types dependency).
 interface DurableObjectNamespace { idFromName(name: string): unknown; get(id: unknown): { fetch(r: Request): Promise<Response> } }
@@ -41,6 +56,9 @@ export class WorldDO extends DurableObject<Env> {
         // The human check switches on once both Turnstile keys are set.
         turnstileSiteKey: env.TURNSTILE_SECRET ? env.TURNSTILE_SITEKEY : undefined,
         verifyHuman: env.TURNSTILE_SECRET ? (t, ip) => turnstile(env.TURNSTILE_SECRET!, t, ip) : undefined,
+        // Notifications switch on once both VAPID keys are set.
+        pushKey: env.VAPID_PUBLIC,
+        push: env.VAPID_PUBLIC && env.VAPID_PRIVATE ? (ep) => webPush(env.VAPID_PUBLIC!, env.VAPID_PRIVATE!, ep) : undefined,
       },
     );
   }

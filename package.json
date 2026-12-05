@@ -22,7 +22,8 @@
     "hl:artfit": "esbuild scripts/hlart/fit.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/hlartfit.mjs --log-level=warning && node node_modules/.cache/hlartfit.mjs",
     "hl:gear": "esbuild src/hollowlands/dev/gearTest.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/hlgear.mjs --log-level=warning && node node_modules/.cache/hlgear.mjs",
     "hl:art": "esbuild scripts/hlart/art.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/hlart.mjs --log-level=warning && node node_modules/.cache/hlart.mjs",
-    "world:bots": "esbuild src/commonworld/dev/bots.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/bots.mjs --log-level=warning && node node_modules/.cache/bots.mjs"
+    "world:bots": "esbuild src/commonworld/dev/bots.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/bots.mjs --log-level=warning && node node_modules/.cache/bots.mjs",
+    "world:seed": "esbuild src/commonworld/dev/seedWorld.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/seedworld.mjs --log-level=warning && node node_modules/.cache/seedworld.mjs"
   },
   "dependencies": {
     "phaser": "3.90.0",

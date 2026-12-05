@@ -32,6 +32,8 @@ export interface HostOpts {
   now: () => number;
   turnstileSiteKey?: string; // shown to the founding screen; undefined = no human check
   verifyHuman?: (token: string, ip: string) => Promise<boolean>;
+  pushKey?: string; // public key browsers subscribe to notifications with; undefined = notifications off
+  push?: (endpoint: string) => Promise<number>; // send an empty push; returns the push service's HTTP status
 }
 
 const FOUNDINGS_PER_IP_PER_DAY = 3;
@@ -89,6 +91,9 @@ async function schema(db: D1): Promise<void> {
     db.prepare(`CREATE TABLE IF NOT EXISTS cw_votes (
       round TEXT NOT NULL, founder TEXT NOT NULL, ip TEXT NOT NULL, first INTEGER NOT NULL, second INTEGER NOT NULL,
       created INTEGER NOT NULL, PRIMARY KEY (round, founder)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS cw_push (
+      endpoint TEXT PRIMARY KEY, founder TEXT NOT NULL, created INTEGER NOT NULL, last INTEGER NOT NULL, note TEXT NOT NULL
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS cw_prefounds (
       round TEXT NOT NULL, founder TEXT NOT NULL, ip TEXT NOT NULL, tile INTEGER NOT NULL, body TEXT NOT NULL,
@@ -323,12 +328,74 @@ export class WorldHost {
         await this.db.prepare('UPDATE cw_foundings SET status = ?1, civ = ?2 WHERE world = ?3 AND founder = ?4')
           .bind(c ? 'founded' : 'failed', c ? c.id : null, this.meta.id, f).run();
       }
+      const notes = this.o.push ? this.notesFor(w) : null;
       await this.flush(years, inputs);
       await this.persist();
+      if (notes?.size) await this.sendNotes(notes).catch(() => undefined);
       const yearAfter = Math.floor(w.tick / TICKS_PER_YEAR);
       if (Math.floor(yearAfter / KEYFRAME_YEARS) > Math.floor(yearBefore / KEYFRAME_YEARS)) await this.snapshot('key');
       return n;
     });
+  }
+
+  /** What just happened that a player would want to be told about, per founder (the newest wins). */
+  private notesFor(w: World): Map<string, string> {
+    const out = new Map<string, string>();
+    const who = (id?: number) => (id !== undefined && w.civs[id] ? w.civs[id] : null);
+    const tell = (c: ReturnType<typeof who>, text: string) => { if (c?.founder && c.died < 0 && c.idle === undefined) out.set(c.founder, text); };
+    const KIND: Record<string, string> = { nap: 'a non-aggression pact', ally: 'an alliance', trade: 'a trade deal', tribute: 'tribute', marriage: 'a royal marriage', border: 'a border agreement', peace: 'peace' };
+    for (let i = Math.max(0, this.flushed - w.logBase); i < w.log.length; i++) {
+      const e = w.log[i];
+      const a = who(e.a);
+      const b = who(e.b);
+      if (e.k === 'war' && a) tell(b, `The ${a.name} have declared war on your people.`);
+      else if (e.k === 'treaty_offer' && a) tell(b, `The ${a.name} propose ${KIND[e.x ?? ''] ?? 'an agreement'}. They await your answer.`);
+      else if (e.k === 'treaty' && b) tell(a, `The ${b.name} accepted your proposal of ${KIND[e.x ?? ''] ?? 'an agreement'}.`);
+      else if (e.k === 'treaty_broken' && a) tell(b, `The ${a.name} have broken their word to you.`);
+      else if (e.k === 'conquest' && a && e.s !== undefined) tell(b, `${w.setts[e.s].name} has fallen to the ${a.name}.`);
+      else if (e.k === 'omen' && e.x === 'plot') tell(a, 'Your general is plotting against the throne. Your court awaits your decision.');
+      else if (e.k === 'omen' && e.x === 'claim') tell(a, 'The ruler is dead and two claim the throne. Your people await your sign.');
+      else if (e.k === 'secede' && e.s !== undefined) tell(b, `${w.setts[e.s].name} has broken away from your realm.`);
+      else if (e.k === 'coup') tell(a, 'Your ruler has been overthrown by the general.');
+      else if (e.k === 'peace' && a && b) { tell(a, `The war with the ${b.name} is over.`); tell(b, `The war with the ${a.name} is over.`); }
+    }
+    return out;
+  }
+
+  /** Notify subscribed players, at most once every two hours each. */
+  private async sendNotes(notes: Map<string, string>): Promise<void> {
+    const now = this.o.now();
+    for (const [founder, note] of notes) {
+      const rows = await this.db.prepare('SELECT endpoint, last FROM cw_push WHERE founder = ?1').bind(founder).all<{ endpoint: string; last: number }>();
+      for (const r of rows.results) {
+        if (now - r.last < 2 * 3_600_000) continue;
+        await this.db.prepare('UPDATE cw_push SET note = ?1, last = ?2 WHERE endpoint = ?3').bind(note, now, r.endpoint).run();
+        const status = await this.o.push!(r.endpoint).catch(() => 0);
+        if (status === 404 || status === 410) await this.db.prepare('DELETE FROM cw_push WHERE endpoint = ?1').bind(r.endpoint).run();
+      }
+    }
+  }
+
+  /** POST /push/sub, /push/unsub, /push/text: browser notification subscriptions. */
+  private async pushApi(what: string, req: Request): Promise<Response> {
+    const b = await this.body(req);
+    const ep = typeof b?.endpoint === 'string' && /^https:\/\/[^\s]{10,900}$/.test(b.endpoint) ? b.endpoint : null;
+    if (!b || !ep) return json({ error: 'bad request' }, 400);
+    await this.serial(() => this.load());
+    if (what === 'sub') {
+      if (!isFounderId(b.id)) return json({ error: 'bad id' }, 400);
+      const f = await founderHash(b.id);
+      const n = await this.db.prepare('SELECT COUNT(*) AS n FROM cw_push WHERE founder = ?1').bind(f).first<{ n: number }>();
+      if ((n?.n ?? 0) >= 5) await this.db.prepare('DELETE FROM cw_push WHERE founder = ?1').bind(f).run();
+      await this.db.prepare('INSERT OR REPLACE INTO cw_push (endpoint, founder, created, last, note) VALUES (?1, ?2, ?3, 0, ?4)').bind(ep, f, this.o.now(), '').run();
+      return json({ ok: true });
+    }
+    if (what === 'unsub') {
+      await this.db.prepare('DELETE FROM cw_push WHERE endpoint = ?1').bind(ep).run();
+      return json({ ok: true });
+    }
+    const row = await this.db.prepare('SELECT note FROM cw_push WHERE endpoint = ?1').bind(ep).first<{ note: string }>();
+    return json({ title: 'Commonworld', body: row?.note || 'Something has happened in your realm.' });
   }
 
   /** Write new events, yearly records and applied inputs to D1, then trim the live log. */
@@ -388,6 +455,7 @@ export class WorldHost {
       if (path === 'found' && req.method === 'POST') return await this.found(req);
       if (path === 'act' && req.method === 'POST') return await this.act(req);
       if (path === 'claim' && req.method === 'POST') return await this.claim(req);
+      if (path.startsWith('push/') && req.method === 'POST') return await this.pushApi(path.slice(5), req);
       if (path === 'offer' && req.method === 'POST') return await this.offer(req);
       if (path === 'vote' && req.method === 'POST') return await this.vote(req);
       if (path === 'prefound' && req.method === 'POST') return await this.prefound(req);
@@ -400,7 +468,7 @@ export class WorldHost {
           return json({
             world: this.meta.id, simV: SIM_V, tick: w.tick, epoch: this.meta.epoch, msPerTick: this.o.msPerTick,
             now: this.o.now(), next: this.nextTickAt(), hash: stateHash(w), logBase: w.logBase,
-            turnstile: this.o.turnstileSiteKey ?? null, pendingFoundings: this.pending.length,
+            turnstile: this.o.turnstileSiteKey ?? null, pendingFoundings: this.pending.length, pushKey: this.o.push ? this.o.pushKey ?? null : null,
           });
         case 'next':
           return await this.nextInfo(q.get('f') ?? '');

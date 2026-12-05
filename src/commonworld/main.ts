@@ -44,6 +44,7 @@ let worldId = '';
 let clockSkew = 0; // server time minus local time
 let nextAt = 0; // server time of the next month
 let turnstileKey: string | null = null;
+let pushKey: string | null = null; // set when the server can send notifications
 let me = ''; // public hash of this visitor
 let myCiv = -1; // the people this visitor leads (or last led, if it has fallen)
 let councilTab = 'council';
@@ -407,13 +408,13 @@ function renderDrawer(): void {
     body.innerHTML = techHtml(c, techSel, techScope);
   } else if (top.k === 'mine') {
     $('dtitle').textContent = 'Your people';
-    body.innerHTML = myCiv >= 0 ? councilHtml(w, myCiv, msPerTick, queued, naming, councilTab, pendingOrd, dipForm) : '';
+    body.innerHTML = myCiv >= 0 ? councilHtml(w, myCiv, msPerTick, queued, naming, councilTab, pendingOrd, dipForm, pushState()) : '';
   } else if (top.k === 'join') {
     $('dtitle').textContent = 'Lead a people';
     body.innerHTML = joinHtml(w, me, msPerTick);
   } else if (top.k === 'world') {
     $('dtitle').textContent = 'The world';
-    body.innerHTML = `<p class="notelink"><a href="#" data-open="notes">What's new in version 7</a></p>` + worldHtml(c) + archivesHtml(nextInfo?.archives ?? []);
+    body.innerHTML = `<p class="notelink"><a href="#" data-open="notes">What's new in version 8</a></p>` + worldHtml(c) + archivesHtml(nextInfo?.archives ?? []);
   } else if (top.k === 'notes') {
     $('dtitle').textContent = "What's new";
     body.innerHTML = notesHtml();
@@ -454,7 +455,7 @@ function handlePanelClick(e: MouseEvent): void {
   const t = e.target as HTMLElement;
   // A breakdown opens and closes itself; it should not also follow the row it sits in.
   if (t.closest('details.whyd') && !t.closest('a,button')) { e.stopPropagation(); return; }
-  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],[data-dform],[data-treat],[data-answer],[data-break],[data-dismiss],[data-aim],#cmajor,#cmore,#ix');
+  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],[data-dform],[data-treat],[data-answer],[data-break],[data-dismiss],[data-aim],[data-push],#cmajor,#cmore,#ix');
   if (!el) return;
   e.preventDefault();
   if (founderClick(el)) return;
@@ -587,8 +588,9 @@ function checkMine(): void {
     if (wasPending) {
       const cap = w.setts[c.capital];
       map.focus(cap.tile, 4);
+      councilTab = 'realm';
       openDrawer({ k: 'mine' }, false);
-      toast(`<b>The ${esc(c.name)} have arrived.</b><br>The first hearth is lit at ${esc(cap.name)}. This is your council: the button with their banner always brings you back here.`, 12000);
+      toast(`<b>The ${esc(c.name)} have arrived.</b><br>The first hearth is lit at ${esc(cap.name)}. These are your standing orders: set them once and your people follow them while you are away.`, 12000);
       sound.play('arrive');
     }
   } else if (!(c && c.died < 0) && pending && Date.now() + clockSkew > pending.eta + 30_000) {
@@ -694,6 +696,45 @@ async function act(a: Record<string, unknown>, q: Omit<Queued, 'tick'>): Promise
   }
 }
 
+// ---- Browser notifications ----
+
+/** 'off' (can be turned on), 'on', 'denied' (blocked in the browser), or 'none' (not available here). */
+function pushState(): 'off' | 'on' | 'denied' | 'none' {
+  if (!pushKey || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'none';
+  if (Notification.permission === 'denied') return 'denied';
+  let on = false;
+  try { on = localStorage.getItem('cw.push') === '1'; } catch { /* private mode */ }
+  return on && Notification.permission === 'granted' ? 'on' : 'off';
+}
+
+async function enablePush(): Promise<void> {
+  try {
+    if ((await Notification.requestPermission()) !== 'granted') { toast('<b>Notifications are blocked.</b> Allow them for this site in your browser settings.', 7000); renderDrawer(); return; }
+    const reg = await navigator.serviceWorker.register('/commonworld/sw.js', { scope: '/commonworld/' });
+    await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob(pushKey!.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0));
+    const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+    const r = await postJson<{ ok?: boolean }>('push/sub', { id: founderId(), endpoint: sub.endpoint });
+    if (!r.ok) throw new Error('refused');
+    try { localStorage.setItem('cw.push', '1'); } catch { /* private mode */ }
+    toast('<b>Notifications are on.</b> You will hear when war comes, when someone proposes a treaty, or when your court needs you. At most one every two hours.', 8000);
+  } catch {
+    toast('<b>Notifications could not be turned on here.</b> On an iPhone, add this page to your home screen first.', 8000);
+  }
+  renderDrawer();
+}
+
+async function disablePush(): Promise<void> {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/commonworld/');
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) { await postJson('push/unsub', { endpoint: sub.endpoint }).catch(() => undefined); await sub.unsubscribe(); }
+  } catch { /* nothing to undo */ }
+  try { localStorage.removeItem('cw.push'); } catch { /* private mode */ }
+  toast('Notifications are off.', 4000);
+  renderDrawer();
+}
+
 /** Send new standing orders. Free; they are heard when the month turns. */
 async function sendOrders(o: Partial<Orders>): Promise<void> {
   pendingOrd = { ...pendingOrd, ...o };
@@ -779,6 +820,7 @@ function founderClick(el: HTMLElement): boolean {
     void act({ k: 'break', id }, { label: 'word that the agreement is ended', cost: 0 });
     return true;
   }
+  if (d.push) { void (d.push === 'on' ? enablePush() : disablePush()); return true; }
   if (d.aim) {
     const [war, aim, town] = d.aim.split(':').map(Number);
     void act({ k: 'aim', war, aim, town }, { label: 'your orders to the army', cost: 0 });
@@ -1000,6 +1042,7 @@ async function loadLive(loading: HTMLElement): Promise<void> {
   nextAt = st.next;
   msPerTick = st.msPerTick;
   turnstileKey = (st as unknown as { turnstile: string | null }).turnstile;
+  pushKey = (st as unknown as { pushKey?: string | null }).pushKey ?? null;
   hist = new History(2);
   const last = Math.floor(w.tick / TICKS_PER_YEAR);
   await loadYears(hist, 0, last, (y) => { loading.textContent = `READING THE ANNALS · YEAR ${y}`; });
@@ -1178,7 +1221,7 @@ async function boot(): Promise<void> {
     $('notespill').classList.remove('hidden');
     $('notespill').classList.toggle('unread', notes !== NOTES_ID);
     if (returning && notes !== NOTES_ID && !nextInfo?.held) {
-      setTimeout(() => toast(`<b>Commonworld version 7 is here.</b> Tributaries, golden ages, climate, royal marriages, names that mean something, and more. <a href="#" data-open="notes">See what's new</a>`, 14000), greeted ? 4000 : 1500);
+      setTimeout(() => toast(`<b>Commonworld version 8 is here.</b> Every people is a player's now: standing orders, trade, treaties, courts and armies on the map. <a href="#" data-open="notes">See what's new</a>`, 14000), greeted ? 4000 : 1500);
     }
     setInterval(() => void pollNext(), 60_000);
   }
