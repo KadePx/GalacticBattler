@@ -278,6 +278,7 @@ let myWatched = 0;
 /** What my colonist had when last looked at, to float what they gain over their head. */
 let mySkills: number[] = [];
 let myCoin = 0;
+let myLogAt = 0;
 let myItems = 0;
 let myQuestOn = '';
 
@@ -321,6 +322,13 @@ function watchGains(p: Pawn, first: boolean): void {
     if (coin >= myCoin + 5) floatUp(`+${coin - myCoin} silver`, 'coin');
     if (myQuestOn && !qOn && p.bio.length && p.bio[p.bio.length - 1].k === 'quest') { toast(`${p.first} did what they set out to do`); floatUp('Quest done', 'gold'); }
   }
+  // what I leaned on them to do has come about
+  const logAt = c.logBase + c.log.length;
+  if (!first) for (let i = Math.max(0, myLogAt - c.logBase); i < c.log.length; i++) {
+    const e = c.log[i];
+    if ((e.k === 'urged' || e.k === 'gave_item') && e.a === p.id) { toast('It happened: ' + evText(c, e)); floatUp(e.k === 'gave_item' ? 'Gift given' : 'Done', 'gold'); }
+  }
+  myLogAt = logAt;
   mySkills = sk; myCoin = coin; myItems = p.items?.length ?? 0; myQuestOn = qOn;
 }
 
@@ -780,10 +788,11 @@ async function boot(): Promise<void> {
       ui?.touch();
     },
     nudge: (k, v, o) => {
-      const said = k === 'boon' ? 'Good fortune is on its way.' : k === 'quest' ? 'They have taken it up.' : k === 'buy' ? 'Off to the pedlar.' : 'They will get to it soon.';
-      if (live) void live.send('act', { k, o: o ?? v, v }).then((err) => toast(err || said));
-      else { c.inq.push({ t: c.tick + 1, k: 'nudge', owner: me, kind: k, o: o ?? v, v }); toast(said); }
+      // (the card itself shows it sent, on its way, done or refused: see Panels.act)
       ui?.touch();
+      if (live) return live.send('act', { k, o: o ?? v, v }).then((err) => err || null);
+      c.inq.push({ t: c.tick + 1, k: 'nudge', owner: me, kind: k, o: o ?? v, v });
+      return Promise.resolve(null);
     },
     collection: () => {
       document.getElementById('world')?.remove();

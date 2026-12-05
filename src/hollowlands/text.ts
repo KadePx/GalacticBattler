@@ -196,7 +196,7 @@ export const WEIGHT: Record<string, number> = {
   odd_goat: 3, odd_ring: 3, odd_raven: 3, odd_ogre: 3, odd_ghost: 3, odd_mushroom: 3, odd_coat: 3, odd_oath: 3, odd_bones: 2, odd_cat: 2, odd_weep: 2,
   schism: 3, fire_spread: 3, match_sent: 3, match: 3,
   asked: 2, blackmail: 3, prosthetic: 2, captured: 3, ransomed: 1, freed: 3, escaped: 3, plot: 3, plot_fades: 2, cult_whisper: 2, cult_found: 3, rite: 2, cult_rises: 3,
-  raidout: 3, raiders_from: 2, raidback: 3, war_declared: 3, war_on_us: 3, incident: 2, set_out: 3, pen_stocked: 2, master: 3, dream: 3, item: 2, gave_item: 2, boon: 1, quest_set: 1, quest: 2, festival_set: 1, festival: 2, contest: 2, apprenticed: 2, graduated: 2, bought_beasts: 1, dogcame: 2, adopted: 2, dogdied: 2, dogbark: 2, slaughter: 1, warband: 3, peace_sued: 3, peace_made: 3, spotted: 2, brokeup: 1, berserk_hit: 3, subdued: 3, subdue_failed: 2,
+  raidout: 3, raiders_from: 2, raidback: 3, war_declared: 3, war_on_us: 3, incident: 2, set_out: 3, pen_stocked: 2, master: 3, dream: 3, item: 2, gave_item: 2, urged: 2, boon: 1, quest_set: 1, quest: 2, festival_set: 1, festival: 2, contest: 2, apprenticed: 2, graduated: 2, bought_beasts: 1, dogcame: 2, adopted: 2, dogdied: 2, dogbark: 2, slaughter: 1, warband: 3, peace_sued: 3, peace_made: 3, spotted: 2, brokeup: 1, berserk_hit: 3, subdued: 3, subdue_failed: 2,
   market: 2, market_first: 3, market_sale: 2, carter: 1, alms: 1, feast_paid: 2,
   feast_set: 2, audience: 2, prosper: 2, home_lost: 2, razed: 1, castle: 3, walls: 3, siege: 3, breach: 3, mended: 2,
   discovery: 3, firstbuilt: 3, cleared: 1, chronicle: 2, tech_trader: 1, glazed_first: 2, jewels_first: 2,
@@ -437,6 +437,7 @@ export function evText(c: Colony, e: Ev): string {
     case 'heir': return `${full(c, e.a)} takes up where ${first(c, e.b)} left off.`;
     case 'heirloom': return `${a} now keeps ${b}'s ${e.s ?? 'keepsake'}.`;
     case 'item': { const [how, k] = (e.s ?? '').split('|'); const d = ITEMS[k]; const what = d ? d.name.toLowerCase() : 'something'; const an = /^[aeiou]/i.test(what) ? 'an' : 'a'; const the = /^the /i.test(what) ? what : `${an} ${what}`; return how === 'bought' ? `${a} bought ${the} from the pedlar.` : how === 'found' ? `${a} came by ${the}.` : `${a} has earned ${the}.`; }
+    case 'urged': return e.s === 'court' ? `${a} went to ${b} to speak their heart.` : e.s === 'peace' ? `${a} went to ${b} to make peace.` : e.s === 'confront' ? `${a} had it out with ${b}.` : e.s === 'spar' ? `${a} and ${b} spent the afternoon training together.` : e.s === 'learn' ? `${a} asked ${b} to teach them.` : `${a} sought out ${b}, as they had meant to.`;
     case 'gave_item': return `${a} gave ${b} a gift: ${(e.s ?? 'something').toLowerCase()}.`;
     case 'boon': return `${a} has had a stroke of good fortune.`;
     case 'quest_set': return `${a} has set out to: ${(e.s ?? 'do something').toLowerCase()}.`;

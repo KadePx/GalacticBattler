@@ -884,6 +884,8 @@ export function finish(c: Colony, p: Pawn): void {
         // the player leaned on them: this meeting has a purpose
         const k = p.urge[0];
         force = k === 'court' ? (attracted(c, p, o, opinion(c, p, o)) ? 'flirt' : 'praise') : k === 'peace' ? 'apologise' : k === 'confront' ? 'insult' : meetFor(c, p, o, k) ?? r.pick(['deeptalk', 'praise', 'chat']);
+        // (a gift tells its own story when it is handed over)
+        if (k !== 'gift') log(c, 'urged', p.id, o.id, k);
         if (--p.urge[3] <= 0) p.urge = undefined;
       }
       interact(c, p, o, new Rand(c.seed, S.SOC, t, p.id, 2), near, force);
