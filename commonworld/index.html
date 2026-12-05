@@ -266,7 +266,8 @@
       .omen .ot { font-weight: 600; font-size: 15px; }
       .omen p { margin: 6px 0 10px; color: var(--dim); }
       .omen p b { color: var(--ink); }
-      .tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+      .tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+      .tabs::-webkit-scrollbar { display: none; }
       .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--dim); font: inherit; font-weight: 600; font-size: 13px; padding: 8px 10px; cursor: pointer; white-space: nowrap; }
       .tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
       .tabs .badge { margin-left: 5px; }
@@ -297,7 +298,7 @@
       .person { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 4px 0 6px; font-size: 13px; }
       .prow2 { display: flex; align-items: center; gap: 10px; margin-top: 4px; color: var(--dim); font-size: 12px; }
       .ochoice .person { border: 0; padding: 2px 0 0; margin: 0; }
-      .warnbox { border: 1px solid rgba(250, 204, 21, 0.35); background: rgba(250, 204, 21, 0.08); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
+      .warnbox { border: 1px solid rgba(124, 140, 255, 0.45); background: rgba(124, 140, 255, 0.1); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
       .ochoices { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
       .ochoices.grid { display: grid; grid-template-columns: 1fr 1fr; }
       .ochoice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 9px 12px; border-radius: 10px; background: var(--raise); border: 1px solid var(--line); transition: border-color 0.15s, background 0.15s; }

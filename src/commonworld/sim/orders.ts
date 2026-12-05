@@ -12,7 +12,7 @@ import { TICKS_PER_YEAR, type Civ, type Orders, type World } from './types';
 const Y = TICKS_PER_YEAR;
 export const CARETAKER_YEARS = 240; // ten real days at a year an hour
 export const REFOUND_YEARS = 72; // three real days before a fallen founder may found anew
-export const IDLE_DRIFT_YEARS = 25; // a leaderless people starts losing towns to its neighbours
+export const IDLE_DRIFT_YEARS = 15; // a leaderless people starts losing towns to its neighbours
 export const CLAIM_PROTECT_YEARS = 10;
 
 export const PRI = ['grow', 'build', 'learn', 'army', 'faith'] as const;
@@ -125,8 +125,8 @@ export function yearlyIdle(w: World): void {
       if (s.siege > 0) continue;
       // The capital holds out as a free city for a long while, then it too finds a new home.
       const last = s.id === c.capital;
-      if (last && ((tally.list[c.id] ?? []).length > 1 || w.tick - c.idle < 70 * Y)) continue;
-      if (!new Rand(w.seed, S.CULTURE, w.tick, s.id, 0x1d7e).chance(last ? 0.05 : 0.14)) continue;
+      if (last && ((tally.list[c.id] ?? []).length > 1 || w.tick - c.idle < 50 * Y)) continue;
+      if (!new Rand(w.seed, S.CULTURE, w.tick, s.id, 0x1d7e).chance(last ? 0.06 : 0.2)) continue;
       let best: Civ | null = null;
       for (const o of w.setts) {
         if (o.died >= 0 || o.civ === c.id || hexDist(w.W, o.tile, s.tile) > 6) continue;

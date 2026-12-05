@@ -54,6 +54,8 @@ export function ledger(w: World): { make: Float64Array[]; need: Float64Array[] }
       if (s.tier >= 1) need[G.STONE][c.id] += s.tier;
       if (s.tier >= 2) need[G.LUX][c.id] += s.pop / 2500;
       make[G.TIMBER][c.id] += s.b.workshop * 0.5;
+      make[G.STONE][c.id] += 0.6; // every town has a quarry or a clay pit of some kind
+      make[G.METAL][c.id] += 0.25; // and a little bog iron
       make[G.LUX][c.id] += s.b.market * 0.5; // craftsmen's wares
     }
     // Bronze and iron arm the soldiers from the Bronze Age on; horses carry them.

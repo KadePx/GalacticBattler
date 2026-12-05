@@ -17,7 +17,7 @@ export function collapse(w: World, c: Civ, r: Rand): boolean {
   const towns = (tally.list[c.id] ?? []).map((id) => w.setts[id]).filter((s) => s.id !== c.capital).sort((a, b) => b.pop - a.pop || a.id - b.id);
   const heads: Sett[] = [];
   for (const s of towns) {
-    if (heads.length >= 3) break;
+    if (heads.length >= (w.ai ? 3 : 2)) break; // fewer leaderless pieces in the players' world
     if (hexDist(w.W, s.tile, cap.tile) < 4 || heads.some((h) => hexDist(w.W, h.tile, s.tile) < 4)) continue;
     heads.push(s);
   }
