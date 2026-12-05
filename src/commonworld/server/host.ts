@@ -24,7 +24,7 @@ export interface KV {
 }
 
 export interface HostOpts {
-  msPerTick: number; // real milliseconds per game month (20000 = 15 game years per real hour)
+  msPerTick: number; // real milliseconds per game month (300000 = one game year per real hour)
   maxStep: number; // most ticks to simulate in one call (catching up after downtime)
   civs: number; // self-running peoples in a brand-new world (0 in the players' world)
   size?: [number, number]; // map size of a brand-new world, in hexes
