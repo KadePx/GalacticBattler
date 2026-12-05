@@ -53,34 +53,42 @@ export function readManifest(root: string): Manifest {
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-function card(g: Game): string {
+// Tags read as a phrase: "Idle, colony sim and shared world".
+const tagLine = (tags: string[]) => list(tags.map((t, i) => (i && /^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)));
+
+function card(g: Game, wide: boolean): string {
   const cta = g.cta ?? 'Play';
   const side = g.link
     ? `<a class="extra" href="${esc(g.link.href)}">${esc(g.link.label)}</a>`
     : g.note ? `<span class="extra">${esc(g.note)}</span>` : '';
-  const badge = g.badge ? `<span class="badge">${esc(g.badge)}</span>` : '';
+  const badge = g.badge ? ` <span class="badge">${esc(g.badge)}</span>` : '';
+  // The live line is filled in by src/landing/main.ts for games it knows about.
+  const live = wide ? `
+            <p class="live" data-live="${esc(g.slug)}" hidden></p>` : '';
   return `
-        <div class="game${g.style ? ' ' + g.style : ''}">
-          <a class="shot" href="/${g.slug}/" style="background-image: url(${esc(g.thumb)}), var(--shotbg)" aria-label="${esc(cta)} ${esc(g.name)}">${badge}</a>
+        <article class="game${wide ? ' wide' : ''}${g.style ? ' ' + g.style : ''}">
+          <a class="shot" href="/${g.slug}/" tabindex="-1" aria-hidden="true"><img src="${esc(g.thumb)}" alt="" loading="lazy" decoding="async" width="640" height="360" /></a>
           <div class="body">
-            <h2 class="title">${esc(g.display ?? g.name)}</h2>
+            <h3 class="title"><a href="/${g.slug}/">${esc(g.display ?? g.name)}</a>${badge}</h3>${live}
             <p class="desc">${esc(g.desc)}</p>
-            <div class="tags">${g.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>
+            <p class="tags">${esc(tagLine(g.tags))}</p>
             <div class="row">
-              <a class="play" href="/${g.slug}/">${esc(cta)}</a>
+              <a class="play" href="/${g.slug}/" aria-label="${esc(cta)} ${esc(g.name)}">${esc(cta)}</a>
               ${side}
             </div>
           </div>
-        </div>`;
+        </article>`;
 }
 
 function section(m: Manifest, id: string): string {
   const s = m.sections.find((x) => x.id === id)!;
   const games = m.games.filter((g) => g.section === id && g.status === 'live' && g.card !== false);
   if (!games.length) return '';
-  return `<section class="group">
-        <h2 class="gh2">${esc(s.heading)}</h2>${s.sub ? `\n        <p class="gsub">${esc(s.sub)}</p>` : ''}
-        <div class="games">${games.map(card).join('\n')}
+  const wide = id === 'worlds';
+  return `<section class="group group-${esc(id)}" aria-labelledby="h-${esc(id)}">
+        <h2 class="gh2" id="h-${esc(id)}">${esc(s.heading)}</h2>${s.sub ? `
+        <p class="gsub">${esc(s.sub)}</p>` : ''}
+        <div class="games">${games.map((g) => card(g, wide)).join('\n')}
         </div>
       </section>`;
 }

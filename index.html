@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0c12" />
+    <meta name="theme-color" content="#121636" />
     <title>itskade.space – Free Browser Games and Living Worlds by Kade</title>
     <meta name="description" content="Free browser games and living simulations by Kade: %GAME_LIST%. Nothing to download, play on desktop or phone." />
     <link rel="canonical" href="https://itskade.space/" />
@@ -23,159 +23,139 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@700&family=Space+Grotesk:wght@400;500;700&family=Press+Start+2P&family=Bungee&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Pixelify+Sans:wght@700&family=Press+Start+2P&family=Bungee&family=IM+Fell+English&display=swap" rel="stylesheet" />
     <style>
       :root {
-        --bg: #0b0c12;
-        --card: rgba(19, 21, 29, 0.8);
-        --line: #232736;
-        --ink: #ecebf2;
-        --dim: #9a9cb0;
+        --night: #121636;
+        --star: #f1eee4;
+        --haze: #9aa0c4;
+        --rule: #2b3060;
+        --lamp: #ffcf6e;
       }
       * { box-sizing: border-box; }
-      html { background: var(--bg); }
-      body { margin: 0; color: var(--ink); font: 16px/1.5 "Space Grotesk", system-ui, sans-serif; }
+      html { background: var(--night); color-scheme: dark; }
       body {
-        min-height: 100vh;
+        margin: 0; min-height: 100vh; color: var(--star);
+        font: 17px/1.55 "Bricolage Grotesque", system-ui, sans-serif; font-optical-sizing: auto;
       }
-      main { max-width: 1080px; margin: 0 auto; padding: 56px 16px 40px; }
-      header h1 { font-size: clamp(34px, 6vw, 56px); margin: 0; letter-spacing: -1.5px; line-height: 1.05; }
-      header h1 span { color: #8fa4ff; }
       #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; }
-      header h1 { text-shadow: 0 0 40px rgba(143, 164, 255, 0.35); }
+      a { color: inherit; }
+      a:focus-visible, button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; border-radius: 4px; }
+      main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
 
-      .games { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; margin-top: 40px; }
-      .game {
-        display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line);
-        border-radius: 16px; overflow: hidden; color: inherit; text-decoration: none; backdrop-filter: blur(6px);
-        --accent: #8fa4ff; --shotbg: linear-gradient(135deg, #1c2340, #121522 60%, #0b0c12); /* a game without its own style */
-        transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+      /* Masthead and the live sentence */
+      .top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+      .top h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+      .top h1 a { text-decoration: none; }
+      .top p { margin: 0; color: var(--haze); font-size: 15px; }
+      .now { padding: clamp(56px, 11vh, 120px) 0 clamp(56px, 10vh, 104px); }
+      .bulletin {
+        margin: 0; max-width: 21em; font-size: clamp(27px, 3.7vw, 48px); line-height: 1.24;
+        font-weight: 500; letter-spacing: -0.018em; text-wrap: pretty; font-variant-numeric: tabular-nums;
       }
-      .game:hover, .game:focus-visible { transform: translateY(-4px); border-color: var(--accent); box-shadow: 0 18px 50px -20px var(--accent); outline: none; }
-      .shot { aspect-ratio: 16 / 9; background: var(--shotbg); background-size: cover; background-position: center; position: relative; }
-      .shot .badge {
-        position: absolute; top: 12px; left: 12px; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;
-        padding: 4px 10px; border-radius: 99px; background: rgba(0, 0, 0, 0.6); color: var(--accent); backdrop-filter: blur(4px);
+      .bulletin .n { font-weight: 650; }
+      .nm { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 100% 0.06em no-repeat; padding-bottom: 0.04em; }
+      .nm:hover { background-size: 100% 0.12em; }
+      .nm.hl { font-family: "Pixelify Sans", monospace; font-weight: 700; color: #f2b36b; font-size: 0.97em; }
+      .nm.cw { font-family: "IM Fell English", Georgia, serif; color: #b9c4ff; font-size: 1.06em; letter-spacing: 0; }
+      .nm.dy { font-weight: 800; color: #8ee3c8; letter-spacing: -0.03em; }
+      .acts { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; margin-top: 36px; }
+      .btn { font-weight: 700; text-decoration: none; padding: 12px 22px; border-radius: 6px; background: var(--lamp); color: #1a1630; }
+      .btn:hover { background: #ffe0a0; }
+      .lnk { font-weight: 600; text-decoration: underline; text-underline-offset: 0.25em; text-decoration-thickness: 1px; color: var(--star); }
+      .lnk:hover { text-decoration-thickness: 2px; }
+
+      /* Sections */
+      .group { border-top: 1px solid var(--rule); padding-top: 28px; margin-top: 64px; }
+      .gh2 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; }
+      .gsub { margin: 8px 0 0; color: var(--haze); max-width: 38em; }
+      .games { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px 28px; margin-top: 32px; }
+      .group-worlds .games { grid-template-columns: 1fr; gap: 48px; }
+
+      /* One game: picture, then its name in its own face */
+      .game { display: flex; flex-direction: column; gap: 16px; --accent: #b9c4ff; --shotbg: linear-gradient(135deg, #222a5c, #151a40); }
+      .shot { display: block; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--shotbg); }
+      .shot img { display: block; width: 100%; height: 100%; object-fit: cover; transition: filter 0.2s ease; }
+      .game:hover .shot img { filter: brightness(1.1) saturate(1.05); }
+      .body { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+      .title { margin: 0; font-size: 24px; line-height: 1.2; color: var(--accent); }
+      .title a { text-decoration: none; }
+      .game:hover .title a { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+      .badge {
+        display: inline-block; vertical-align: 0.25em; margin-left: 8px; padding: 1px 8px; border-radius: 4px;
+        font: 600 13px/1.5 "Bricolage Grotesque", sans-serif; letter-spacing: 0; color: var(--lamp); border: 1px solid currentColor;
       }
-      .body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
-      .title { font-size: 22px; margin: 0; }
-      .gb .title { font-family: "Press Start 2P", monospace; font-size: 15px; line-height: 1.5; color: #ffd166; }
-      .rw .title { font-family: Bungee, sans-serif; font-size: 24px; color: #8fe07a; }
-      .desc { color: var(--dim); margin: 0; flex: 1; }
-      .tags { display: flex; flex-wrap: wrap; gap: 6px; }
-      .tags span { font-size: 12px; padding: 3px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--dim); }
-      .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; }
-      .play { text-decoration: none; font-weight: 700; padding: 9px 18px; border-radius: 10px; background: var(--accent); color: #0b0c12; }
-      .extra { font-size: 14px; color: var(--dim); text-decoration: none; }
-      .extra:hover { color: var(--ink); text-decoration: underline; }
-      .gb .shot { image-rendering: pixelated; }
-      .gb { --accent: #ffd166; --shotbg: linear-gradient(135deg, #0a0f2a, #1a1146 60%, #05060f); }
-      .gh .title { font-family: "Pixelify Sans", monospace; font-weight: 700; font-size: 24px; line-height: 1.2; color: #ffd166; }
-      .gh .shot { image-rendering: pixelated; }
-      .gh { --accent: #ffd166; --shotbg: linear-gradient(135deg, #3c5a2a, #2a2018 60%, #14100c); }
-      .ms .title { font-family: Bungee, sans-serif; font-size: 24px; color: #8fb0ff; }
-      .mm .title { font-family: Bungee, sans-serif; font-size: 24px; color: #ffb27a; }
-      .cw .title { font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 24px; letter-spacing: 0.5px; color: #a5b0ff; }
-      .cw { --accent: #7c8cff; --shotbg: linear-gradient(135deg, #1c3553, #121a2c 60%, #0a0d14); }
-      .hl .title { font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 24px; letter-spacing: 0.5px; color: #c9b8ff; }
-      .hl { --accent: #9d8cff; --shotbg: linear-gradient(135deg, #3d4a2c, #2a2233 60%, #12101a); }
-      .mm { --accent: #ff7a3d; --shotbg: linear-gradient(135deg, #ff7a3d, #40357f 60%, #20142a); }
-      .ms { --accent: #6c9bff; --shotbg: linear-gradient(135deg, #2a5cf0, #1b2236 60%, #3a0d0a); }
-      .rw { --accent: #8fe07a; --shotbg: linear-gradient(135deg, #3a4a2c, #2b313b 60%, #1a1d22); }
-      .group { margin-top: 44px; }
-      .group .games { margin-top: 16px; }
-      .gh2 { font-size: 15px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--dim); margin: 0; font-weight: 600; }
-      .gsub { color: var(--dim); margin: 6px 0 0; max-width: 640px; font-size: 15px; }
-      footer { margin-top: 56px; color: var(--dim); font-size: 14px; }
-      @media (prefers-reduced-motion: reduce) { .game { transition: none; } .game:hover { transform: none; } }
+      .live { margin: 0; color: var(--lamp); font-weight: 600; font-variant-numeric: tabular-nums; }
+      .desc { margin: 0; color: #d6d4e2; max-width: 34em; }
+      .tags { margin: 0; color: var(--haze); font-size: 15px; }
+      .row { display: flex; align-items: center; gap: 18px; margin-top: auto; padding-top: 8px; flex-wrap: wrap; }
+      .play { text-decoration: none; font-weight: 700; padding: 9px 18px; border-radius: 6px; background: var(--accent); color: #141433; }
+      .play:hover { filter: brightness(1.1); }
+      .extra { font-size: 15px; color: var(--haze); }
+      a.extra:hover { color: var(--star); }
+
+      .wide { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 36px; align-items: center; }
+      .wide .title { font-size: 34px; }
+      .wide .desc { font-size: 18px; }
+
+      /* Each game's own colours and display face */
+      .hl { --accent: #f2b36b; --shotbg: linear-gradient(135deg, #3d4a2c, #2a2233); }
+      .hl .title { font-family: "Pixelify Sans", monospace; font-weight: 700; }
+      .hl .shot img, .gb .shot img, .gh .shot img { image-rendering: pixelated; }
+      .cw { --accent: #b9c4ff; --shotbg: linear-gradient(135deg, #1c3553, #121a2c); }
+      .cw .title { font-family: "IM Fell English", Georgia, serif; font-weight: 400; }
+      .wide.cw .title { font-size: 38px; }
+      .dy { --accent: #8ee3c8; }
+      .dy .title { font-weight: 800; letter-spacing: -0.03em; }
+      .mm { --accent: #ffb27a; --shotbg: linear-gradient(135deg, #ff7a3d, #40357f); }
+      .mm .title, .ms .title, .rw .title { font-family: Bungee, sans-serif; font-weight: 400; }
+      .gb { --accent: #ffd166; --shotbg: linear-gradient(135deg, #0a0f2a, #1a1146); }
+      .gb .title { font-family: "Press Start 2P", monospace; font-size: 15px; line-height: 1.6; }
+      .gh { --accent: #ffd166; --shotbg: linear-gradient(135deg, #3c5a2a, #2a2018); }
+      .gh .title { font-family: "Pixelify Sans", monospace; font-weight: 700; }
+      .ms { --accent: #8fb0ff; --shotbg: linear-gradient(135deg, #2a5cf0, #1b2236); }
+      .rw { --accent: #8fe07a; --shotbg: linear-gradient(135deg, #3a4a2c, #2b313b); }
+
+      footer { margin-top: 80px; padding-top: 24px; border-top: 1px solid var(--rule); color: var(--haze); font-size: 15px; }
+
+      @media (max-width: 900px) {
+        .games { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .wide { grid-template-columns: 1fr; gap: 18px; }
+      }
+      @media (max-width: 600px) {
+        main { padding-top: 20px; }
+        .now { padding: 48px 0 40px; }
+        .top p { font-size: 14px; }
+        .games { grid-template-columns: 1fr; gap: 40px; }
+        .wide .title, .wide.cw .title { font-size: 30px; }
+        .group { margin-top: 48px; }
+      }
+      @media (prefers-reduced-motion: reduce) { .shot img { transition: none; } }
     </style>
   </head>
   <body>
     <canvas id="sky" aria-hidden="true"></canvas>
     <main>
-      <header>
-        <h1>itskade<span>.space</span></h1>
+      <header class="top">
+        <h1><a href="/">itskade.space</a></h1>
+        <p>Free browser games and living worlds, made by Kade</p>
       </header>
+
+      <section class="now" aria-label="On the site right now">
+        <p class="bulletin" id="bulletin">Two worlds that keep living while you’re away, three new puzzles every day, and a shelf of quick games. All free, all in your browser.</p>
+        <div class="acts">
+          <a class="btn" href="/daily/">Play today’s puzzles</a>
+          <a class="lnk" href="/hollow-lands/">Visit Hollow Lands</a>
+        </div>
+      </section>
 
       <!-- Cards come from games.json (scripts/siteManifest.ts). -->
       <!-- games:worlds -->
 
       <!-- games:games -->
 
-      <footer>Made by Kade · more games on the way</footer>
+      <footer>Made by Kade. New games show up here first.</footer>
     </main>
-    <script>
-      // Animated background: drifting nebula glows, twinkling parallax stars that
-      // lean toward the mouse, and the occasional shooting star.
-      (() => {
-        const c = document.getElementById('sky');
-        const g = c.getContext('2d');
-        const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        let w = 0, h = 0, dpr = 1, stars = [], meteors = [];
-        let mx = 0, my = 0, tx = 0, ty = 0;
-        const nebulae = [
-          { x: 0.15, y: 0.1, r: 0.55, c: [90, 110, 255], a: 0.32, s: 0.00007 },
-          { x: 0.9, y: 0.25, r: 0.45, c: [120, 220, 110], a: 0.16, s: 0.00009 },
-          { x: 0.6, y: 0.95, r: 0.6, c: [190, 80, 220], a: 0.22, s: 0.00006 },
-        ];
-        function resize() {
-          dpr = Math.min(devicePixelRatio || 1, 2);
-          w = innerWidth; h = innerHeight;
-          c.width = w * dpr; c.height = h * dpr;
-          g.setTransform(dpr, 0, 0, dpr, 0, 0);
-          const n = Math.round((w * h) / 1800);
-          stars = Array.from({ length: n }, () => ({
-            x: Math.random() * w, y: Math.random() * h,
-            z: Math.random() ** 2, // depth: 0 far, 1 near
-            tw: Math.random() * Math.PI * 2,
-            hue: Math.random() < 0.15 ? (Math.random() < 0.5 ? 210 : 40) : 0,
-          }));
-        }
-        function frame(t) {
-          tx += (mx - tx) * 0.04; ty += (my - ty) * 0.04;
-          g.clearRect(0, 0, w, h);
-          g.globalCompositeOperation = 'lighter';
-          for (const n of nebulae) {
-            const x = (n.x + Math.sin(t * n.s * 6.1) * 0.06) * w - tx * 10;
-            const y = (n.y + Math.cos(t * n.s * 4.7) * 0.05) * h - ty * 10;
-            const r = n.r * Math.max(w, h);
-            const grad = g.createRadialGradient(x, y, 0, x, y, r);
-            grad.addColorStop(0, `rgba(${n.c},${n.a})`);
-            grad.addColorStop(1, 'rgba(0,0,0,0)');
-            g.fillStyle = grad;
-            g.fillRect(0, 0, w, h);
-          }
-          for (const s of stars) {
-            if (!still) s.y += 0.04 + s.z * 0.25;
-            if (s.y > h + 2) { s.y = -2; s.x = Math.random() * w; }
-            const x = s.x - tx * (4 + s.z * 30), y = s.y - ty * (4 + s.z * 30);
-            const tw = still ? 1 : 0.6 + 0.4 * Math.sin(t * 0.002 + s.tw);
-            const size = 0.7 + s.z * 1.9;
-            g.fillStyle = s.hue ? `hsla(${s.hue},90%,80%,${tw})` : `rgba(235,238,255,${tw * (0.5 + s.z * 0.5)})`;
-            g.fillRect(x, y, size, size);
-          }
-          if (!still && Math.random() < 0.006 && meteors.length < 2) {
-            const a = 0.35 + Math.random() * 0.3;
-            meteors.push({ x: Math.random() * w * 0.8, y: Math.random() * h * 0.4, vx: Math.cos(a) * 14, vy: Math.sin(a) * 14, life: 1 });
-          }
-          for (let i = meteors.length - 1; i >= 0; i--) {
-            const m = meteors[i];
-            m.x += m.vx; m.y += m.vy; m.life -= 0.02;
-            if (m.life <= 0) { meteors.splice(i, 1); continue; }
-            const grad = g.createLinearGradient(m.x, m.y, m.x - m.vx * 8, m.y - m.vy * 8);
-            grad.addColorStop(0, `rgba(255,255,255,${m.life})`);
-            grad.addColorStop(1, 'rgba(255,255,255,0)');
-            g.strokeStyle = grad; g.lineWidth = 1.6;
-            g.beginPath(); g.moveTo(m.x, m.y); g.lineTo(m.x - m.vx * 8, m.y - m.vy * 8); g.stroke();
-          }
-          g.globalCompositeOperation = 'source-over';
-          if (!still) requestAnimationFrame(frame);
-        }
-        addEventListener('resize', () => { resize(); if (still) frame(0); });
-        addEventListener('pointermove', (e) => { mx = e.clientX / w - 0.5; my = e.clientY / h - 0.5; });
-        resize();
-        frame(performance.now()); // paint right away, then keep animating
-      })();
-    </script>
+    <script type="module" src="/src/landing/main.ts"></script>
   </body>
 </html>
