@@ -565,6 +565,13 @@
       .pips i.going { background: transparent; border-style: dashed; animation: sentpulse 1.2s steps(2) infinite; }
       .float.spend { color: var(--bad); }
       @media (prefers-reduced-motion: reduce) { .sentl, .shake, .pips i.going { animation: none; } }
+      /* a pet: its box on the Hand page, and the dialog that asks for its name */
+      #petdlg { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(5, 7, 12, 0.6); padding: 12px; }
+      #petdlg .wbox { display: grid; gap: 10px; padding: 14px 16px; }
+      #petdlg .petin { width: 100%; height: 40px; padding: 0 10px; font: inherit; font-size: 15px; color: var(--ink); background: var(--raise); border: 2px solid var(--line); border-radius: 6px; }
+      #petdlg .petin:focus { outline: none; border-color: var(--accent); }
+      #petdlg .petbad { color: #e88; margin: 0; }
+      .petbox { display: grid; gap: 6px; margin: 4px 0 8px; } .petbox .bar i { background: var(--accent2); }
     </style>
     <link rel="stylesheet" href="/src/shared/home-link.css" />
   </head>

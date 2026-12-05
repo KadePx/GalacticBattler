@@ -6,6 +6,7 @@
 //     seed  world seed (default 1)        pop  starting colonists (default 40)
 //     race  main people (optional)        pre  game days to fast-forward before showing
 
+import { givePet } from './sim/herd';
 import { HARD_CAP, MAX_OWNED, DEFAULT_MS_PER_DAY, TICKS_PER_DAY } from './config';
 import { RACES } from './sim/data/races';
 import { heirsOf } from './sim/player';
@@ -813,11 +814,11 @@ async function boot(): Promise<void> {
       else c.inq.push({ t: c.tick + 1, k: 'answer', owner: me, v });
       ui?.touch();
     },
-    nudge: (k, v, o) => {
+    nudge: (k, v, o, s) => {
       // (the card itself shows it sent, on its way, done or refused: see Panels.act)
       ui?.touch();
-      if (live) return live.send('act', { k, o: o ?? v, v }).then((err) => err || null);
-      c.inq.push({ t: c.tick + 1, k: 'nudge', owner: me, kind: k, o: o ?? v, v });
+      if (live) return live.send('act', { k, o: o ?? v, v, ...(s !== undefined && { s }) }).then((err) => err || null);
+      c.inq.push({ t: c.tick + 1, k: 'nudge', owner: me, kind: k, o: o ?? v, v, ...(s !== undefined && { s }) });
       return Promise.resolve(null);
     },
     collection: () => {
@@ -977,6 +978,8 @@ const hooks = {
   },
   /** Forget the colonist remembered for this seed (they will not be sent in again on reload). */
   forgetMine: (): void => store.del(mineKey),
+  /** (local test colonies) give my colonist a pet at once: 'dog', 'cat' or 'lizard' */
+  petNow: (k = 'dog', name = ''): void => { const p = myPawn(); if (p && !live) givePet(c, p, k, name, 'grant'); ui?.touch(); },
   map,
 };
 (window as unknown as { __hl: typeof hooks }).__hl = hooks;

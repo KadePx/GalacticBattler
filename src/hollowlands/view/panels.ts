@@ -20,6 +20,8 @@ import type { Colony, Dead, Ev, Id, Pawn } from '../sim/types';
 import { WEIGHT, clockText, dateText, dangerWord, evText, outcomeWord, promiseWord, raceName, roleWord, siteWord, wareName } from '../text';
 import type { LookInfo } from './asks';
 import { NUDGES } from '../sim/player';
+import { NAME_RE } from '../sim/create';
+import { petAsk } from './petView';
 import { bldCard, deadCard, face, guestCard, guestFace, linkNames, pawnCard, shortDate, type CardUi } from './card';
 import { VIS_INFO, guests } from '../sim/visit';
 import { MARKET_POP, WARES, daysToMarket, marketOpen, priceMult, priceOf } from '../sim/market';
@@ -53,7 +55,7 @@ export interface Hooks {
   /** Panels opened, closed or resized: the visible part of the map changed. */
   layout(): void;
   /** Lean on my colonist: a kind of nudge and who or what it is about. */
-  nudge(k: string, v: number, o?: number): Promise<string | null>;
+  nudge(k: string, v: number, o?: number, s?: string): Promise<string | null>;
   /** Show every item there is, and which I have found. */
   collection(): void;
   /** Answer the question my colonist has been asked. */
@@ -109,6 +111,8 @@ export class Panels {
   private selKey = '';
   private tabJump = false;
   /** What I have pressed that the colony has not yet acted on: shown on the button until it has. */
+  /** the colony as last drawn (for the pet dialog) */
+  private c: Colony | null = null;
   private pend: { key: string; k: string; o: number; v: number; cost: number; ack: boolean; seen: boolean; tick: number }[] = [];
   /** Why the last press was turned down, shown beside its button for a few seconds. */
   private refused: { key: string; text: string; until: number } | null = null;
@@ -203,6 +207,7 @@ export class Panels {
     else if (d.act === 'findguest') this.hooks.findGuest();
     else if (d.act === 'allrel') this.ui.allRel = !this.ui.allRel;
     else if (d.act === 'nudge' && d.k) this.act(t, d.k, Number(d.v), d.o !== undefined ? Number(d.o) : undefined);
+    else if (d.act === 'petdlg' && d.k) this.petDialog(t, d.k, Number(d.v));
     else if (d.act === 'collection') this.hooks.collection();
     else if (d.act === 'answer' && d.v) this.hooks.answer(d.v);
     else if (d.act === 'share') this.hooks.share();
@@ -214,7 +219,7 @@ export class Panels {
   }
 
   /** A press on something my colonist can do: it shows at once, where it was pressed. */
-  private act(t: HTMLElement, k: string, v: number, o?: number): void {
+  private act(t: HTMLElement, k: string, v: number, o?: number, s?: string): void {
     const key = `${k}:${o ?? ''}:${v}`;
     if (this.pend.some((x) => x.key === key)) return;
     const cost = NUDGES[k]?.cost ?? 0;
@@ -233,7 +238,7 @@ export class Panels {
       window.setTimeout(() => f.remove(), 2600);
     }
     const redraw = (): void => { this.last.delete(this.cbody); this.dirty = true; };
-    void this.hooks.nudge(k, v, o).then((err) => {
+    void this.hooks.nudge(k, v, o, s).then((err) => {
       if (err) {
         this.pend = this.pend.filter((x) => x !== e);
         this.refused = { key, text: err, until: performance.now() + 7000 };
@@ -247,6 +252,41 @@ export class Panels {
       redraw();
     });
     redraw();
+  }
+
+  /** Ask for a pet's name (and send the action with it): a dialog of its own, so the card can redraw underneath. */
+  private petDialog(t: HTMLElement, k: string, v: number): void {
+    const c = this.c;
+    const p = c && this.ui.meId ? c.pawns.find((x) => x.id === this.ui.meId) : undefined;
+    if (!c || !p) return;
+    document.getElementById('petdlg')?.remove();
+    const q = petAsk(c, p, k, v);
+    const el = document.createElement('div');
+    el.id = 'petdlg';
+    el.innerHTML = `<div class="wbox panel" role="dialog" aria-modal="true" aria-labelledby="petdlgt" style="width:min(380px,100%)"><div class="whead"><b id="petdlgt">${esc(q.title)}</b><button class="icon" data-x title="Close" aria-label="Close">&times;</button></div><p class="hint">${esc(q.text)}</p><input class="petin" maxlength="16" autocomplete="off" spellcheck="false" placeholder="${q.must ? 'A name' : 'A name, or leave blank'}" aria-label="Name"><p class="hint petbad" role="alert" hidden></p><div class="nudges"><button class="btn sm go" data-ok>${k === 'petname' ? 'Name' : k === 'petbuy' ? 'Buy' : 'Ask around'}</button><button class="btn sm" data-x>Cancel</button></div></div>`;
+    document.body.appendChild(el);
+    const input = el.querySelector<HTMLInputElement>('.petin')!;
+    const bad = el.querySelector<HTMLElement>('.petbad')!;
+    input.value = q.was;
+    const close = (): void => { el.remove(); t.focus(); };
+    const ok = (): void => {
+      const s = input.value.trim();
+      if ((q.must || s) && !NAME_RE.test(s)) { bad.textContent = 'A name is 2 to 16 letters (a hyphen or an apostrophe is fine).'; bad.hidden = false; input.focus(); return; }
+      el.remove();
+      this.act(t, k, v, undefined, s);
+    };
+    el.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-x],[data-ok]');
+      if (e.target === el || b?.dataset.x !== undefined) close();
+      else if (b?.dataset.ok !== undefined) ok();
+    });
+    el.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') close();
+      else if (e.key === 'Enter') ok();
+    });
+    input.focus();
+    input.select();
   }
 
   /** Drop what the colony has now acted on (it was in the queue and has left it, or enough time has gone by). */
@@ -279,7 +319,7 @@ export class Panels {
     };
     let paid = 0;
     for (const e of this.pend) paid += e.cost;
-    for (const b of Array.from(this.cbody.querySelectorAll<HTMLButtonElement>('button[data-act="nudge"]'))) {
+    for (const b of Array.from(this.cbody.querySelectorAll<HTMLButtonElement>('button[data-act="nudge"], button[data-act="petdlg"]'))) {
       const d = b.dataset;
       const key = `${d.k}:${d.o ?? ''}:${d.v}`;
       const e = this.pend.find((x) => x.key === key);
@@ -334,6 +374,7 @@ export class Panels {
 
   /** Called every frame; does real work a few times a second. `now` is real milliseconds. */
   update(c: Colony, v: ViewState, now: number): void {
+    this.c = c;
     if (this.dirty || now >= this.nextTop) {
       this.nextTop = now + 200;
       this.top(c, v);

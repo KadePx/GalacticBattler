@@ -9,7 +9,7 @@
 // tick, so two browsers show the same town.
 
 import { Application, Container, Graphics, Matrix, Point, Rectangle, Sprite, Text, Texture } from 'pixi.js';
-import { TICKS_PER_DAY, TICKS_PER_HOUR } from '../../config';
+import { TICKS_PER_DAY, TICKS_PER_HOUR, hourOf } from '../../config';
 import { cells, CROPS, HOMES, shapeOf, TPL } from '../../sim/data/buildings';
 import { TOOL_FOR } from '../../sim/jobs';
 import { PROFS } from '../../sim/data/professions';
@@ -88,7 +88,7 @@ interface PawnV {
   act: Graphics; actKey: string; pin: Graphics; label: Text; behind?: boolean; dir?: string; picKey: string; pic: Pic; obj: Obj; stamp: number; X: number; Y: number; hidden: boolean; asleep: boolean; moving: boolean;
 }
 interface GuestV { root: Container; spr: Sprite; obj: Obj; pic: Pic; label: Text; talk: Text; key: string; sayKey: string; stamp: number; X: number; Y: number; face: number }
-interface CritV { root: Container; spr?: Sprite; g?: Graphics; stamp: number; face: number; hp?: number; flash?: number }
+interface CritV { root: Container; spr?: Sprite; g?: Graphics; stamp: number; face: number; hp?: number; flash?: number; /** a pet: its art's name (pet:dog-1), facing away, and the tick it last moved */ pet?: string; back?: boolean; moved?: number }
 
 export class IsoView {
   app = new Application();
@@ -1446,7 +1446,10 @@ export class IsoView {
       if (!v) {
         const root = new Container();
         v = { root, stamp, face: 1 };
-        const pic = this.art.key('folk', `${field === 'foes' ? 'foe' : 'herd'}:${b.k}`);
+        // a pet has art of its own that walks, sits and sleeps (two coats of dog and cat, one lizard)
+        const pk = field === 'herd' && (b.k === 'dog' || b.k === 'cat' || b.k === 'lizard') ? `pet:${b.k}-${b.k === 'lizard' ? 0 : b.id % 2}` : '';
+        if (pk && this.art.has('folk', pk + '/se')) v.pet = pk;
+        const pic = v.pet ? this.art.key('folk', v.pet + '/se') : this.art.key('folk', `${field === 'foes' ? 'foe' : 'herd'}:${b.k}`);
         if (pic) { v.spr = new Sprite(pic.tex); root.addChild(v.spr); }
         else {
           // no art yet: the classic drawing, stood upright
@@ -1460,14 +1463,32 @@ export class IsoView {
         views.set(b.id, v);
       }
       v.stamp = stamp;
-      if (b.x !== b.px) v.face = b.x - b.y > b.px - b.py ? 1 : -1;
+      if (v.pet) {
+        // on screen, x grows with (x - y) and y with (x + y): turned towards us or away, and to the left or right
+        const sx = (b.x - b.px) - (b.y - b.py);
+        const sy = (b.x - b.px) + (b.y - b.py);
+        if (sx || sy) { v.moved = Math.floor(tf); if (sx) v.face = sx > 0 ? 1 : -1; v.back = sy < 0 || (sy === 0 && v.back === true); }
+      } else if (b.x !== b.px) v.face = b.x - b.y > b.px - b.py ? 1 : -1;
       if (v.hp !== undefined && b.hp !== undefined && b.hp < v.hp) v.flash = 1;
       v.hp = b.hp;
       v.flash = Math.max(0, (v.flash ?? 0) - 0.06);
       const X = b.px + (b.x - b.px) * u + 0.5;
       const Y = b.py + (b.y - b.py) * u + 0.5;
       const hop = b.x !== b.px || b.y !== b.py ? (u > 0.5 ? 1 : 0) : 0;
-      if (v.spr) {
+      if (v.spr && v.pet) {
+        const moving = b.x !== b.px || b.y !== b.py;
+        const h = hourOf(Math.floor(tf));
+        const idle = Math.floor(tf) - (v.moved ?? -99);
+        let pic0;
+        if (moving) pic0 = this.art.key('folk', `${v.pet}/walk-${v.back ? 'ne' : 'se'}`, Math.floor(u * 8) % 8)!;
+        else if ((h >= 21 || h < 6) && idle > 4) pic0 = this.art.key('folk', v.pet + '/sleep')!;
+        else if (idle > 12 && b.k !== 'lizard') pic0 = this.art.key('folk', v.pet + '/sit')!;
+        else pic0 = this.art.key('folk', `${v.pet}/${v.back ? 'ne' : 'se'}`)!;
+        const pic = v.face < 0 ? this.art.mirror(pic0) : pic0;
+        if (v.spr.texture !== pic.tex) v.spr.texture = pic.tex;
+        v.spr.position.set(-pic.ax, -pic.ay);
+        v.spr.tint = 0xffffff;
+      } else if (v.spr) {
         const pic0 = this.art.key('folk', `${field === 'foes' ? 'foe' : 'herd'}:${b.k}`)!;
         const pic = v.face < 0 ? this.art.mirror(pic0) : pic0;
         if (v.spr.texture !== pic.tex) v.spr.texture = pic.tex;
