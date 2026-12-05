@@ -237,7 +237,9 @@ export class WorldHost {
    * running on (and is never saved in the new format, so a restart still sees it as old).
    */
   private held(): boolean {
-    return !!this.next && this.savedV < SIM_V;
+    // A world from before the players' world (version 8) never runs under these rules at all:
+    // it waits, as it stood, to be archived when the new world begins.
+    return this.savedV < SIM_V && (!!this.next || this.savedV < 8);
   }
 
   /** When the host next needs waking: the next month, or the new world's start if sooner. */
@@ -977,7 +979,7 @@ export class WorldHost {
         ? body.seeds.slice(0, 12)
         : Array.from({ length: BALLOT_SIZE }, (_, i) => (Math.floor(now / 1000) * 7919 + i * 104_729 + 17) % 1_000_000_007);
       const civs = Number.isInteger(body.civs) ? Math.max(0, Math.min(40, body.civs!)) : this.o.civs;
-      this.next = { round: `r${now.toString(36)}`, phase: 'vote', seeds, civs, opened: now, simV: Number(body.simV) || SIM_V, fill: Number.isInteger(body.fill) ? body.fill : undefined, size: sizeOf(body) };
+      this.next = { round: `r${now.toString(36)}`, phase: 'vote', seeds, civs, opened: now, simV: Number(body.simV) || SIM_V, fill: Number.isInteger(body.fill) ? body.fill : undefined, size: sizeOf(body) ?? this.o.size };
       await this.saveNext();
       return json({ ok: true, next: this.next });
     }

@@ -1278,7 +1278,7 @@ function markWaiting(): void {
 function renderPill(): void {
   if (archiveId) return;
   const p = $('nextpill');
-  const t = nextMode ? (nextInfo?.held ? '‹ The first world' : '‹ The living world') : pillText(nextInfo, Date.now() + clockSkew);
+  const t = nextMode ? (nextInfo?.held ? '‹ The old world' : '‹ The living world') : pillText(nextInfo, Date.now() + clockSkew);
   p.classList.toggle('hidden', !t);
   p.textContent = t;
 }
@@ -1407,7 +1407,7 @@ $('notespill').onclick = () => {
 };
 
 $('nextpill').onclick = () => {
-  if (nextMode && nextInfo?.held) { location.href = '?world=first'; return; }
+  if (nextMode && nextInfo?.held) { location.href = '?old=1'; return; }
   if (archiveId || nextMode) { location.href = location.pathname; return; }
   toggleNext($('next').classList.contains('hidden'));
 };
