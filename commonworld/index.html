@@ -21,10 +21,10 @@
     <link rel="icon" type="image/svg+xml" href="/commonworld/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Grandstander:wght@600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Grandstander:wght@600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Grenze+Gotisch:wght@500;700;800&display=swap" rel="stylesheet" />
     <script>
-      // The look is chosen before the page paints: ?theme=day or ?theme=table, else the last choice.
-      try { var t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('cw.theme'); if (t === 'day') document.documentElement.dataset.theme = 'day'; } catch (e) {}
+      // The look is chosen before the page paints: ?theme=table, day or herald, else the last choice.
+      try { var t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('cw.theme'); if (t === 'day' || t === 'herald') document.documentElement.dataset.theme = t; } catch (e) {}
     </script>
     <style>
       /* Theme: the game table. The world is a board; the interface is its pieces: die-cut boards
@@ -658,6 +658,78 @@
       /* Names of peoples are coloured for a dark map; on paper they need more ink. */
       [data-theme='day'] .panel a[style*='color'], [data-theme='day'] .panel span[style*='color:hsla'], [data-theme='day'] .panel span[style*='color: hsla'] { filter: brightness(0.55) saturate(1.5); }
       [data-theme='day'] #tip span[style*='color'] { filter: brightness(0.55) saturate(1.5); }
+
+      /* ---- Third look: the herald's hall. Every people here flies a banner, so the interface is cut
+         from the same cloth: plum hangings with a stitched border, shields for marks, buttons with
+         clipped corners like tabards, tabs that hang like pennants. ---- */
+      :root[data-theme='herald'] {
+        --bg: #140b1c;
+        --board: #33203f; /* murrey: the hanging */
+        --board2: #452c55;
+        --edge: #150a1d;
+        --surface: var(--board);
+        --solid: #271733;
+        --raise: rgba(255, 255, 255, 0.06);
+        --raise2: rgba(255, 255, 255, 0.12);
+        --line: rgba(233, 214, 255, 0.14);
+        --line2: rgba(233, 214, 255, 0.3);
+        --ink: #f6eefb; /* argent */
+        --dim: #cbbbd8;
+        --faint: #9a88ab;
+        --accent: #a5ec6a; /* vert: what you can do */
+        --accent2: #7fc8ff; /* azure: links and what is chosen */
+        --accentInk: #12260a;
+        --accentSoft: rgba(165, 236, 106, 0.14);
+        --good: #a5ec6a;
+        --bad: #ff7a70;
+        --red: #ff7a70;
+        --display: 'Grenze Gotisch', Figtree, system-ui, serif;
+        --hex: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); /* a shield, wherever the table uses a hexagon */
+        --cut: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
+        --r: 6px;
+        --shadow: 0 6px 0 var(--edge);
+      }
+      [data-theme='herald'] .panel { box-shadow: inset 0 0 0 3px var(--board), inset 0 0 0 4px rgba(233, 214, 255, 0.28), var(--shadow); }
+      [data-theme='herald'] #top .brand, [data-theme='herald'] #year, [data-theme='herald'] .civhead .nm, [data-theme='herald'] #drawer .dh .t, [data-theme='herald'] h3, [data-theme='herald'] .omen .ot, [data-theme='herald'] #welcome h2, [data-theme='herald'] #next h2, [data-theme='herald'] #digest .dt, [data-theme='herald'] #found .fh .t, [data-theme='herald'] #inspect .h { letter-spacing: 0.01em; }
+      [data-theme='herald'] #top .brand { font-size: 19px; }
+      [data-theme='herald'] #year { font-size: 18px; }
+      [data-theme='herald'] .civhead .nm { font-size: 30px; }
+      [data-theme='herald'] h3, [data-theme='herald'] #next h3 { font-size: 18px; }
+      [data-theme='herald'] #drawer .dh .t { font-size: 18px; }
+      [data-theme='herald'] .omen .ot { font-size: 20px; }
+      [data-theme='herald'] h3::before { width: 12px; height: 15px; }
+      /* Tokens become tabards: clipped corners, a heavy hem. */
+      [data-theme='herald'] .btn, [data-theme='herald'] .icon, [data-theme='herald'] .chipbtn, [data-theme='herald'] .seg button, [data-theme='herald'] .step button, [data-theme='herald'] #notespill, [data-theme='herald'] #nextpill, [data-theme='herald'] .ochoice, [data-theme='herald'] .spot, [data-theme='herald'] .val {
+        border-radius: 0; clip-path: var(--cut); box-shadow: none; border: 0; border-bottom: 4px solid var(--edge); background: var(--board2); }
+      [data-theme='herald'] .btn:not(:disabled):active, [data-theme='herald'] .icon:active, [data-theme='herald'] .chipbtn:not(:disabled):active, [data-theme='herald'] .seg button:active, [data-theme='herald'] .step button:not(:disabled):active, [data-theme='herald'] .ochoice:not(:disabled):active, [data-theme='herald'] .spot:active, [data-theme='herald'] .val:active, [data-theme='herald'] #dock .btn:active { transform: translateY(2px); box-shadow: none; filter: brightness(0.92); }
+      [data-theme='herald'] .btn:hover, [data-theme='herald'] .icon:hover, [data-theme='herald'] .chipbtn:hover, [data-theme='herald'] .seg button:hover:not(.on), [data-theme='herald'] .ochoice:not(:disabled):hover, [data-theme='herald'] .spot:hover, [data-theme='herald'] .val:hover, [data-theme='herald'] .tchip:hover { background: #57396b; }
+      [data-theme='herald'] .btn.gold, [data-theme='herald'] .seg button.on, [data-theme='herald'] #next .cb .btn.on, [data-theme='herald'] #nextpill { background: var(--accent); color: var(--accentInk); border-bottom-color: #4f8a24; }
+      [data-theme='herald'] .btn.gold:hover, [data-theme='herald'] #nextpill:hover { background: #bdf58c; color: var(--accentInk); }
+      [data-theme='herald'] .btn.on, [data-theme='herald'] .chipbtn.on, [data-theme='herald'] #modes .btn.on { background: var(--accent2); color: #06203a; border-bottom: 4px solid #3a7fb5; box-shadow: none; }
+      [data-theme='herald'] #modes .btn { clip-path: var(--cut); border: 0; border-bottom: 4px solid transparent; height: 32px; }
+      [data-theme='herald'] #live.on { background: var(--good); color: var(--accentInk); border-bottom-color: #4f8a24; }
+      [data-theme='herald'] .btn.mine, [data-theme='herald'] #dock .btn:not(.gold):not(.mine) { background: var(--board2); }
+      [data-theme='herald'] #dock .btn { box-shadow: none; height: 40px; }
+      [data-theme='herald'] .spot.on, [data-theme='herald'] .val.on, [data-theme='herald'] .ochoice.on { background: #3f5230; border-bottom-color: var(--accent); }
+      [data-theme='herald'] .spot .num, [data-theme='herald'] #next .wn { width: 24px; height: 28px; padding-bottom: 5px; }
+      /* Tabs hang from the rail like pennants. */
+      [data-theme='herald'] .tabs { border-top: 3px solid var(--edge); padding: 0 2px 8px; gap: 5px; }
+      [data-theme='herald'] .tabs button { border: 0; border-radius: 0; box-shadow: none; background: var(--board2); padding: 7px 11px 14px; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%); font-family: var(--display); font-size: 15px; font-weight: 700; }
+      [data-theme='herald'] .tabs button.on { background: var(--accent); color: var(--accentInk); }
+      [data-theme='herald'] .tabs button:active { transform: none; }
+      [data-theme='herald'] .tabs .badge { width: 16px; height: 16px; font-size: 10px; }
+      [data-theme='herald'] .omen { border-radius: 6px; box-shadow: inset 0 0 0 3px var(--board2), inset 0 0 0 4px rgba(233, 214, 255, 0.22), 0 4px 0 var(--edge); }
+      [data-theme='herald'] .stat, [data-theme='herald'] .tdetail, [data-theme='herald'] .summary, [data-theme='herald'] .person, [data-theme='herald'] .dform, [data-theme='herald'] .whybox, [data-theme='herald'] #next .cand, [data-theme='herald'] .hint2, [data-theme='herald'] .warnbox, [data-theme='herald'] .queued, [data-theme='herald'] .oath, [data-theme='herald'] .tchip, [data-theme='herald'] .search, [data-theme='herald'] #found input, [data-theme='herald'] .dform select, [data-theme='herald'] .dform input { border-radius: 4px; }
+      [data-theme='herald'] .pips5 i { width: 11px; height: 14px; }
+      [data-theme='herald'] #track .knob { width: 22px; height: 26px; top: 10px; }
+      [data-theme='herald'] #track .rail, [data-theme='herald'] #track .fill, [data-theme='herald'] .pips i, [data-theme='herald'] .meter, [data-theme='herald'] #next .bar { border-radius: 0; }
+      [data-theme='herald'] #notespill, [data-theme='herald'] #nextpill { border-bottom-width: 3px; padding: 5px 12px 3px; }
+      [data-theme='herald'] .tchip.known, [data-theme='herald'] .tkey .k.known { background: rgba(127, 200, 255, 0.16); border-color: rgba(127, 200, 255, 0.6); }
+      [data-theme='herald'] #digest, [data-theme='herald'] #welcome, [data-theme='herald'] #next:not(.side) { background: rgba(14, 6, 20, 0.75); }
+      [data-theme='herald'] ::-webkit-scrollbar-thumb { border-radius: 0; }
+      [data-theme='herald'] .omen .btn:not(.gold), [data-theme='herald'] .omen .ochoice { background: var(--board); }
+      [data-theme='herald'] .omen .btn:not(.gold):hover, [data-theme='herald'] .omen .ochoice:not(:disabled):hover { background: #57396b; }
+      @media (min-width: 761px) { [data-theme='herald'] #dock { top: 102px; } }
       @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
     </style>
   </head>
