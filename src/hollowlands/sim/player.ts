@@ -161,6 +161,15 @@ export function takeHeir(c: Colony, e: Input): void {
   note(c, heir, 'heir', d.id);
 }
 
+/** The world's owner hands a living colonist to a player (one whose browser lost its id, say). The colony is told nothing of it. */
+export function giveTo(c: Colony, e: Input): void {
+  const owner = String(e.owner ?? '');
+  const p = c.pawns.find((x) => x.id === Number(e.id) && !x.gone);
+  if (!p || !owner || c.pawns.some((x) => x.owner === owner && !x.gone)) return;
+  p.owner = owner;
+  fillPaint(p.look, p.id);
+}
+
 /** A keepsake passes on when its keeper dies: to the eldest child, else the partner, else a friend. */
 export function passHeirloom(c: Colony, p: Pawn): void {
   if (!p.heirloom) return;

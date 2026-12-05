@@ -406,6 +406,21 @@ export class ColonyHost {
             await this.save();
             return json({ ok: true, ...this.state() });
           }
+          if (path === 'admin/owner') {
+            // hand a living colonist to a player by their public mark: for someone whose browser lost its id
+            const to = String(body.owner ?? '');
+            if (!/^f[0-9a-f]{16}$/.test(to)) return json({ error: 'owner must be a public mark: f and 16 hex digits' }, 400);
+            const p = c.pawns.find((x) => x.id === Number(body.pawn) && !x.gone);
+            if (!p) return json({ error: 'no such living colonist here' }, 404);
+            if (p.owner === to) return json({ error: 'that player has them already' }, 409);
+            if (ownedPawn(c, to) || c.inq.some((i) => (i.k === 'join' || i.k === 'owner') && i.owner === to)) return json({ error: 'that player already has a colonist here' }, 409);
+            if (this.o.claim) {
+              const where = await this.o.claim(to, c.id).catch(() => '');
+              if (where) return json({ error: `that player already has ${MAX_OWNED} colonists, in ${where}` }, 409);
+            }
+            const e = await this.queue({ t: 0, k: 'owner', id: p.id, owner: to });
+            return json({ ok: true, at: e.t, name: fullName(p), was: p.owner ?? null });
+          }
           if (path === 'admin/raid') {
             const e = await this.queue({ t: 0, k: 'raid', kind: String(body.kind ?? 'bandit'), n: Math.max(1, Math.min(12, Number(body.n) || 3)) });
             return json({ ok: true, at: e.t });

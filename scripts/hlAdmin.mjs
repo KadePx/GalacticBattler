@@ -4,6 +4,7 @@
 //   npm run hl:admin -- raid <colony> <kind> [n]    send trouble (bandit, slaver, orc, wolf, ghoul, troll, boar)
 //   npm run hl:admin -- pace <colony> <msPerDay>    change how long a game day lasts (1440000 = one year per real day)
 //   npm run hl:admin -- wipe --confirm [seed]       end this world and start a new one (every colony and colonist is lost)
+//   npm run hl:admin -- owner <colony> <pawn> <mark>  hand a living colonist to the player with that public mark (a lost browser id)
 //   npm run hl:admin -- looks [all]                 look prompts waiting for review in this world (all: every prompt ever)
 //   npm run hl:admin -- looks approve <id> [--force] approve one for the next art run (--force past the batch cap)
 //   npm run hl:admin -- looks reject <id> "<reason>" turn one down; the reason is shown to the player
@@ -39,6 +40,7 @@ if (cmd === 'region') {
   for (const s of r.body.sites ?? []) console.log(`${s.id.padEnd(8)} ${s.name.padEnd(18)} ${String(s.pop).padStart(3)} people${s.ruler ? '  ruled by ' + s.ruler : ''}${s.dead ? '  (abandoned)' : ''}${s.from ? '  from ' + s.from : ''}`);
 } else if (cmd === 'status' && colony) console.log(await call(`c/${colony}/admin/status`));
 else if (cmd === 'raid' && colony && a) console.log(await call(`c/${colony}/admin/raid`, { kind: a, n: Number(b) || 3 }));
+else if (cmd === 'owner' && colony && a && b) console.log(await call(`c/${colony}/admin/owner`, { pawn: Number(a), owner: b }));
 else if (cmd === 'pace' && colony && a) console.log(await call(`c/${colony}/admin/pace`, { msPerDay: Number(a) }));
 else if (cmd === 'wipe') {
   if (!process.argv.includes('--confirm')) { console.log('This ends the whole world. Run again with --confirm.'); process.exit(1); }
@@ -95,4 +97,4 @@ else if (cmd === 'wishes') {
     if (w.reply) console.log(`       reply: ${safe(w.reply).replace(/\n/g, '\n              ')}`);
   }
 }
-else console.log('usage: region | status <colony> | raid <colony> <kind> [n] | pace <colony> <msPerDay> | looks [all] | looks approve <id> | looks reject <id> "<reason>" | wishes [new|all|...] | wishes mark <id> <status> ["reply"] | wishes export [file]   [--local | --url <base>]');
+else console.log('usage: region | status <colony> | raid <colony> <kind> [n] | owner <colony> <pawn id> <public mark> | pace <colony> <msPerDay> | looks [all] | looks approve <id> | looks reject <id> "<reason>" | wishes [new|all|...] | wishes mark <id> <status> ["reply"] | wishes export [file]   [--local | --url <base>]');
