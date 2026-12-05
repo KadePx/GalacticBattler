@@ -336,6 +336,14 @@ track.addEventListener('pointerdown', (e) => {
 $('live').onclick = () => goYear(null);
 $('replay').onclick = () => { replaying = true; viewYear = 0; refreshAll(); };
 $('play').onclick = () => { playing = !playing; updateTimeline(); };
+// Two looks to choose between: the game table (dark) and the paper atlas (light).
+$('look').onclick = () => {
+  const day = document.documentElement.dataset.theme === 'day';
+  try { localStorage.setItem('cw.theme', day ? 'table' : 'day'); } catch { /* private mode */ }
+  const u = new URL(location.href);
+  u.searchParams.delete('theme');
+  location.replace(u.toString());
+};
 const sndBtn = $('snd');
 const showSound = () => { sndBtn.classList.toggle('off', !sound.on); sndBtn.title = sound.on ? 'Sound is on' : 'Sound is off'; };
 sndBtn.onclick = () => { sound.toggle(); showSound(); };
@@ -1092,7 +1100,7 @@ async function syncLoop(): Promise<void> {
 // ---- Boot ----
 
 async function boot(): Promise<void> {
-  await Promise.race([Promise.all([document.fonts.load('600 14px Figtree'), document.fonts.load('700 20px Grandstander')]), new Promise((r) => setTimeout(r, 2500))]);
+  await Promise.race([Promise.all([document.fonts.load('600 14px Figtree'), document.fonts.load(document.documentElement.dataset.theme === 'day' ? "700 20px 'Bricolage Grotesque'" : '700 20px Grandstander')]), new Promise((r) => setTimeout(r, 2500))]);
   const loading = $('loading');
   let returning = false; // has been here before (for the what's-new notice)
   try { returning = localStorage.getItem('cw.welcomed') === '1' || !!localStorage.getItem('cw.seen'); } catch { /* private mode */ }

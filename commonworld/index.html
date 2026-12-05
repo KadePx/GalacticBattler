@@ -21,7 +21,11 @@
     <link rel="icon" type="image/svg+xml" href="/commonworld/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Grandstander:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Grandstander:wght@600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet" />
+    <script>
+      // The look is chosen before the page paints: ?theme=day or ?theme=table, else the last choice.
+      try { var t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('cw.theme'); if (t === 'day') document.documentElement.dataset.theme = 'day'; } catch (e) {}
+    </script>
     <style>
       /* Theme: the game table. The world is a board; the interface is its pieces: die-cut boards
          with an ink outline and a hard shadow, tokens that press, cards for questions. */
@@ -583,6 +587,77 @@
       .opt.on { border-color: var(--accent); }
       .gold-t { color: #ffd166; } .dark-t { color: #b9a7ff; }
       ::-webkit-scrollbar-thumb { background: var(--board2); border: 2px solid var(--edge); }
+
+      /* ---- Second look: the paper atlas, by daylight. Light sheets of cut paper stacked on the map.
+         Where the game table draws ink outlines, this draws the pale edge of a sheet. ---- */
+      :root[data-theme='day'] {
+        --board: #f4f7fc; /* cloud: a sheet of paper */
+        --board2: #ffffff; /* a sheet on top of it */
+        --edge: #c3cfea; /* the cut edge of a sheet */
+        --surface: var(--board);
+        --solid: #e6ecf8; /* a window cut into the sheet */
+        --raise: rgba(29, 36, 64, 0.05);
+        --raise2: rgba(29, 36, 64, 0.1);
+        --line: rgba(29, 36, 64, 0.12);
+        --line2: rgba(29, 36, 64, 0.28);
+        --ink: #1d2440;
+        --dim: #4a5676;
+        --faint: #7682a4;
+        --accent: #2f5bff; /* cobalt: what you can do */
+        --accent2: #0c8f86; /* sea green: links and what is chosen */
+        --accentInk: #ffffff;
+        --accentSoft: rgba(47, 91, 255, 0.1);
+        --good: #12864a;
+        --bad: #cf3a2c;
+        --red: #cf3a2c;
+        --display: 'Bricolage Grotesque', Figtree, system-ui, sans-serif;
+        --r: 20px;
+        --shadow: 0 4px 0 #aebce0, 0 9px 0 rgba(8, 16, 40, 0.35);
+      }
+      [data-theme='day'] #loading { color: #c9d4ee; }
+      [data-theme='day'] .panel { border-color: #ffffff; }
+      [data-theme='day'] #tip, [data-theme='day'] .tipbox { color: var(--ink); box-shadow: 0 3px 0 #aebce0; }
+      [data-theme='day'] .btn, [data-theme='day'] .icon, [data-theme='day'] .chipbtn, [data-theme='day'] .seg button, [data-theme='day'] .step button, [data-theme='day'] .tabs button, [data-theme='day'] #notespill { border-radius: 999px; color: var(--ink); }
+      [data-theme='day'] .step button, [data-theme='day'] .icon { border-radius: 50%; }
+      [data-theme='day'] .btn:hover, [data-theme='day'] .icon:hover, [data-theme='day'] .chipbtn:hover, [data-theme='day'] .seg button:hover:not(.on), [data-theme='day'] .ochoice:not(:disabled):hover, [data-theme='day'] .spot:hover, [data-theme='day'] .val:hover, [data-theme='day'] .tchip:hover { background: #e3ebff; color: var(--ink); }
+      [data-theme='day'] .btn.gold, [data-theme='day'] .seg button.on, [data-theme='day'] .tabs button.on, [data-theme='day'] #next .cb .btn.on, [data-theme='day'] #nextpill { background: var(--accent); color: #fff; border-color: #1d3fd0; box-shadow: 0 3px 0 #1d3fd0; }
+      [data-theme='day'] .btn.gold:hover, [data-theme='day'] #nextpill:hover { background: #4a71ff; color: #fff; }
+      [data-theme='day'] .btn.on, [data-theme='day'] .chipbtn.on, [data-theme='day'] #modes .btn.on { background: var(--accent2); color: #fff; border-color: #086b64; box-shadow: 0 3px 0 #086b64; }
+      [data-theme='day'] #modes .btn { color: var(--dim); }
+      [data-theme='day'] #modes .btn.on { box-shadow: 0 2px 0 #086b64; }
+      [data-theme='day'] #live.on { background: var(--good); color: #fff; border-color: #0b6335; box-shadow: 0 3px 0 #0b6335; }
+      [data-theme='day'] .btn.mine, [data-theme='day'] #dock .btn:not(.gold):not(.mine) { background: var(--board2); color: var(--ink); }
+      [data-theme='day'] #dock .btn { box-shadow: 0 4px 0 #aebce0, 0 8px 0 rgba(8, 16, 40, 0.3); }
+      [data-theme='day'] #dock .btn:active { transform: translateY(4px); box-shadow: 0 0 0 #aebce0, 0 3px 0 rgba(8, 16, 40, 0.3); }
+      [data-theme='day'] .badge { color: #fff; border-color: #fff; }
+      [data-theme='day'] .tabs .badge { background: var(--accent2); color: #fff; }
+      [data-theme='day'] .tabs button.on .badge { background: #fff; color: var(--accent); }
+      [data-theme='day'] h3::before { clip-path: none; border-radius: 50%; width: 12px; height: 12px; background: #fff; border: 4px solid var(--accent); box-sizing: border-box; }
+      [data-theme='day'] #top .brand::before, [data-theme='day'] #welcome .mark { clip-path: none; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent); }
+      [data-theme='day'] .omen { border-color: var(--edge); border-top-color: var(--accent); box-shadow: 0 4px 0 #aebce0; border-radius: 18px; }
+      [data-theme='day'] .ochoice, [data-theme='day'] .spot, [data-theme='day'] .val { background: var(--board2); border-radius: 16px; }
+      [data-theme='day'] .spot.on, [data-theme='day'] .val.on, [data-theme='day'] .ochoice.on { background: #e9eeff; border-color: var(--accent); }
+      [data-theme='day'] .spot .num, [data-theme='day'] #next .wn, [data-theme='day'] #next .pick.p2 { clip-path: none; border-radius: 50%; width: 26px; height: 26px; color: #fff; }
+      [data-theme='day'] #next .wn { width: 20px; height: 20px; }
+      [data-theme='day'] .tchip { background: var(--board2); }
+      [data-theme='day'] .tchip.known, [data-theme='day'] .tkey .k.known { background: rgba(12, 143, 134, 0.14); border-color: rgba(12, 143, 134, 0.6); }
+      [data-theme='day'] .tchip.study small { color: #0a6fa8; }
+      [data-theme='day'] .tchip.sel { color: #fff; }
+      [data-theme='day'] .pips5 i { clip-path: none; border-radius: 50%; width: 12px; height: 12px; background: #d5ddf0; }
+      [data-theme='day'] .pips5 i.on { background: var(--accent2); }
+      [data-theme='day'] #track .knob { clip-path: none; border-radius: 50%; width: 22px; height: 22px; top: 13px; background: var(--accent); border: 3px solid #fff; box-shadow: 0 2px 0 #aebce0; }
+      [data-theme='day'] #track .fill { background: var(--accent2); }
+      [data-theme='day'] #notespill.unread::before { clip-path: none; border-radius: 50%; }
+      [data-theme='day'] #toast { border-color: #fff; border-top-color: var(--accent2); }
+      [data-theme='day'] #digest, [data-theme='day'] #welcome, [data-theme='day'] #next:not(.side) { background: rgba(8, 16, 40, 0.55); }
+      [data-theme='day'] .gold-t { color: #a8700a; } [data-theme='day'] .dark-t { color: #5b45c9; }
+      [data-theme='day'] .swatch { box-shadow: inset 0 0 0 1px rgba(29, 36, 64, 0.2); }
+      [data-theme='day'] .swatch.on { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); }
+      [data-theme='day'] .lg i { box-shadow: inset 0 0 0 1px rgba(29, 36, 64, 0.2); }
+      [data-theme='day'] ::-webkit-scrollbar-thumb { background: #c3cfea; border-color: var(--board); }
+      /* Names of peoples are coloured for a dark map; on paper they need more ink. */
+      [data-theme='day'] .panel a[style*='color'], [data-theme='day'] .panel span[style*='color:hsla'], [data-theme='day'] .panel span[style*='color: hsla'] { filter: brightness(0.55) saturate(1.5); }
+      [data-theme='day'] #tip span[style*='color'] { filter: brightness(0.55) saturate(1.5); }
       @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
     </style>
   </head>
@@ -635,6 +710,7 @@
       <span id="tyear">0</span>
       <button class="btn" id="live">LIVE</button>
       <button class="icon" id="snd" title="Sound on or off" aria-label="Sound on or off">♪</button>
+      <button class="icon" id="look" title="Switch between the two looks" aria-label="Switch look">◐</button>
     </footer>
     <div id="loading">COMMONWORLD</div>
     <script type="module" src="/src/commonworld/main.ts"></script>
