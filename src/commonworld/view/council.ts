@@ -92,7 +92,7 @@ function omenCard(w: World, om: Omen, c: Civ, msPerTick: number, canPay: boolean
   }
   const left = realTime(om.due - w.tick, msPerTick);
   return `<div class="omen"><div class="ot">${title}</div><p>${body}</p>
-    <div class="ochoices">${choices.map(([a, d], i) => `<button class="ochoice" data-omen="${om.id}" data-pick="${i}" ${(canPay || om.k === 'appoint') && !queued ? '' : 'disabled'}><b>${esc(a)}</b>${om.k === 'appoint' ? d : `<small>${d}</small>`}</button>`).join('')}</div>
+    <div class="ochoices">${choices.map(([a, d], i) => `<button class="ochoice" data-omen="${om.id}" data-pick="${i}" ${(canPay || om.k === 'appoint') && !queued ? '' : 'disabled'}>${om.k === 'appoint' ? d : `<b>${esc(a)}</b><small>${d}</small>`}</button>`).join('')}</div>
     <div class="legend">${queued ? 'Your answer is on its way; it is heard when the month turns.' : `${om.k === 'appoint' ? 'Free.' : `Costs ${COST.omen} influence.`} ${silence} ${left} left.`}</div></div>`;
 }
 

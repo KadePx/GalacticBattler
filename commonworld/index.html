@@ -21,10 +21,10 @@
     <link rel="icon" type="image/svg+xml" href="/commonworld/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Grandstander:wght@600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Grenze+Gotisch:wght@500;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Grandstander:wght@600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Grenze+Gotisch:wght@500;700;800&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
     <script>
       // The look is chosen before the page paints: ?theme=table, day or herald, else the last choice.
-      try { var t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('cw.theme'); if (t === 'day' || t === 'herald') document.documentElement.dataset.theme = t; } catch (e) {}
+      try { var t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('cw.theme'); if (t === 'day' || t === 'herald' || t === 'lagoon') document.documentElement.dataset.theme = t; } catch (e) {}
     </script>
     <style>
       /* Theme: the game table. The world is a board; the interface is its pieces: die-cut boards
@@ -730,6 +730,109 @@
       [data-theme='herald'] .omen .btn:not(.gold), [data-theme='herald'] .omen .ochoice { background: var(--board); }
       [data-theme='herald'] .omen .btn:not(.gold):hover, [data-theme='herald'] .omen .ochoice:not(:disabled):hover { background: #57396b; }
       @media (min-width: 761px) { [data-theme='herald'] #dock { top: 102px; } }
+
+      /* ---- Fourth look: the lagoon. Nothing has an edge. Every surface is a soft, rounded pebble of
+         sea-coloured jelly with a highlight along its top; buttons are fat pills that squish. ---- */
+      :root[data-theme='lagoon'] {
+        --bg: #062a30;
+        --board: #12555d; /* lagoon */
+        --board2: #1c6f77; /* a pebble resting on it */
+        --edge: #0a3b42; /* the pebble's underside */
+        --surface: var(--board);
+        --solid: #0c4047; /* a pool */
+        --raise: rgba(255, 255, 255, 0.07);
+        --raise2: rgba(255, 255, 255, 0.14);
+        --line: rgba(214, 255, 247, 0.13);
+        --line2: rgba(214, 255, 247, 0.3);
+        --ink: #f3fcf8;
+        --dim: #bfe0dc;
+        --faint: #86b3b1;
+        --accent: #ffa56e; /* peach: what you can do */
+        --accent2: #ffe680; /* lemon: links and what is chosen */
+        --accentInk: #3a1604;
+        --accentSoft: rgba(255, 165, 110, 0.16);
+        --good: #8ff0a4;
+        --bad: #ff8a8a;
+        --red: #ff8a8a;
+        --display: Fredoka, Figtree, ui-rounded, system-ui, sans-serif;
+        --hex: circle(50%); /* bubbles, wherever the table uses a hexagon */
+        --gloss: inset 0 2px 0 rgba(255, 255, 255, 0.22);
+        --r: 26px;
+        --shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 16px 34px -12px rgba(0, 18, 22, 0.75);
+      }
+      [data-theme='lagoon'] .panel { border: 0; }
+      [data-theme='lagoon'] #tip, [data-theme='lagoon'] .tipbox { border: 0; border-radius: 14px; box-shadow: var(--gloss), 0 8px 18px -6px rgba(0, 18, 22, 0.7); }
+      [data-theme='lagoon'] #top .brand, [data-theme='lagoon'] #year, [data-theme='lagoon'] .civhead .nm, [data-theme='lagoon'] h3, [data-theme='lagoon'] .omen .ot { font-weight: 600; }
+      [data-theme='lagoon'] .civhead .nm { font-size: 28px; }
+      [data-theme='lagoon'] h3, [data-theme='lagoon'] #next h3 { font-size: 16px; }
+      [data-theme='lagoon'] h3::before { width: 12px; height: 12px; background: radial-gradient(circle at 35% 30%, #ffd9bf 0 22%, var(--accent) 24%); }
+      [data-theme='lagoon'] #top .brand::before, [data-theme='lagoon'] #welcome .mark { background: radial-gradient(circle at 35% 30%, #fff6c9 0 18%, var(--accent2) 20% 58%, var(--accent) 60%); }
+      [data-theme='lagoon'] #top .brand::before { width: 17px; height: 17px; }
+      [data-theme='lagoon'] #welcome .mark { width: 48px; height: 48px; }
+      /* Pills: no borders, a glossy top, a darker underside. They squish when pressed. */
+      [data-theme='lagoon'] .btn, [data-theme='lagoon'] .icon, [data-theme='lagoon'] .chipbtn, [data-theme='lagoon'] .seg button, [data-theme='lagoon'] .step button, [data-theme='lagoon'] .tabs button, [data-theme='lagoon'] #notespill, [data-theme='lagoon'] #nextpill {
+        border: 0; border-radius: 999px; background: var(--board2); box-shadow: var(--gloss), 0 4px 0 var(--edge); font-family: var(--display); font-weight: 600; transition: transform 0.09s cubic-bezier(0.3, 1.6, 0.6, 1), background 0.12s; }
+      [data-theme='lagoon'] .btn:not(:disabled):active, [data-theme='lagoon'] .icon:active, [data-theme='lagoon'] .chipbtn:not(:disabled):active, [data-theme='lagoon'] .seg button:active, [data-theme='lagoon'] .step button:not(:disabled):active, [data-theme='lagoon'] .tabs button:active, [data-theme='lagoon'] #notespill:active, [data-theme='lagoon'] #nextpill:active, [data-theme='lagoon'] .ochoice:not(:disabled):active, [data-theme='lagoon'] .spot:active, [data-theme='lagoon'] .val:active, [data-theme='lagoon'] #dock .btn:active { transform: scale(0.94); box-shadow: var(--gloss), 0 4px 0 var(--edge); }
+      [data-theme='lagoon'] .btn:hover, [data-theme='lagoon'] .icon:hover, [data-theme='lagoon'] .chipbtn:hover, [data-theme='lagoon'] .seg button:hover:not(.on), [data-theme='lagoon'] .ochoice:not(:disabled):hover, [data-theme='lagoon'] .spot:hover, [data-theme='lagoon'] .val:hover, [data-theme='lagoon'] .tchip:hover { background: #26858e; }
+      [data-theme='lagoon'] .btn { height: 38px; padding: 0 16px; }
+      [data-theme='lagoon'] .btn.sm { height: 30px; padding: 0 12px; box-shadow: var(--gloss), 0 3px 0 var(--edge); }
+      [data-theme='lagoon'] .icon { width: 38px; height: 38px; }
+      [data-theme='lagoon'] .btn.gold, [data-theme='lagoon'] .seg button.on, [data-theme='lagoon'] .tabs button.on, [data-theme='lagoon'] #next .cb .btn.on, [data-theme='lagoon'] #nextpill { background: var(--accent); color: var(--accentInk); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 4px 0 #c96a34; }
+      [data-theme='lagoon'] .btn.gold:hover, [data-theme='lagoon'] #nextpill:hover { background: #ffb98c; color: var(--accentInk); }
+      [data-theme='lagoon'] .btn.on, [data-theme='lagoon'] .chipbtn.on, [data-theme='lagoon'] #modes .btn.on { background: var(--accent2); color: #3a2e00; border: 0; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), 0 3px 0 #c9a93a; }
+      [data-theme='lagoon'] #modes { border-radius: 999px; padding: 6px; }
+      [data-theme='lagoon'] #modes .btn { border: 0; border-radius: 999px; height: 32px; font-family: var(--display); font-weight: 600; }
+      [data-theme='lagoon'] #live.on { background: var(--good); color: #063b14; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 4px 0 #3fa058; }
+      [data-theme='lagoon'] .btn.mine, [data-theme='lagoon'] #dock .btn:not(.gold):not(.mine) { background: var(--board2); }
+      [data-theme='lagoon'] #dock .btn { height: 42px; box-shadow: var(--gloss), 0 5px 0 var(--edge), 0 12px 20px -8px rgba(0, 18, 22, 0.7); }
+      [data-theme='lagoon'] .chip, [data-theme='lagoon'] .tag { border: 0; background: var(--board2); }
+      [data-theme='lagoon'] .badge { border: 0; background: var(--accent2); color: #3a2e00; font-family: var(--display); }
+      [data-theme='lagoon'] .tabs button.on .badge { background: var(--accentInk); color: var(--accent2); }
+      [data-theme='lagoon'] .tabs { gap: 6px; padding-bottom: 8px; }
+      [data-theme='lagoon'] .tabs button { padding: 7px 14px; font-size: 14px; }
+      /* Pebbles inside the lagoon */
+      [data-theme='lagoon'] #drawer .dh, [data-theme='lagoon'] #found .fh, [data-theme='lagoon'] #found .ff { background: none; border-color: var(--line); border-width: 1px; }
+      [data-theme='lagoon'] #found .steps { border-bottom: 1px solid var(--line); }
+      [data-theme='lagoon'] .stat, [data-theme='lagoon'] .tdetail, [data-theme='lagoon'] .summary, [data-theme='lagoon'] .person, [data-theme='lagoon'] .dform, [data-theme='lagoon'] .whybox, [data-theme='lagoon'] #next .cand, [data-theme='lagoon'] .bannerbig, [data-theme='lagoon'] .opt { border: 0; border-radius: 18px; background: var(--solid); box-shadow: inset 0 2px 5px rgba(0, 18, 22, 0.4); }
+      [data-theme='lagoon'] .search, [data-theme='lagoon'] #found input, [data-theme='lagoon'] .nameform input, [data-theme='lagoon'] .dform select, [data-theme='lagoon'] .dform input, [data-theme='lagoon'] #speed { border: 0; border-radius: 999px; background: var(--solid); box-shadow: inset 0 2px 5px rgba(0, 18, 22, 0.45); padding-left: 14px; }
+      [data-theme='lagoon'] .dform select, [data-theme='lagoon'] .dform input { background: var(--board); }
+      [data-theme='lagoon'] .omen { border: 0; border-radius: 22px; background: var(--board2); box-shadow: var(--gloss), 0 6px 0 var(--edge); padding: 16px; position: relative; }
+      [data-theme='lagoon'] .omen::before { content: ''; position: absolute; top: -6px; left: 18px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); box-shadow: 20px 0 0 -2px var(--accent2), 34px 0 0 -4px var(--good); }
+      [data-theme='lagoon'] .ochoice, [data-theme='lagoon'] .spot, [data-theme='lagoon'] .val { border: 0; border-radius: 18px; background: var(--board); box-shadow: var(--gloss), 0 4px 0 var(--edge); transition: transform 0.09s cubic-bezier(0.3, 1.6, 0.6, 1), background 0.12s; }
+      [data-theme='lagoon'] .omen .btn:not(.gold) { background: var(--board); }
+      [data-theme='lagoon'] .spot.on, [data-theme='lagoon'] .val.on, [data-theme='lagoon'] .ochoice.on { background: #2a5b4f; box-shadow: var(--gloss), 0 4px 0 var(--edge), inset 0 0 0 3px var(--accent); }
+      [data-theme='lagoon'] .spot .num, [data-theme='lagoon'] #next .wn { background: var(--accent2); color: #3a2e00; width: 26px; height: 26px; }
+      [data-theme='lagoon'] .spot.on .num { background: var(--accent); color: var(--accentInk); }
+      [data-theme='lagoon'] .tchip { border: 0; border-radius: 12px; background: var(--solid); }
+      [data-theme='lagoon'] .tchip.known, [data-theme='lagoon'] .tkey .k.known { background: rgba(143, 240, 164, 0.2); }
+      [data-theme='lagoon'] .tchip.next, [data-theme='lagoon'] .tkey .k.next { box-shadow: inset 0 0 0 2px var(--accent); }
+      [data-theme='lagoon'] .tchip.sel { background: var(--accent); color: var(--accentInk); }
+      [data-theme='lagoon'] .hint2 { border: 0; border-radius: 18px; background: var(--solid); box-shadow: inset 0 2px 5px rgba(0, 18, 22, 0.4); }
+      [data-theme='lagoon'] .warnbox, [data-theme='lagoon'] .queued, [data-theme='lagoon'] .oath { border: 0; border-radius: 18px; background: #2a5b4f; box-shadow: var(--gloss); }
+      [data-theme='lagoon'] .note { border-left: 0; padding: 8px 12px; border-radius: 4px 16px 16px 16px; background: var(--solid); }
+      [data-theme='lagoon'] .pips5 i { width: 12px; height: 12px; background: var(--solid); }
+      [data-theme='lagoon'] .pips5 i.on { background: var(--accent2); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5); clip-path: none; border-radius: 50%; }
+      [data-theme='lagoon'] .pips i, [data-theme='lagoon'] .meter, [data-theme='lagoon'] #next .bar { border: 0; border-radius: 999px; box-shadow: inset 0 2px 4px rgba(0, 18, 22, 0.45); height: 12px; }
+      [data-theme='lagoon'] .meter i { background: var(--accent2); border-radius: 999px; }
+      [data-theme='lagoon'] #next .bar { height: 18px; }
+      [data-theme='lagoon'] #track .rail, [data-theme='lagoon'] #track .fill { border: 0; border-radius: 999px; height: 10px; top: 19px; }
+      [data-theme='lagoon'] #track .rail { box-shadow: inset 0 2px 4px rgba(0, 18, 22, 0.5); }
+      [data-theme='lagoon'] #track .fill { background: var(--accent2); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45); }
+      [data-theme='lagoon'] #track .knob { clip-path: none; border-radius: 50%; width: 24px; height: 24px; top: 12px; margin-left: -12px; background: var(--accent); box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.5), 0 3px 0 #c96a34; }
+      [data-theme='lagoon'] #notespill, [data-theme='lagoon'] #nextpill { padding: 5px 13px; box-shadow: var(--gloss), 0 3px 0 var(--edge); }
+      [data-theme='lagoon'] #nextpill { box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 3px 0 #c96a34; }
+      [data-theme='lagoon'] #notespill.unread { background: var(--board2); }
+      [data-theme='lagoon'] #notespill.unread::before { width: 9px; height: 9px; }
+      [data-theme='lagoon'] #toast { border: 0; }
+      [data-theme='lagoon'] #next .cand.first { box-shadow: inset 0 0 0 3px var(--accent); }
+      [data-theme='lagoon'] #next .cand.second { box-shadow: inset 0 0 0 3px var(--accent2); }
+      [data-theme='lagoon'] #next .pick { border: 0; }
+      [data-theme='lagoon'] #next .pick.p2, [data-theme='lagoon'] .tabs .badge { color: #3a2e00; }
+      [data-theme='lagoon'] #digest, [data-theme='lagoon'] #welcome, [data-theme='lagoon'] #next:not(.side) { background: rgba(3, 26, 30, 0.72); }
+      [data-theme='lagoon'] ::-webkit-scrollbar-thumb { border: 0; background: var(--board2); border-radius: 999px; }
+      [data-theme='lagoon'] :focus-visible { outline-color: var(--accent2); }
+      @media (min-width: 761px) { [data-theme='lagoon'] #dock { top: 104px; } }
+      [data-theme='lagoon'] .ochoice .person { background: none; box-shadow: none; border-radius: 0; }
       @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
     </style>
   </head>

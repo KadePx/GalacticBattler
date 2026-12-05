@@ -336,10 +336,10 @@ track.addEventListener('pointerdown', (e) => {
 $('live').onclick = () => goYear(null);
 $('replay').onclick = () => { replaying = true; viewYear = 0; refreshAll(); };
 $('play').onclick = () => { playing = !playing; updateTimeline(); };
-// Three looks to choose between: the game table, the paper atlas (light) and the herald's hall.
+// Four looks to choose between: the game table, the paper atlas (light), the herald's hall and the lagoon.
 $('look').onclick = () => {
   const cur = document.documentElement.dataset.theme ?? 'table';
-  const next = cur === 'table' ? 'day' : cur === 'day' ? 'herald' : 'table';
+  const next = cur === 'table' ? 'day' : cur === 'day' ? 'herald' : cur === 'herald' ? 'lagoon' : 'table';
   try { localStorage.setItem('cw.theme', next); } catch { /* private mode */ }
   const u = new URL(location.href);
   u.searchParams.delete('theme');
@@ -1101,7 +1101,7 @@ async function syncLoop(): Promise<void> {
 // ---- Boot ----
 
 async function boot(): Promise<void> {
-  await Promise.race([Promise.all([document.fonts.load('600 14px Figtree'), document.fonts.load(document.documentElement.dataset.theme === 'day' ? "700 20px 'Bricolage Grotesque'" : document.documentElement.dataset.theme === 'herald' ? "700 20px 'Grenze Gotisch'" : '700 20px Grandstander')]), new Promise((r) => setTimeout(r, 2500))]);
+  await Promise.race([Promise.all([document.fonts.load('600 14px Figtree'), document.fonts.load(document.documentElement.dataset.theme === 'day' ? "700 20px 'Bricolage Grotesque'" : document.documentElement.dataset.theme === 'herald' ? "700 20px 'Grenze Gotisch'" : document.documentElement.dataset.theme === 'lagoon' ? '700 20px Fredoka' : '700 20px Grandstander')]), new Promise((r) => setTimeout(r, 2500))]);
   const loading = $('loading');
   let returning = false; // has been here before (for the what's-new notice)
   try { returning = localStorage.getItem('cw.welcomed') === '1' || !!localStorage.getItem('cw.seen'); } catch { /* private mode */ }
