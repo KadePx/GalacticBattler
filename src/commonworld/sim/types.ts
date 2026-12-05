@@ -180,6 +180,7 @@ export interface Orders {
   stance: [number, number][]; // [civ, 0 friend | 2 rival | 3 target]; unlisted = 1 wary
   army: number; // 0 small, 1 standing, 2 large
   bold: number; // 0 defend what we hold, 1 press our rivals
+  war: number; // what to fight for in wars we start: 0 take a town, 1 raid for plunder, 2 conquer, 3 hold
 }
 
 export const EDICTS = ['grow', 'expand', 'fortify', 'worship', 'build', 'trade', 'research'] as const;
@@ -249,6 +250,22 @@ export interface War {
   taken: number[]; // settlements captured by the attacker side
   lost: number[]; // settlements the defender took back or captured
   result: '' | 'victory' | 'defeat' | 'stalemate' | 'conquered' | 'submitted';
+  aims: [number, number, number][]; // [civ, aim (0 take, 1 raid, 2 conquer, 3 hold), town or -1], set by players
+}
+
+/** Soldiers in the field (see campaign.ts). Their number is part of their people's `army`. */
+export interface Army {
+  id: number;
+  civ: number;
+  war: number;
+  tile: number;
+  n: number; // soldiers
+  goal: number; // the enemy town it is marching on or besieging, -1
+  sup: number; // supply, 0..100
+  rout?: number; // tick until which it is falling back after a defeat
+  rest?: number; // tick until which it re-forms after a victory
+  raids?: number; // towns raided on this campaign
+  last?: number; // the town it raided last
 }
 
 export interface Route {
@@ -315,6 +332,8 @@ export interface World {
   wonders: Wonder[];
   eras: Era[];
   climates: Climate[];
+  armies: Army[];
+  armyN: number;
   offers: Offer[]; // treaty proposals waiting for an answer
   offerN: number;
   pacts: Pact[]; // agreements in force
@@ -389,7 +408,8 @@ export type ActInput =
   | { k: 'treat'; founder: string; to: number; what: TreatyKind; terms?: Terms; note?: string }
   | { k: 'answer'; founder: string; id: number; yes: boolean }
   | { k: 'break'; founder: string; id: number }
-  | { k: 'dismiss'; founder: string; post: Post };
+  | { k: 'dismiss'; founder: string; post: Post }
+  | { k: 'aim'; founder: string; war: number; aim: number; town: number };
 /** A player without a living people takes up a leaderless one. */
 export interface ClaimInput { k: 'claim'; founder: string; civ: number; byName?: string }
 /** A pilgrim's offering at a settlement (anyone without a living people, once a day; the server checks). */

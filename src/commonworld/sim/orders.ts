@@ -19,7 +19,7 @@ export const PRI = ['grow', 'build', 'learn', 'army', 'faith'] as const;
 export const STANCES = ['friend', 'wary', 'rival', 'target'] as const;
 
 export function defaultOrders(): Orders {
-  return { tax: 1, pri: [2, 2, 2, 2, 2], settle: 1, dir: -1, queue: [], stance: [], army: 1, bold: 0 };
+  return { tax: 1, pri: [2, 2, 2, 2, 2], settle: 1, dir: -1, queue: [], stance: [], army: 1, bold: 0, war: 0 };
 }
 
 /** No player rules this people: it defends itself but starts nothing, and can be claimed. */
@@ -81,6 +81,8 @@ export function setOrders(w: World, c: Civ, o: Partial<Orders>): void {
   if (army !== null) d.army = army;
   const bold = int(o.bold, 0, 1);
   if (bold !== null) d.bold = bold;
+  const war = int(o.war, 0, 3);
+  if (war !== null) d.war = war;
   c.seen = w.tick;
 }
 

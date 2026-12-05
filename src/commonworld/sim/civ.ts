@@ -8,7 +8,7 @@ import {
 } from './types';
 import { B, BIOMES, R, RES_FOOD, RES_MAT, isLand } from './worldgen';
 
-const freshOrders = () => ({ tax: 1, pri: [2, 2, 2, 2, 2], settle: 1, dir: -1, queue: [], stance: [], army: 1, bold: 0 });
+const freshOrders = () => ({ tax: 1, pri: [2, 2, 2, 2, 2], settle: 1, dir: -1, queue: [], stance: [], army: 1, bold: 0, war: 0 });
 
 export const TIER_POP = [0, 300, 1500, 6000, 20000];
 export const TIER_R = [1, 2, 2, 3, 3];

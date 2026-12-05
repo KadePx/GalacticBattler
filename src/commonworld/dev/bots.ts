@@ -26,8 +26,8 @@ const VALS: Record<Bent, string[]> = {
 
 export function botOrders(b: Bent): Partial<Orders> {
   if (b === 'builder') return { tax: 1, pri: [3, 4, 2, 1, 2], settle: 1, army: 1 };
-  if (b === 'warrior') return { tax: 2, pri: [2, 1, 1, 4, 1], settle: 2, army: 2, bold: 1 };
-  if (b === 'trader') return { tax: 0, pri: [3, 3, 2, 1, 1], settle: 2, army: 0 };
+  if (b === 'warrior') return { tax: 2, pri: [2, 1, 1, 4, 1], settle: 2, army: 2, bold: 1, war: 2 };
+  if (b === 'trader') return { tax: 0, pri: [3, 3, 2, 1, 1], settle: 2, army: 0, war: 1 };
   if (b === 'scholar') return { tax: 1, pri: [2, 2, 4, 1, 2], settle: 1, army: 1 };
   return {};
 }
@@ -141,6 +141,11 @@ function main(): void {
   console.log(`pacts in force ${w.pacts.length} (${['nap', 'ally', 'trade', 'tribute', 'border'].map((k) => `${k} ${w.pacts.filter((p) => p.k === k).length}`).join(', ')}); offers open ${w.offers.length}`);
   const show = ['treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'ally', 'marriage', 'court_new', 'court_died', 'plot_end', 'coup', 'embezzle', 'regency', 'found_civ', 'claimed', 'join', 'secede', 'crisis', 'collapse', 'revival', 'civ_fall', 'war', 'conquest', 'peace', 'tribute', 'famine', 'revolt', 'omen'];
   console.log(show.map((k) => `${k} ${kinds.get(k) ?? 0}`).join(', '));
+  const done = w.wars.filter((x) => x.end >= 0);
+  const res = new Map<string, number>();
+  for (const x of done) res.set(x.result, (res.get(x.result) ?? 0) + 1);
+  const dur = done.map((x) => (x.end - x.start) / 12).sort((p, q) => p - q);
+  console.log(`wars ${w.wars.length}: ${[...res].map(([k, v]) => `${k} ${v}`).join(', ')}; years p50 ${(dur[dur.length >> 1] ?? 0).toFixed(1)} p90 ${(dur[Math.floor(dur.length * 0.9)] ?? 0).toFixed(1)}; battles ${kinds.get('battle') ?? 0}, raids ${kinds.get('raid') ?? 0}, conquests ${kinds.get('conquest') ?? 0}, razed ${kinds.get('razed') ?? 0}, ceded ${kinds.get('cede') ?? 0}; no-battle wars ${done.filter((x) => x.battles === 0).length}`);
   const live = w.civs.filter((c) => c.died < 0);
   const GN = ['grain', 'timber', 'stone', 'metal', 'horses', 'luxuries'];
   console.log('goods (met %, short peoples, traded, price): ' + GN.map((g, i) => `${g} ${Math.round((100 * live.reduce((a, c) => a + c.sat[i], 0)) / live.length)}% ${live.filter((c) => c.sat[i] < 0.5).length} ${Math.round(live.reduce((a, c) => a + Math.max(0, c.trade[i]), 0))} @${w.price[i]}`).join(' | '));

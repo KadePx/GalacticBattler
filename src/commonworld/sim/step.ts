@@ -27,6 +27,7 @@ import { considerPeace, considerWar, monthlyArmy, monthlyWar } from './war';
 import { isLand } from './worldgen';
 import { buildFx, luxFx, yearlyGoods } from './goods';
 import { yearlyTreaties } from './treaty';
+import { monthlyCampaign } from './campaign';
 import { available } from './techs';
 import { claim, mayFound, passive, ruled, share, taxFx, yearlyIdle } from './orders';
 
@@ -88,6 +89,7 @@ export function step(w: World, inputs: Input[] = []): void {
     if (s.died < 0) monthly(w, s);
   }
   monthlyWar(w);
+  monthlyCampaign(w);
   for (let k = 0; k < n; k++) {
     const s = w.setts[k];
     if (s.died < 0 && s.id % TICKS_PER_YEAR === month) settYearly(w, s);

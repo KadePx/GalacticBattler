@@ -717,6 +717,13 @@ export class WorldHost {
       case 'break':
         inp = { k: 'break', founder: f, id: int(a.id) };
         break;
+      case 'dismiss':
+        if (!['general', 'steward', 'priest'].includes(a.post as string)) return json({ error: 'bad request' }, 400);
+        inp = { k: 'dismiss', founder: f, post: a.post as 'general' };
+        break;
+      case 'aim':
+        inp = { k: 'aim', founder: f, war: int(a.war), aim: int(a.aim), town: int(a.town) };
+        break;
       case 'orders':
         if (!a.ord || typeof a.ord !== 'object' || JSON.stringify(a.ord).length > 1500) return json({ error: 'bad orders' }, 400);
         inp = { k: 'orders', founder: f, ord: a.ord as Partial<Orders> };

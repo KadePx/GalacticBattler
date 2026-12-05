@@ -15,10 +15,11 @@ import { endWar } from './war';
 import { setOrders } from './orders';
 import { breakPact, propose, settle } from './treaty';
 import { POSTS, courtier, dismiss, resolveCourt } from './court';
+import { setAim } from './campaign';
 
 export const INF_TICKS = 96; // ticks per point of influence (3 a day at a year an hour)
 export const INF_CAP = 9;
-export const COST = { edict: 2, omen: 1, name: 1, gift: 2, propose: 3, orders: 0, seen: 0, treat: 1, answer: 0, break: 0, dismiss: 1 } as const;
+export const COST = { edict: 2, omen: 1, name: 1, gift: 2, propose: 3, orders: 0, seen: 0, treat: 1, answer: 0, break: 0, dismiss: 1, aim: 0 } as const;
 export const EDICT_YEARS = 40;
 export const OMEN_TICKS = 576; // how long an omen waits for its founder (48 years: two real days)
 export const PROTECT_MAX_YEARS = 120; // protection can last this long while a people is small
@@ -143,6 +144,7 @@ export function applyAct(w: World, inp: ActInput): void {
     return;
   }
   if (inp.k === 'break') { breakPact(w, c, inp.id); return; }
+  if (inp.k === 'aim') { setAim(w, c, inp.war, inp.aim, inp.town); return; }
   if (inp.k === 'dismiss') { if ((POSTS as string[]).includes(inp.post) && courtier(c, inp.post) && spend(w, c, COST.dismiss)) dismiss(w, c, inp.post); return; }
   if (inp.k === 'edict') {
     if (!(EDICTS as readonly string[]).includes(inp.edict) || !spend(w, c, COST.edict)) return;

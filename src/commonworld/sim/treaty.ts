@@ -86,7 +86,8 @@ export function propose(w: World, from: Civ, toId: number, k: Offer['k'], terms:
   if (!t) return;
   if (w.offers.some((o) => o.from === from.id && o.to === to.id && o.k === k)) return;
   if (w.offers.filter((o) => o.from === from.id).length >= 8) return;
-  const o: Offer = { id: w.offerN++, from: from.id, to: to.id, k, t: w.tick, due: w.tick + OFFER_TICKS, terms: t };
+  // An offer of peace cannot wait two days while the fighting goes on: six years, then the ruler answers.
+  const o: Offer = { id: w.offerN++, from: from.id, to: to.id, k, t: w.tick, due: w.tick + (k === 'peace' ? 6 * Y : OFFER_TICKS), terms: t };
   if (note) o.note = note.slice(0, 140);
   w.offers.push(o);
   ev(w, { k: 'treaty_offer', a: from.id, b: to.id, x: k, n: o.id });
