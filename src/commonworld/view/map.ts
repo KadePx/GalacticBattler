@@ -13,6 +13,8 @@ export type Mode = 'political' | 'diplomacy' | 'trade' | 'faith' | 'population' 
 export type Stance = 'self' | 'ally' | 'pact' | 'peace' | 'war' | 'vassal' | 'lord';
 const STANCE_COLOR: Record<Stance, string> = { self: 'rgba(124,140,255,0.6)', ally: 'rgba(110,200,110,0.5)', pact: 'rgba(90,190,200,0.45)', peace: 'rgba(170,170,190,0.28)', war: 'rgba(225,70,55,0.55)', vassal: 'rgba(170,150,255,0.5)', lord: 'rgba(235,90,200,0.6)' };
 
+export interface ArmyView { tile: number; hue: number; n: number; goal: number; mine: boolean }
+
 export interface MapState {
   owner: Int16Array;
   setts: SettView[];
@@ -24,6 +26,7 @@ export interface MapState {
   routes: [number, number, boolean][]; // tile pairs, by sea
   battles: number[]; // tiles of recent battles
   sieges: number[]; // tiles under siege
+  armies: ArmyView[]; // armies in the field (live view only)
   stance: Map<number, Stance>; // how each civ stands with the selected one (diplomacy mode)
   mode: Mode;
   selCiv: number;
@@ -363,6 +366,18 @@ export class MapView {
         .stroke({ width: 3.4 * k, color: 0x0a0d14 })
         .moveTo(x - r, y - r).lineTo(x + r, y + r).moveTo(x + r, y - r).lineTo(x - r, y + r)
         .stroke({ width: 1.8 * k, color: 0xff6a4d });
+    }
+    for (const a of st.armies) {
+      // An army: a pennant in its people's colour, with a thin line to where it is marching.
+      const [cx, cy] = tileCenter(w.W, a.tile, HEX);
+      const col = civHex(a.hue, 50);
+      if (a.goal >= 0 && a.goal !== a.tile) {
+        const [gx, gy] = tileCenter(w.W, a.goal, HEX);
+        g.moveTo(cx, cy).lineTo(gx, gy).stroke({ width: 1.6 * k, color: col, alpha: 0.55 });
+      }
+      const s = (5 + Math.min(5, Math.sqrt(a.n) / 12)) * k;
+      g.poly([cx, cy - s, cx + s, cy, cx, cy + s, cx - s, cy]).fill({ color: col }).stroke({ width: (a.mine ? 2.4 : 1.4) * k, color: a.mine ? 0xffffff : 0x0a0d14 });
+      g.moveTo(cx - s * 0.45, cy - s * 0.45).lineTo(cx + s * 0.45, cy + s * 0.45).moveTo(cx + s * 0.45, cy - s * 0.45).lineTo(cx - s * 0.45, cy + s * 0.45).stroke({ width: 1.2 * k, color: 0xffffff, alpha: 0.9 });
     }
     for (const tile of st.wonders) {
       // A wonder: a bright four-pointed star with a dark edge.

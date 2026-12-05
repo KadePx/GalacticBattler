@@ -11,7 +11,8 @@ import { TICKS_PER_YEAR, type Civ, type Edict, type Omen, type World } from '../
 import { banner, esc, fmt } from './panels';
 import { civColor } from './map';
 import { REFOUND_YEARS, mayFound, passive } from '../sim/orders';
-import { realmHtml } from './realm';
+import { realmHtml, shownOrders } from './realm';
+import { warHtml } from './warroom';
 import { marketHtml } from './market';
 import { POST_NAME, courtHtml, personHtml } from './court';
 import { diploHtml, emptyForm, type DipForm } from './diplo';
@@ -130,7 +131,7 @@ function riversOf(w: World, civ: number): number[] {
 }
 
 /** Tabs of the council. More arrive with later systems. */
-export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm'], ['market', 'Market'], ['diplo', 'Diplomacy'], ['court', 'Court']];
+export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm'], ['market', 'Market'], ['diplo', 'Diplomacy'], ['war', 'War'], ['court', 'Court']];
 
 /** For a visitor with no living people: found a new one, or take up a leaderless one. */
 export function joinHtml(w: World, me: string, msPerTick: number): string {
@@ -176,10 +177,11 @@ export function councilHtml(w: World, civ: number, msPerTick: number, queued: Qu
   for (const r of riversOf(w, civ)) if (nameable(w, c, 'river', r)) nameRow('river', r, w.rivers[r].name ? `the ${w.rivers[r].name}` : 'An unnamed river', 'river');
 
   const head = `<div class="civhead">${banner(c, 56)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub">Your people · ${yearOf(w.tick) - yearOf(c.born)} years old${c.protectedUntil > w.tick ? ' · under protection' : ''}</div></div></div>
-    <div class="tabs">${COUNCIL_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-ctab="${k}">${l}${(k === 'council' && omens.length) || (k === 'diplo' && w.offers.some((o) => o.to === civ)) ? '<span class="badge">!</span>' : ''}</button>`).join('')}</div>`;
+    <div class="tabs">${COUNCIL_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-ctab="${k}">${l}${(k === 'council' && omens.length) || (k === 'diplo' && w.offers.some((o) => o.to === civ)) || (k === 'war' && w.wars.some((x) => x.end < 0 && [x.atk, x.def, ...x.atkAllies, ...x.defAllies].includes(civ))) ? '<span class="badge">!</span>' : ''}</button>`).join('')}</div>`;
   if (tab === 'realm') return head + realmHtml(w, c, pendingOrd);
   if (tab === 'market') return head + marketHtml(w, c);
   if (tab === 'court') return head + courtHtml(w, c);
+  if (tab === 'war') return head + warHtml(w, c, shownOrders(c, pendingOrd));
   if (tab === 'diplo') return head + diploHtml(w, c, dip, msPerTick, realTime, { treats: queued.filter((q) => q.treat).map((q) => q.treat!), answers: new Set(queued.filter((q) => q.answer !== undefined).map((q) => q.answer!)) });
   return `${head}
     ${fareHtml(w, c)}
@@ -198,7 +200,7 @@ const DIGEST_KINDS = new Set([
   'found_sett', 'tier_up', 'famine', 'revolt', 'secede', 'abandon', 'capital_move', 'civ_fall', 'tech', 'war', 'conquest', 'peace', 'crisis', 'claim_war',
   'new_dynasty', 'succession', 'great_born', 'monument', 'plague_reach', 'ally', 'pact', 'gift', 'proposal', 'proposal_refused', 'omen_claim', 'omen_war',
   'omen_sign', 'faith_found', 'convert', 'schism', 'wonder', 'wonder_beaten', 'quake', 'eruption', 'fire', 'tsunami', 'collapse', 'revival', 'defect', 'contact',
-  'pilgrims', 'omen', 'tribute', 'tribute_end', 'era', 'era_end', 'marriage', 'regency', 'regency_end', 'usurp', 'cede', 'refugees', 'claimed', 'join', 'treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'court_new', 'court_died', 'court_out', 'plot_end', 'coup', 'embezzle', 'heir_shines',
+  'pilgrims', 'omen', 'tribute', 'tribute_end', 'era', 'era_end', 'marriage', 'regency', 'regency_end', 'usurp', 'cede', 'refugees', 'claimed', 'join', 'treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'raid', 'court_new', 'court_died', 'court_out', 'plot_end', 'coup', 'embezzle', 'heir_shines',
 ]);
 const WORLD_KINDS = new Set(['age', 'civ_fall', 'found_civ', 'wonder', 'faith_found', 'schism', 'collapse', 'revival', 'war', 'plague_start', 'eruption', 'climate', 'climate_end']);
 

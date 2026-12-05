@@ -387,6 +387,9 @@ export function line(w: World, e: Ev, idx: number): Line {
     case 'heir_shines':
       text = `${e.x}, heir of ${P(e.a)}, was spoken of everywhere as the ablest of their generation.`;
       break;
+    case 'raid':
+      text = `${Pc(e.a)} raided ${T(e.s)} and carried off ${fmt(e.n ?? 0)} coin's worth of plunder from ${P(e.b)}.`;
+      break;
     case 'claimed':
       text = `${Pc(e.a)} found a leader${e.x ? ` in ${e.x}` : ''} and took up their story again.`;
       break;

@@ -21,7 +21,7 @@ import { NOTES_ID, notesHtml } from './view/notes';
 import { Founding, type Pending } from './view/founding';
 import { SIM_V } from './sim/types';
 import { legendFull } from './view/legend';
-import { MapView, civColor, type MapState, type Mode, type Stance } from './view/map';
+import { MapView, civColor, type ArmyView, type MapState, type Mode, type Stance } from './view/map';
 import { banner, chronHtml, civHtml, esc, fmt, inspectHtml, peoplesHtml, techHtml, type Ctx } from './view/panels';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -96,7 +96,7 @@ const shownYear = () => viewYear ?? lastYear();
 
 interface View {
   owner: Int16Array; setts: SettView[]; ruins: number[]; monuments: number[]; wonders: number[]; capitals: Set<number>;
-  routes: [number, number, boolean][]; battles: number[]; sieges: number[];
+  routes: [number, number, boolean][]; battles: number[]; sieges: number[]; armies: ArmyView[];
 }
 let viewCache: { key: string; v: View } | null = null;
 
@@ -117,6 +117,7 @@ function view(): View {
       routes: frameRoutes(w, null),
       battles: recentBattles(until),
       sieges: w.setts.filter((s) => s.died < 0 && s.siege > 0).map((s) => s.tile),
+      armies: w.armies.map((a) => ({ tile: a.tile, hue: w.civs[a.civ].hue, n: a.n, goal: a.goal >= 0 && w.setts[a.goal] ? w.setts[a.goal].tile : -1, mine: a.civ === myCiv })),
     };
   } else {
     const f = hist.frameAt(year);
@@ -140,6 +141,7 @@ function view(): View {
       routes: frameRoutes(w, f),
       battles: recentBattles(until),
       sieges: [],
+      armies: [],
     };
   }
   viewCache = { key, v };
@@ -452,7 +454,7 @@ function handlePanelClick(e: MouseEvent): void {
   const t = e.target as HTMLElement;
   // A breakdown opens and closes itself; it should not also follow the row it sits in.
   if (t.closest('details.whyd') && !t.closest('a,button')) { e.stopPropagation(); return; }
-  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],[data-dform],[data-treat],[data-answer],[data-break],[data-dismiss],#cmajor,#cmore,#ix');
+  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],[data-dform],[data-treat],[data-answer],[data-break],[data-dismiss],[data-aim],#cmajor,#cmore,#ix');
   if (!el) return;
   e.preventDefault();
   if (founderClick(el)) return;
@@ -775,6 +777,11 @@ function founderClick(el: HTMLElement): boolean {
     if (breakArm !== id) { breakArm = id; toast('<b>End this agreement?</b> Going back on your word costs your good name. Tap End again to confirm.', 6000); setTimeout(() => { if (breakArm === id) breakArm = -1; }, 6000); return true; }
     breakArm = -1;
     void act({ k: 'break', id }, { label: 'word that the agreement is ended', cost: 0 });
+    return true;
+  }
+  if (d.aim) {
+    const [war, aim, town] = d.aim.split(':').map(Number);
+    void act({ k: 'aim', war, aim, town }, { label: 'your orders to the army', cost: 0 });
     return true;
   }
   if (d.dismiss) { void act({ k: 'dismiss', post: d.dismiss }, { label: 'word to the court', cost: 1 }); return true; }
