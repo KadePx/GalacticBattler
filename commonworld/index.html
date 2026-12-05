@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="herald">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0e1b33" />
+    <meta name="theme-color" content="#0a1224" />
     <title>Commonworld – A Shared Idle Civilization That Lives On Its Own</title>
     <meta name="description" content="Commonworld is a free shared idle civilization game in your browser. Found your people once, then come back to read the signs, issue edicts and watch five years of history pass every hour." />
     <link rel="canonical" href="https://itskade.space/commonworld/" />
@@ -21,11 +21,7 @@
     <link rel="icon" type="image/svg+xml" href="/commonworld/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Grandstander:wght@600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Grenze+Gotisch:wght@500;700;800&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
-    <script>
-      // The look is chosen before the page paints: ?theme=table, day or herald, else the last choice.
-      try { var t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('cw.theme'); if (t === 'day' || t === 'herald' || t === 'lagoon') document.documentElement.dataset.theme = t; } catch (e) {}
-    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Grenze+Gotisch:wght@500;700;800&display=swap" rel="stylesheet" />
     <style>
       /* Theme: the game table. The world is a board; the interface is its pieces: die-cut boards
          with an ink outline and a hard shadow, tokens that press, cards for questions. */
@@ -588,96 +584,25 @@
       .gold-t { color: #ffd166; } .dark-t { color: #b9a7ff; }
       ::-webkit-scrollbar-thumb { background: var(--board2); border: 2px solid var(--edge); }
 
-      /* ---- Second look: the paper atlas, by daylight. Light sheets of cut paper stacked on the map.
-         Where the game table draws ink outlines, this draws the pale edge of a sheet. ---- */
-      :root[data-theme='day'] {
-        --board: #f4f7fc; /* cloud: a sheet of paper */
-        --board2: #ffffff; /* a sheet on top of it */
-        --edge: #c3cfea; /* the cut edge of a sheet */
-        --surface: var(--board);
-        --solid: #e6ecf8; /* a window cut into the sheet */
-        --raise: rgba(29, 36, 64, 0.05);
-        --raise2: rgba(29, 36, 64, 0.1);
-        --line: rgba(29, 36, 64, 0.12);
-        --line2: rgba(29, 36, 64, 0.28);
-        --ink: #1d2440;
-        --dim: #4a5676;
-        --faint: #7682a4;
-        --accent: #2f5bff; /* cobalt: what you can do */
-        --accent2: #0c8f86; /* sea green: links and what is chosen */
-        --accentInk: #ffffff;
-        --accentSoft: rgba(47, 91, 255, 0.1);
-        --good: #12864a;
-        --bad: #cf3a2c;
-        --red: #cf3a2c;
-        --display: 'Bricolage Grotesque', Figtree, system-ui, sans-serif;
-        --r: 20px;
-        --shadow: 0 4px 0 #aebce0, 0 9px 0 rgba(8, 16, 40, 0.35);
-      }
-      [data-theme='day'] #loading { color: #c9d4ee; }
-      [data-theme='day'] .panel { border-color: #ffffff; }
-      [data-theme='day'] #tip, [data-theme='day'] .tipbox { color: var(--ink); box-shadow: 0 3px 0 #aebce0; }
-      [data-theme='day'] .btn, [data-theme='day'] .icon, [data-theme='day'] .chipbtn, [data-theme='day'] .seg button, [data-theme='day'] .step button, [data-theme='day'] .tabs button, [data-theme='day'] #notespill { border-radius: 999px; color: var(--ink); }
-      [data-theme='day'] .step button, [data-theme='day'] .icon { border-radius: 50%; }
-      [data-theme='day'] .btn:hover, [data-theme='day'] .icon:hover, [data-theme='day'] .chipbtn:hover, [data-theme='day'] .seg button:hover:not(.on), [data-theme='day'] .ochoice:not(:disabled):hover, [data-theme='day'] .spot:hover, [data-theme='day'] .val:hover, [data-theme='day'] .tchip:hover { background: #e3ebff; color: var(--ink); }
-      [data-theme='day'] .btn.gold, [data-theme='day'] .seg button.on, [data-theme='day'] .tabs button.on, [data-theme='day'] #next .cb .btn.on, [data-theme='day'] #nextpill { background: var(--accent); color: #fff; border-color: #1d3fd0; box-shadow: 0 3px 0 #1d3fd0; }
-      [data-theme='day'] .btn.gold:hover, [data-theme='day'] #nextpill:hover { background: #4a71ff; color: #fff; }
-      [data-theme='day'] .btn.on, [data-theme='day'] .chipbtn.on, [data-theme='day'] #modes .btn.on { background: var(--accent2); color: #fff; border-color: #086b64; box-shadow: 0 3px 0 #086b64; }
-      [data-theme='day'] #modes .btn { color: var(--dim); }
-      [data-theme='day'] #modes .btn.on { box-shadow: 0 2px 0 #086b64; }
-      [data-theme='day'] #live.on { background: var(--good); color: #fff; border-color: #0b6335; box-shadow: 0 3px 0 #0b6335; }
-      [data-theme='day'] .btn.mine, [data-theme='day'] #dock .btn:not(.gold):not(.mine) { background: var(--board2); color: var(--ink); }
-      [data-theme='day'] #dock .btn { box-shadow: 0 4px 0 #aebce0, 0 8px 0 rgba(8, 16, 40, 0.3); }
-      [data-theme='day'] #dock .btn:active { transform: translateY(4px); box-shadow: 0 0 0 #aebce0, 0 3px 0 rgba(8, 16, 40, 0.3); }
-      [data-theme='day'] .badge { color: #fff; border-color: #fff; }
-      [data-theme='day'] .tabs .badge { background: var(--accent2); color: #fff; }
-      [data-theme='day'] .tabs button.on .badge { background: #fff; color: var(--accent); }
-      [data-theme='day'] h3::before { clip-path: none; border-radius: 50%; width: 12px; height: 12px; background: #fff; border: 4px solid var(--accent); box-sizing: border-box; }
-      [data-theme='day'] #top .brand::before, [data-theme='day'] #welcome .mark { clip-path: none; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent); }
-      [data-theme='day'] .omen { border-color: var(--edge); border-top-color: var(--accent); box-shadow: 0 4px 0 #aebce0; border-radius: 18px; }
-      [data-theme='day'] .ochoice, [data-theme='day'] .spot, [data-theme='day'] .val { background: var(--board2); border-radius: 16px; }
-      [data-theme='day'] .spot.on, [data-theme='day'] .val.on, [data-theme='day'] .ochoice.on { background: #e9eeff; border-color: var(--accent); }
-      [data-theme='day'] .spot .num, [data-theme='day'] #next .wn, [data-theme='day'] #next .pick.p2 { clip-path: none; border-radius: 50%; width: 26px; height: 26px; color: #fff; }
-      [data-theme='day'] #next .wn { width: 20px; height: 20px; }
-      [data-theme='day'] .tchip { background: var(--board2); }
-      [data-theme='day'] .tchip.known, [data-theme='day'] .tkey .k.known { background: rgba(12, 143, 134, 0.14); border-color: rgba(12, 143, 134, 0.6); }
-      [data-theme='day'] .tchip.study small { color: #0a6fa8; }
-      [data-theme='day'] .tchip.sel { color: #fff; }
-      [data-theme='day'] .pips5 i { clip-path: none; border-radius: 50%; width: 12px; height: 12px; background: #d5ddf0; }
-      [data-theme='day'] .pips5 i.on { background: var(--accent2); }
-      [data-theme='day'] #track .knob { clip-path: none; border-radius: 50%; width: 22px; height: 22px; top: 13px; background: var(--accent); border: 3px solid #fff; box-shadow: 0 2px 0 #aebce0; }
-      [data-theme='day'] #track .fill { background: var(--accent2); }
-      [data-theme='day'] #notespill.unread::before { clip-path: none; border-radius: 50%; }
-      [data-theme='day'] #toast { border-color: #fff; border-top-color: var(--accent2); }
-      [data-theme='day'] #digest, [data-theme='day'] #welcome, [data-theme='day'] #next:not(.side) { background: rgba(8, 16, 40, 0.55); }
-      [data-theme='day'] .gold-t { color: #a8700a; } [data-theme='day'] .dark-t { color: #5b45c9; }
-      [data-theme='day'] .swatch { box-shadow: inset 0 0 0 1px rgba(29, 36, 64, 0.2); }
-      [data-theme='day'] .swatch.on { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); }
-      [data-theme='day'] .lg i { box-shadow: inset 0 0 0 1px rgba(29, 36, 64, 0.2); }
-      [data-theme='day'] ::-webkit-scrollbar-thumb { background: #c3cfea; border-color: var(--board); }
-      /* Names of peoples are coloured for a dark map; on paper they need more ink. */
-      [data-theme='day'] .panel a[style*='color'], [data-theme='day'] .panel span[style*='color:hsla'], [data-theme='day'] .panel span[style*='color: hsla'] { filter: brightness(0.55) saturate(1.5); }
-      [data-theme='day'] #tip span[style*='color'] { filter: brightness(0.55) saturate(1.5); }
-
-      /* ---- Third look: the herald's hall. Every people here flies a banner, so the interface is cut
-         from the same cloth: plum hangings with a stitched border, shields for marks, buttons with
+      /* ---- The herald's hall. Every people here flies a banner, so the interface is cut
+         from the same cloth: azure hangings with a stitched border, shields for marks, buttons with
          clipped corners like tabards, tabs that hang like pennants. ---- */
       :root[data-theme='herald'] {
-        --bg: #140b1c;
-        --board: #33203f; /* murrey: the hanging */
-        --board2: #452c55;
-        --edge: #150a1d;
+        --bg: #0a1224;
+        --board: #1d3270; /* azure: the hanging */
+        --board2: #2a4590;
+        --edge: #0a1330;
         --surface: var(--board);
-        --solid: #271733;
+        --solid: #152552;
         --raise: rgba(255, 255, 255, 0.06);
         --raise2: rgba(255, 255, 255, 0.12);
-        --line: rgba(233, 214, 255, 0.14);
-        --line2: rgba(233, 214, 255, 0.3);
-        --ink: #f6eefb; /* argent */
-        --dim: #cbbbd8;
-        --faint: #9a88ab;
+        --line: rgba(206, 224, 255, 0.15);
+        --line2: rgba(206, 224, 255, 0.32);
+        --ink: #f2f6ff; /* argent */
+        --dim: #bccbec;
+        --faint: #8497c4;
         --accent: #a5ec6a; /* vert: what you can do */
-        --accent2: #7fc8ff; /* azure: links and what is chosen */
+        --accent2: #a6dcff; /* sky: links and what is chosen */
         --accentInk: #12260a;
         --accentSoft: rgba(165, 236, 106, 0.14);
         --good: #a5ec6a;
@@ -689,7 +614,7 @@
         --r: 6px;
         --shadow: 0 6px 0 var(--edge);
       }
-      [data-theme='herald'] .panel { box-shadow: inset 0 0 0 3px var(--board), inset 0 0 0 4px rgba(233, 214, 255, 0.28), var(--shadow); }
+      [data-theme='herald'] .panel { box-shadow: inset 0 0 0 3px var(--board), inset 0 0 0 4px rgba(206, 224, 255, 0.3), var(--shadow); }
       [data-theme='herald'] #top .brand, [data-theme='herald'] #year, [data-theme='herald'] .civhead .nm, [data-theme='herald'] #drawer .dh .t, [data-theme='herald'] h3, [data-theme='herald'] .omen .ot, [data-theme='herald'] #welcome h2, [data-theme='herald'] #next h2, [data-theme='herald'] #digest .dt, [data-theme='herald'] #found .fh .t, [data-theme='herald'] #inspect .h { letter-spacing: 0.01em; }
       [data-theme='herald'] #top .brand { font-size: 19px; }
       [data-theme='herald'] #year { font-size: 18px; }
@@ -702,15 +627,15 @@
       [data-theme='herald'] .btn, [data-theme='herald'] .icon, [data-theme='herald'] .chipbtn, [data-theme='herald'] .seg button, [data-theme='herald'] .step button, [data-theme='herald'] #notespill, [data-theme='herald'] #nextpill, [data-theme='herald'] .ochoice, [data-theme='herald'] .spot, [data-theme='herald'] .val {
         border-radius: 0; clip-path: var(--cut); box-shadow: none; border: 0; border-bottom: 4px solid var(--edge); background: var(--board2); }
       [data-theme='herald'] .btn:not(:disabled):active, [data-theme='herald'] .icon:active, [data-theme='herald'] .chipbtn:not(:disabled):active, [data-theme='herald'] .seg button:active, [data-theme='herald'] .step button:not(:disabled):active, [data-theme='herald'] .ochoice:not(:disabled):active, [data-theme='herald'] .spot:active, [data-theme='herald'] .val:active, [data-theme='herald'] #dock .btn:active { transform: translateY(2px); box-shadow: none; filter: brightness(0.92); }
-      [data-theme='herald'] .btn:hover, [data-theme='herald'] .icon:hover, [data-theme='herald'] .chipbtn:hover, [data-theme='herald'] .seg button:hover:not(.on), [data-theme='herald'] .ochoice:not(:disabled):hover, [data-theme='herald'] .spot:hover, [data-theme='herald'] .val:hover, [data-theme='herald'] .tchip:hover { background: #57396b; }
+      [data-theme='herald'] .btn:hover, [data-theme='herald'] .icon:hover, [data-theme='herald'] .chipbtn:hover, [data-theme='herald'] .seg button:hover:not(.on), [data-theme='herald'] .ochoice:not(:disabled):hover, [data-theme='herald'] .spot:hover, [data-theme='herald'] .val:hover, [data-theme='herald'] .tchip:hover { background: #3757ad; }
       [data-theme='herald'] .btn.gold, [data-theme='herald'] .seg button.on, [data-theme='herald'] #next .cb .btn.on, [data-theme='herald'] #nextpill { background: var(--accent); color: var(--accentInk); border-bottom-color: #4f8a24; }
       [data-theme='herald'] .btn.gold:hover, [data-theme='herald'] #nextpill:hover { background: #bdf58c; color: var(--accentInk); }
-      [data-theme='herald'] .btn.on, [data-theme='herald'] .chipbtn.on, [data-theme='herald'] #modes .btn.on { background: var(--accent2); color: #06203a; border-bottom: 4px solid #3a7fb5; box-shadow: none; }
+      [data-theme='herald'] .btn.on, [data-theme='herald'] .chipbtn.on, [data-theme='herald'] #modes .btn.on { background: var(--accent2); color: #06203a; border-bottom: 4px solid #5b9fd0; box-shadow: none; }
       [data-theme='herald'] #modes .btn { clip-path: var(--cut); border: 0; border-bottom: 4px solid transparent; height: 32px; }
       [data-theme='herald'] #live.on { background: var(--good); color: var(--accentInk); border-bottom-color: #4f8a24; }
       [data-theme='herald'] .btn.mine, [data-theme='herald'] #dock .btn:not(.gold):not(.mine) { background: var(--board2); }
       [data-theme='herald'] #dock .btn { box-shadow: none; height: 40px; }
-      [data-theme='herald'] .spot.on, [data-theme='herald'] .val.on, [data-theme='herald'] .ochoice.on { background: #3f5230; border-bottom-color: var(--accent); }
+      [data-theme='herald'] .spot.on, [data-theme='herald'] .val.on, [data-theme='herald'] .ochoice.on { background: #2c5a4a; border-bottom-color: var(--accent); }
       [data-theme='herald'] .spot .num, [data-theme='herald'] #next .wn { width: 24px; height: 28px; padding-bottom: 5px; }
       /* Tabs hang from the rail like pennants. */
       [data-theme='herald'] .tabs { border-top: 3px solid var(--edge); padding: 0 2px 8px; gap: 5px; }
@@ -718,121 +643,19 @@
       [data-theme='herald'] .tabs button.on { background: var(--accent); color: var(--accentInk); }
       [data-theme='herald'] .tabs button:active { transform: none; }
       [data-theme='herald'] .tabs .badge { width: 16px; height: 16px; font-size: 10px; }
-      [data-theme='herald'] .omen { border-radius: 6px; box-shadow: inset 0 0 0 3px var(--board2), inset 0 0 0 4px rgba(233, 214, 255, 0.22), 0 4px 0 var(--edge); }
+      [data-theme='herald'] .omen { border-radius: 6px; box-shadow: inset 0 0 0 3px var(--board2), inset 0 0 0 4px rgba(206, 224, 255, 0.24), 0 4px 0 var(--edge); }
       [data-theme='herald'] .stat, [data-theme='herald'] .tdetail, [data-theme='herald'] .summary, [data-theme='herald'] .person, [data-theme='herald'] .dform, [data-theme='herald'] .whybox, [data-theme='herald'] #next .cand, [data-theme='herald'] .hint2, [data-theme='herald'] .warnbox, [data-theme='herald'] .queued, [data-theme='herald'] .oath, [data-theme='herald'] .tchip, [data-theme='herald'] .search, [data-theme='herald'] #found input, [data-theme='herald'] .dform select, [data-theme='herald'] .dform input { border-radius: 4px; }
       [data-theme='herald'] .pips5 i { width: 11px; height: 14px; }
       [data-theme='herald'] #track .knob { width: 22px; height: 26px; top: 10px; }
       [data-theme='herald'] #track .rail, [data-theme='herald'] #track .fill, [data-theme='herald'] .pips i, [data-theme='herald'] .meter, [data-theme='herald'] #next .bar { border-radius: 0; }
       [data-theme='herald'] #notespill, [data-theme='herald'] #nextpill { border-bottom-width: 3px; padding: 5px 12px 3px; }
-      [data-theme='herald'] .tchip.known, [data-theme='herald'] .tkey .k.known { background: rgba(127, 200, 255, 0.16); border-color: rgba(127, 200, 255, 0.6); }
-      [data-theme='herald'] #digest, [data-theme='herald'] #welcome, [data-theme='herald'] #next:not(.side) { background: rgba(14, 6, 20, 0.75); }
+      [data-theme='herald'] .tchip.known, [data-theme='herald'] .tkey .k.known { background: rgba(165, 236, 106, 0.16); border-color: rgba(165, 236, 106, 0.55); }
+      [data-theme='herald'] #digest, [data-theme='herald'] #welcome, [data-theme='herald'] #next:not(.side) { background: rgba(5, 10, 24, 0.75); }
       [data-theme='herald'] ::-webkit-scrollbar-thumb { border-radius: 0; }
       [data-theme='herald'] .omen .btn:not(.gold), [data-theme='herald'] .omen .ochoice { background: var(--board); }
-      [data-theme='herald'] .omen .btn:not(.gold):hover, [data-theme='herald'] .omen .ochoice:not(:disabled):hover { background: #57396b; }
+      [data-theme='herald'] .omen .btn:not(.gold):hover, [data-theme='herald'] .omen .ochoice:not(:disabled):hover { background: #3757ad; }
       @media (min-width: 761px) { [data-theme='herald'] #dock { top: 102px; } }
 
-      /* ---- Fourth look: the lagoon. Nothing has an edge. Every surface is a soft, rounded pebble of
-         sea-coloured jelly with a highlight along its top; buttons are fat pills that squish. ---- */
-      :root[data-theme='lagoon'] {
-        --bg: #062a30;
-        --board: #12555d; /* lagoon */
-        --board2: #1c6f77; /* a pebble resting on it */
-        --edge: #0a3b42; /* the pebble's underside */
-        --surface: var(--board);
-        --solid: #0c4047; /* a pool */
-        --raise: rgba(255, 255, 255, 0.07);
-        --raise2: rgba(255, 255, 255, 0.14);
-        --line: rgba(214, 255, 247, 0.13);
-        --line2: rgba(214, 255, 247, 0.3);
-        --ink: #f3fcf8;
-        --dim: #bfe0dc;
-        --faint: #86b3b1;
-        --accent: #ffa56e; /* peach: what you can do */
-        --accent2: #ffe680; /* lemon: links and what is chosen */
-        --accentInk: #3a1604;
-        --accentSoft: rgba(255, 165, 110, 0.16);
-        --good: #8ff0a4;
-        --bad: #ff8a8a;
-        --red: #ff8a8a;
-        --display: Fredoka, Figtree, ui-rounded, system-ui, sans-serif;
-        --hex: circle(50%); /* bubbles, wherever the table uses a hexagon */
-        --gloss: inset 0 2px 0 rgba(255, 255, 255, 0.22);
-        --r: 26px;
-        --shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 16px 34px -12px rgba(0, 18, 22, 0.75);
-      }
-      [data-theme='lagoon'] .panel { border: 0; }
-      [data-theme='lagoon'] #tip, [data-theme='lagoon'] .tipbox { border: 0; border-radius: 14px; box-shadow: var(--gloss), 0 8px 18px -6px rgba(0, 18, 22, 0.7); }
-      [data-theme='lagoon'] #top .brand, [data-theme='lagoon'] #year, [data-theme='lagoon'] .civhead .nm, [data-theme='lagoon'] h3, [data-theme='lagoon'] .omen .ot { font-weight: 600; }
-      [data-theme='lagoon'] .civhead .nm { font-size: 28px; }
-      [data-theme='lagoon'] h3, [data-theme='lagoon'] #next h3 { font-size: 16px; }
-      [data-theme='lagoon'] h3::before { width: 12px; height: 12px; background: radial-gradient(circle at 35% 30%, #ffd9bf 0 22%, var(--accent) 24%); }
-      [data-theme='lagoon'] #top .brand::before, [data-theme='lagoon'] #welcome .mark { background: radial-gradient(circle at 35% 30%, #fff6c9 0 18%, var(--accent2) 20% 58%, var(--accent) 60%); }
-      [data-theme='lagoon'] #top .brand::before { width: 17px; height: 17px; }
-      [data-theme='lagoon'] #welcome .mark { width: 48px; height: 48px; }
-      /* Pills: no borders, a glossy top, a darker underside. They squish when pressed. */
-      [data-theme='lagoon'] .btn, [data-theme='lagoon'] .icon, [data-theme='lagoon'] .chipbtn, [data-theme='lagoon'] .seg button, [data-theme='lagoon'] .step button, [data-theme='lagoon'] .tabs button, [data-theme='lagoon'] #notespill, [data-theme='lagoon'] #nextpill {
-        border: 0; border-radius: 999px; background: var(--board2); box-shadow: var(--gloss), 0 4px 0 var(--edge); font-family: var(--display); font-weight: 600; transition: transform 0.09s cubic-bezier(0.3, 1.6, 0.6, 1), background 0.12s; }
-      [data-theme='lagoon'] .btn:not(:disabled):active, [data-theme='lagoon'] .icon:active, [data-theme='lagoon'] .chipbtn:not(:disabled):active, [data-theme='lagoon'] .seg button:active, [data-theme='lagoon'] .step button:not(:disabled):active, [data-theme='lagoon'] .tabs button:active, [data-theme='lagoon'] #notespill:active, [data-theme='lagoon'] #nextpill:active, [data-theme='lagoon'] .ochoice:not(:disabled):active, [data-theme='lagoon'] .spot:active, [data-theme='lagoon'] .val:active, [data-theme='lagoon'] #dock .btn:active { transform: scale(0.94); box-shadow: var(--gloss), 0 4px 0 var(--edge); }
-      [data-theme='lagoon'] .btn:hover, [data-theme='lagoon'] .icon:hover, [data-theme='lagoon'] .chipbtn:hover, [data-theme='lagoon'] .seg button:hover:not(.on), [data-theme='lagoon'] .ochoice:not(:disabled):hover, [data-theme='lagoon'] .spot:hover, [data-theme='lagoon'] .val:hover, [data-theme='lagoon'] .tchip:hover { background: #26858e; }
-      [data-theme='lagoon'] .btn { height: 38px; padding: 0 16px; }
-      [data-theme='lagoon'] .btn.sm { height: 30px; padding: 0 12px; box-shadow: var(--gloss), 0 3px 0 var(--edge); }
-      [data-theme='lagoon'] .icon { width: 38px; height: 38px; }
-      [data-theme='lagoon'] .btn.gold, [data-theme='lagoon'] .seg button.on, [data-theme='lagoon'] .tabs button.on, [data-theme='lagoon'] #next .cb .btn.on, [data-theme='lagoon'] #nextpill { background: var(--accent); color: var(--accentInk); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 4px 0 #c96a34; }
-      [data-theme='lagoon'] .btn.gold:hover, [data-theme='lagoon'] #nextpill:hover { background: #ffb98c; color: var(--accentInk); }
-      [data-theme='lagoon'] .btn.on, [data-theme='lagoon'] .chipbtn.on, [data-theme='lagoon'] #modes .btn.on { background: var(--accent2); color: #3a2e00; border: 0; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), 0 3px 0 #c9a93a; }
-      [data-theme='lagoon'] #modes { border-radius: 999px; padding: 6px; }
-      [data-theme='lagoon'] #modes .btn { border: 0; border-radius: 999px; height: 32px; font-family: var(--display); font-weight: 600; }
-      [data-theme='lagoon'] #live.on { background: var(--good); color: #063b14; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 4px 0 #3fa058; }
-      [data-theme='lagoon'] .btn.mine, [data-theme='lagoon'] #dock .btn:not(.gold):not(.mine) { background: var(--board2); }
-      [data-theme='lagoon'] #dock .btn { height: 42px; box-shadow: var(--gloss), 0 5px 0 var(--edge), 0 12px 20px -8px rgba(0, 18, 22, 0.7); }
-      [data-theme='lagoon'] .chip, [data-theme='lagoon'] .tag { border: 0; background: var(--board2); }
-      [data-theme='lagoon'] .badge { border: 0; background: var(--accent2); color: #3a2e00; font-family: var(--display); }
-      [data-theme='lagoon'] .tabs button.on .badge { background: var(--accentInk); color: var(--accent2); }
-      [data-theme='lagoon'] .tabs { gap: 6px; padding-bottom: 8px; }
-      [data-theme='lagoon'] .tabs button { padding: 7px 14px; font-size: 14px; }
-      /* Pebbles inside the lagoon */
-      [data-theme='lagoon'] #drawer .dh, [data-theme='lagoon'] #found .fh, [data-theme='lagoon'] #found .ff { background: none; border-color: var(--line); border-width: 1px; }
-      [data-theme='lagoon'] #found .steps { border-bottom: 1px solid var(--line); }
-      [data-theme='lagoon'] .stat, [data-theme='lagoon'] .tdetail, [data-theme='lagoon'] .summary, [data-theme='lagoon'] .person, [data-theme='lagoon'] .dform, [data-theme='lagoon'] .whybox, [data-theme='lagoon'] #next .cand, [data-theme='lagoon'] .bannerbig, [data-theme='lagoon'] .opt { border: 0; border-radius: 18px; background: var(--solid); box-shadow: inset 0 2px 5px rgba(0, 18, 22, 0.4); }
-      [data-theme='lagoon'] .search, [data-theme='lagoon'] #found input, [data-theme='lagoon'] .nameform input, [data-theme='lagoon'] .dform select, [data-theme='lagoon'] .dform input, [data-theme='lagoon'] #speed { border: 0; border-radius: 999px; background: var(--solid); box-shadow: inset 0 2px 5px rgba(0, 18, 22, 0.45); padding-left: 14px; }
-      [data-theme='lagoon'] .dform select, [data-theme='lagoon'] .dform input { background: var(--board); }
-      [data-theme='lagoon'] .omen { border: 0; border-radius: 22px; background: var(--board2); box-shadow: var(--gloss), 0 6px 0 var(--edge); padding: 16px; position: relative; }
-      [data-theme='lagoon'] .omen::before { content: ''; position: absolute; top: -6px; left: 18px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); box-shadow: 20px 0 0 -2px var(--accent2), 34px 0 0 -4px var(--good); }
-      [data-theme='lagoon'] .ochoice, [data-theme='lagoon'] .spot, [data-theme='lagoon'] .val { border: 0; border-radius: 18px; background: var(--board); box-shadow: var(--gloss), 0 4px 0 var(--edge); transition: transform 0.09s cubic-bezier(0.3, 1.6, 0.6, 1), background 0.12s; }
-      [data-theme='lagoon'] .omen .btn:not(.gold) { background: var(--board); }
-      [data-theme='lagoon'] .spot.on, [data-theme='lagoon'] .val.on, [data-theme='lagoon'] .ochoice.on { background: #2a5b4f; box-shadow: var(--gloss), 0 4px 0 var(--edge), inset 0 0 0 3px var(--accent); }
-      [data-theme='lagoon'] .spot .num, [data-theme='lagoon'] #next .wn { background: var(--accent2); color: #3a2e00; width: 26px; height: 26px; }
-      [data-theme='lagoon'] .spot.on .num { background: var(--accent); color: var(--accentInk); }
-      [data-theme='lagoon'] .tchip { border: 0; border-radius: 12px; background: var(--solid); }
-      [data-theme='lagoon'] .tchip.known, [data-theme='lagoon'] .tkey .k.known { background: rgba(143, 240, 164, 0.2); }
-      [data-theme='lagoon'] .tchip.next, [data-theme='lagoon'] .tkey .k.next { box-shadow: inset 0 0 0 2px var(--accent); }
-      [data-theme='lagoon'] .tchip.sel { background: var(--accent); color: var(--accentInk); }
-      [data-theme='lagoon'] .hint2 { border: 0; border-radius: 18px; background: var(--solid); box-shadow: inset 0 2px 5px rgba(0, 18, 22, 0.4); }
-      [data-theme='lagoon'] .warnbox, [data-theme='lagoon'] .queued, [data-theme='lagoon'] .oath { border: 0; border-radius: 18px; background: #2a5b4f; box-shadow: var(--gloss); }
-      [data-theme='lagoon'] .note { border-left: 0; padding: 8px 12px; border-radius: 4px 16px 16px 16px; background: var(--solid); }
-      [data-theme='lagoon'] .pips5 i { width: 12px; height: 12px; background: var(--solid); }
-      [data-theme='lagoon'] .pips5 i.on { background: var(--accent2); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5); clip-path: none; border-radius: 50%; }
-      [data-theme='lagoon'] .pips i, [data-theme='lagoon'] .meter, [data-theme='lagoon'] #next .bar { border: 0; border-radius: 999px; box-shadow: inset 0 2px 4px rgba(0, 18, 22, 0.45); height: 12px; }
-      [data-theme='lagoon'] .meter i { background: var(--accent2); border-radius: 999px; }
-      [data-theme='lagoon'] #next .bar { height: 18px; }
-      [data-theme='lagoon'] #track .rail, [data-theme='lagoon'] #track .fill { border: 0; border-radius: 999px; height: 10px; top: 19px; }
-      [data-theme='lagoon'] #track .rail { box-shadow: inset 0 2px 4px rgba(0, 18, 22, 0.5); }
-      [data-theme='lagoon'] #track .fill { background: var(--accent2); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45); }
-      [data-theme='lagoon'] #track .knob { clip-path: none; border-radius: 50%; width: 24px; height: 24px; top: 12px; margin-left: -12px; background: var(--accent); box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.5), 0 3px 0 #c96a34; }
-      [data-theme='lagoon'] #notespill, [data-theme='lagoon'] #nextpill { padding: 5px 13px; box-shadow: var(--gloss), 0 3px 0 var(--edge); }
-      [data-theme='lagoon'] #nextpill { box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 3px 0 #c96a34; }
-      [data-theme='lagoon'] #notespill.unread { background: var(--board2); }
-      [data-theme='lagoon'] #notespill.unread::before { width: 9px; height: 9px; }
-      [data-theme='lagoon'] #toast { border: 0; }
-      [data-theme='lagoon'] #next .cand.first { box-shadow: inset 0 0 0 3px var(--accent); }
-      [data-theme='lagoon'] #next .cand.second { box-shadow: inset 0 0 0 3px var(--accent2); }
-      [data-theme='lagoon'] #next .pick { border: 0; }
-      [data-theme='lagoon'] #next .pick.p2, [data-theme='lagoon'] .tabs .badge { color: #3a2e00; }
-      [data-theme='lagoon'] #digest, [data-theme='lagoon'] #welcome, [data-theme='lagoon'] #next:not(.side) { background: rgba(3, 26, 30, 0.72); }
-      [data-theme='lagoon'] ::-webkit-scrollbar-thumb { border: 0; background: var(--board2); border-radius: 999px; }
-      [data-theme='lagoon'] :focus-visible { outline-color: var(--accent2); }
-      @media (min-width: 761px) { [data-theme='lagoon'] #dock { top: 104px; } }
-      [data-theme='lagoon'] .ochoice .person { background: none; box-shadow: none; border-radius: 0; }
       @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
     </style>
   </head>
@@ -885,7 +708,6 @@
       <span id="tyear">0</span>
       <button class="btn" id="live">LIVE</button>
       <button class="icon" id="snd" title="Sound on or off" aria-label="Sound on or off">♪</button>
-      <button class="icon" id="look" title="Switch between the two looks" aria-label="Switch look">◐</button>
     </footer>
     <div id="loading">COMMONWORLD</div>
     <script type="module" src="/src/commonworld/main.ts"></script>

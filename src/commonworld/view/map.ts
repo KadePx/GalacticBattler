@@ -423,7 +423,7 @@ export class MapView {
       resolution: 2,
       style: {
         // Names of peoples are lettered like the board's own print; towns stay plain.
-        fontFamily: size >= 16 ? (document.documentElement.dataset.theme === 'day' ? "'Bricolage Grotesque', Figtree, system-ui, sans-serif" : document.documentElement.dataset.theme === 'herald' ? "'Grenze Gotisch', Figtree, system-ui, serif" : document.documentElement.dataset.theme === 'lagoon' ? 'Fredoka, Figtree, system-ui, sans-serif' : 'Grandstander, Figtree, system-ui, sans-serif') : 'Figtree, system-ui, sans-serif',
+        fontFamily: size >= 16 ? "'Grenze Gotisch', Figtree, system-ui, serif" : 'Figtree, system-ui, sans-serif',
         fontSize: size,
         fontWeight: size >= 16 ? '700' : '600',
         fontStyle: italic ? 'italic' : 'normal',
