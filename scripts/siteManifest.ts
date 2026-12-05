@@ -21,6 +21,7 @@ export interface Game {
   badge?: string;
   thumb: string;
   desc: string;
+  short?: string; // one short line for the landing page tile ("Draft a fleet. Watch it fight.")
   tags: string[];
   cta?: string; // button text, default "Play"
   note?: string; // small text beside the button ("Phone or desktop")
@@ -53,36 +54,38 @@ export function readManifest(root: string): Manifest {
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-function card(g: Game): string {
-  const cta = g.cta ?? 'Play';
-  const side = g.link
-    ? `<a class="extra" href="${esc(g.link.href)}">${esc(g.link.label)}</a>`
-    : g.note ? `<span class="extra">${esc(g.note)}</span>` : '';
+// One tile: the whole thing is a link. Picture, name in the game's own face, one short line.
+// The live chip is filled in by src/landing/main.ts for the games it knows about.
+function tile(g: Game, wide: boolean): string {
   const badge = g.badge ? `<span class="badge">${esc(g.badge)}</span>` : '';
   return `
-        <div class="game${g.style ? ' ' + g.style : ''}">
-          <a class="shot" href="/${g.slug}/" style="background-image: url(${esc(g.thumb)}), var(--shotbg)" aria-label="${esc(cta)} ${esc(g.name)}">${badge}</a>
-          <div class="body">
-            <h2 class="title">${esc(g.display ?? g.name)}</h2>
-            <p class="desc">${esc(g.desc)}</p>
-            <div class="tags">${g.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>
-            <div class="row">
-              <a class="play" href="/${g.slug}/">${esc(cta)}</a>
-              ${side}
-            </div>
-          </div>
-        </div>`;
+          <a class="tile${wide ? ' wide' : ''}${g.style ? ' ' + g.style : ''}" href="/${g.slug}/">
+            <span class="pic"><img src="${esc(g.thumb)}" alt="" loading="lazy" decoding="async" width="640" height="360" />${badge}<span class="chip" data-live="${esc(g.slug)}" hidden></span></span>
+            <span class="name">${esc(g.display ?? g.name)}</span>
+            <span class="short">${esc(g.short ?? g.desc)}</span>
+          </a>`;
 }
 
 function section(m: Manifest, id: string): string {
   const s = m.sections.find((x) => x.id === id)!;
   const games = m.games.filter((g) => g.section === id && g.status === 'live' && g.card !== false);
   if (!games.length) return '';
-  return `<section class="group">
-        <h2 class="gh2">${esc(s.heading)}</h2>${s.sub ? `\n        <p class="gsub">${esc(s.sub)}</p>` : ''}
-        <div class="games">${games.map(card).join('\n')}
+  const wide = id === 'worlds';
+  return `<section class="group group-${esc(id)}" aria-labelledby="h-${esc(id)}">
+        <h2 class="gh2" id="h-${esc(id)}">${esc(s.heading)}</h2>
+        <div class="tiles">${games.map((g) => tile(g, wide)).join('\n')}
         </div>
       </section>`;
+}
+
+/** The hero's planets: every game with a homepage tile, worlds first. */
+function planets(m: Manifest): string {
+  const order = (g: Game) => (g.section === 'worlds' ? 0 : 1);
+  const ps = m.games
+    .filter((g) => g.status === 'live' && g.card !== false)
+    .sort((a, b) => order(a) - order(b))
+    .map((g) => ({ slug: g.slug, name: g.name, thumb: g.thumb, style: g.style ?? '', world: g.section === 'worlds' }));
+  return JSON.stringify(ps).replace(/</g, '\\u003c');
 }
 
 // "A, B and C"
@@ -157,6 +160,7 @@ export function siteManifest(root: string): Plugin {
         const parts = live.map((g) => ({ '@type': 'VideoGame', name: g.name, url: `${SITE}/${g.slug}/` }));
         return html
           .replace(/<!-- games:([\w-]+) -->/g, (_, id: string) => section(m, id))
+          .replace('"%PLANETS%"', planets(m))
           .replaceAll('%GAME_LIST%', esc(list(live.map((g) => g.name))))
           .replace('"%GAME_PARTS%"', JSON.stringify(parts).replace(/,/g, ', ').replace(/":/g, '": '));
       },

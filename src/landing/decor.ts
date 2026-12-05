@@ -1,0 +1,151 @@
+// One detail per planet, taken from its game, so each reads as its own place:
+//   Daily Games: three moons, one per puzzle, lit once you have played it today
+//   Galactic Battler: a little fleet circling, now and then trading a shot
+//   Moto Maze: a dashed track round the planet with a bike racing along it
+//   Mob Surge: two crowds, blue and red, swarming round in opposite directions
+//   Rotwave: green spores drifting off the surface
+//   Hollow Lands, Commonworld, Goblin Hold: lights on the night side (town lamps, cities, campfires)
+// Drawn in three passes: 'back' (behind the planet), 'surface' (clipped to the disc, after the
+// shading) and 'front'.
+
+export type Phase = 'back' | 'surface' | 'front';
+export interface Spot { style: string; slug: string; x: number; y: number; size: number; ux: number; uy: number }
+export interface Extras { moons: boolean[] } // today's puzzles played, in TRIO order
+
+const MOONS = ['#9fd7ff', '#ff8fbf', '#ffcf6e']; // Orbit Golf, Chain Pop, Daily Descent
+
+// Fixed spots on each planet's disc, the same every visit.
+const spots = new Map<string, [number, number][]>();
+function scatter(slug: string, n: number): [number, number][] {
+  const key = `${slug}:${n}`;
+  let s = spots.get(key);
+  if (s) return s;
+  let h = 2166136261;
+  for (const c of slug) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296;
+  s = [];
+  while (s.length < n) {
+    const x = rnd() * 2 - 1, y = rnd() * 2 - 1;
+    if (x * x + y * y < 0.78) s.push([x, y]);
+  }
+  spots.set(key, s);
+  return s;
+}
+
+/** A point on a flat orbit round the planet; behind = on the far side. */
+function around(p: Spot, a: number, rr: number, flat = 0.38, rot = -0.25) {
+  const ox = Math.cos(a) * rr, oy = Math.sin(a) * rr * flat;
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return { x: p.x + ox * c - oy * s, y: p.y + ox * s + oy * c, behind: Math.sin(a) < 0, depth: Math.sin(a) };
+}
+
+function dot(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha = 1) {
+  g.globalAlpha = alpha;
+  g.fillStyle = color;
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  g.globalAlpha = 1;
+}
+
+/** Lamps on the side facing away from the sun. */
+function nightLights(g: CanvasRenderingContext2D, p: Spot, t: number, n: number, color: string, r: number, flicker: number) {
+  scatter(p.slug, n).forEach(([lx, ly], i) => {
+    const night = -(lx * p.ux + ly * p.uy);
+    if (night < 0.05) return;
+    const f = 1 - flicker + flicker * (0.5 + 0.5 * Math.sin(t * 0.004 * (1 + (i % 5) * 0.3) + i * 1.7));
+    const a = Math.min(1, (night - 0.05) * 2.4) * f;
+    dot(g, p.x + lx * p.size, p.y + ly * p.size, r * 1.6, color, a * 0.4);
+    dot(g, p.x + lx * p.size, p.y + ly * p.size, r * 0.45, '#fffbea', a);
+  });
+}
+
+export function drawDecor(g: CanvasRenderingContext2D, phase: Phase, p: Spot, t: number, ex: Extras) {
+  const r = p.size;
+  const want = (behind: boolean) => (phase === 'back') === behind;
+
+  switch (p.style) {
+    case 'dy': {
+      if (phase === 'surface') return;
+      for (let i = 0; i < 3; i++) {
+        const m = around(p, t * 0.0009 + (i * Math.PI * 2) / 3, r * 1.8, 0.42, -0.15);
+        if (!want(m.behind)) continue;
+        const mr = r * 0.24 * (1 + 0.12 * m.depth);
+        if (ex.moons[i]) {
+          dot(g, m.x, m.y, mr * 2.2, MOONS[i], 0.22);
+          dot(g, m.x, m.y, mr, MOONS[i]);
+        } else {
+          dot(g, m.x, m.y, mr, '#2c3160');
+          g.strokeStyle = MOONS[i]; g.globalAlpha = 0.55; g.lineWidth = 1.2;
+          g.beginPath(); g.arc(m.x, m.y, mr, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
+        }
+      }
+      return;
+    }
+    case 'gb': {
+      if (phase === 'surface') return;
+      const ships = [0, 1, 2].map((i) => {
+        const a = t * (0.0022 + i * 0.0004) + i * 2.1;
+        const m = around(p, a, r * (1.45 + i * 0.18), 0.4, 0.3);
+        const ahead = around(p, a + 0.05, r * (1.45 + i * 0.18), 0.4, 0.3);
+        return { ...m, dir: Math.atan2(ahead.y - m.y, ahead.x - m.x), color: i === 2 ? '#ff6b6b' : '#ffd166' };
+      });
+      for (const s of ships) {
+        if (!want(s.behind)) continue;
+        const k = Math.max(3, r * 0.16);
+        g.save(); g.translate(s.x, s.y); g.rotate(s.dir);
+        g.fillStyle = s.color;
+        g.beginPath(); g.moveTo(k, 0); g.lineTo(-k * 0.7, k * 0.6); g.lineTo(-k * 0.35, 0); g.lineTo(-k * 0.7, -k * 0.6); g.closePath(); g.fill();
+        g.restore();
+      }
+      // now and then the red ship and a gold one trade fire, when both are in front
+      const [a, , c] = ships;
+      if (phase === 'front' && !a.behind && !c.behind && Math.sin(t * 0.003) > 0.92) {
+        g.strokeStyle = '#ff9b9b'; g.lineWidth = 1.4; g.globalAlpha = 0.9;
+        g.beginPath(); g.moveTo(c.x, c.y); g.lineTo(a.x, a.y); g.stroke(); g.globalAlpha = 1;
+      }
+      return;
+    }
+    case 'mm': {
+      if (phase === 'surface') return;
+      g.save();
+      g.strokeStyle = '#ffb27a'; g.globalAlpha = 0.45; g.lineWidth = 1.5; g.setLineDash([4, 5]);
+      g.beginPath();
+      g.ellipse(p.x, p.y, r * 1.55, r * 1.55 * 0.36, -0.1, phase === 'back' ? Math.PI : 0, phase === 'back' ? Math.PI * 2 : Math.PI);
+      g.stroke();
+      g.restore();
+      const a = t * 0.0045;
+      for (let k = 8; k >= 0; k--) {
+        const m = around(p, a - k * 0.07, r * 1.55, 0.36, -0.1);
+        if (!want(m.behind)) continue;
+        if (k === 0) dot(g, m.x, m.y, Math.max(2.4, r * 0.12), '#fff1e0');
+        else dot(g, m.x, m.y, Math.max(1.4, r * 0.08) * (1 - k / 10), '#ff7a3d', 0.8 - k / 11);
+      }
+      return;
+    }
+    case 'ms': {
+      if (phase === 'surface') return;
+      for (let i = 0; i < 28; i++) {
+        const blue = i % 2 === 0;
+        const rr = r * (1.25 + ((i * 37) % 11) / 22);
+        const a = (blue ? 1 : -1) * t * (0.0016 + (i % 7) * 0.00012) + i * 0.71;
+        const m = around(p, a, rr, 0.45, 0.2);
+        if (!want(m.behind)) continue;
+        dot(g, m.x, m.y, Math.max(1.3, r * 0.065), blue ? '#8fb0ff' : '#ff6b6b', 0.9);
+      }
+      return;
+    }
+    case 'rw': {
+      if (phase === 'surface') { nightLights(g, p, t, 8, '#8fe07a', Math.max(2, r * 0.1), 0.6); return; }
+      if (phase !== 'front') return;
+      scatter(p.slug + 'spores', 12).forEach(([lx, ly], i) => {
+        const life = ((t * 0.00035 + i * 0.137) % 1 + 1) % 1; // 0..1, repeating
+        const d = Math.hypot(lx, ly) || 1;
+        const reach = 0.95 + life * 0.9;
+        dot(g, p.x + (lx / d) * r * reach, p.y + (ly / d) * r * reach - life * r * 0.4, Math.max(1.2, r * 0.07) * (1 - life * 0.5), '#9cf07f', (1 - life) * 0.85);
+      });
+      return;
+    }
+    case 'hl': if (phase === 'surface') nightLights(g, p, t, 12, '#ffcf6e', Math.max(2.4, r * 0.1), 0.35); return;
+    case 'cw': if (phase === 'surface') nightLights(g, p, t, 28, '#dfe6ff', Math.max(2, r * 0.07), 0.15); return;
+    case 'gh': if (phase === 'surface') nightLights(g, p, t, 8, '#ff9f43', Math.max(2.6, r * 0.12), 0.7); return;
+  }
+}
