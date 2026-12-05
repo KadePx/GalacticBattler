@@ -11,7 +11,9 @@ import { archivesHtml, candidate, countdown, nextHtml, pillText, unname, type Ne
 import { foundingSpots } from './sim/civ';
 import { hexDist } from './sim/hex';
 import { founderId, myHash } from './identity';
-import { EDICT_TEXT, councilHtml, digestHtml, type Queued } from './view/council';
+import { councilHtml, digestHtml, joinHtml, type Queued } from './view/council';
+import { mayFound } from './sim/orders';
+import type { Civ, Orders } from './sim/types';
 import { sound } from './view/sound';
 import { worldHtml } from './view/world';
 import { NOTES_ID, notesHtml } from './view/notes';
@@ -42,7 +44,21 @@ let clockSkew = 0; // server time minus local time
 let nextAt = 0; // server time of the next month
 let turnstileKey: string | null = null;
 let me = ''; // public hash of this visitor
-let myCiv = -1; // the people this visitor founded
+let myCiv = -1; // the people this visitor leads (or last led, if it has fallen)
+let councilTab = 'council';
+let pendingOrd: Partial<Orders> = {}; // orders sent but not yet heard
+let pendingOrdTick = -1;
+/** This visitor's people: the living one, or else the one that fell last. */
+function findMine(): Civ | undefined {
+  let best: Civ | undefined;
+  for (const c of w.civs) {
+    if (c.founder !== me) continue;
+    if (c.died < 0) return c;
+    if (!best || c.died > best.died) best = c;
+  }
+  return best;
+}
+const mineAlive = () => myCiv >= 0 && w.civs[myCiv].died < 0;
 let pending: Pending | null = null; // settlers on the road
 let founding: Founding | null = null;
 try { pending = JSON.parse(localStorage.getItem('cw.pending') ?? 'null'); } catch { pending = null; }
@@ -50,7 +66,7 @@ let speed = 5; // years per second
 let mode: Mode = 'political';
 let selCiv = -1;
 let selTile = -1;
-type DrawerKind = { k: 'peoples' } | { k: 'civ'; civ: number } | { k: 'chron' } | { k: 'tech' } | { k: 'mine' } | { k: 'world' } | { k: 'notes' };
+type DrawerKind = { k: 'peoples' } | { k: 'civ'; civ: number } | { k: 'chron' } | { k: 'tech' } | { k: 'mine' } | { k: 'world' } | { k: 'notes' } | { k: 'join' };
 let msPerTick = 60_000; // real ms per game month (from the server)
 let queued: Queued[] = []; // founder actions sent but not yet applied
 let naming = ''; // 'what:id' being named in the council
@@ -386,7 +402,10 @@ function renderDrawer(): void {
     body.innerHTML = techHtml(c, techSel, techScope);
   } else if (top.k === 'mine') {
     $('dtitle').textContent = 'Your people';
-    body.innerHTML = myCiv >= 0 ? councilHtml(w, myCiv, msPerTick, queued, naming) : '';
+    body.innerHTML = myCiv >= 0 ? councilHtml(w, myCiv, msPerTick, queued, naming, councilTab, pendingOrd) : '';
+  } else if (top.k === 'join') {
+    $('dtitle').textContent = 'Lead a people';
+    body.innerHTML = joinHtml(w, me, msPerTick);
   } else if (top.k === 'world') {
     $('dtitle').textContent = 'The world';
     body.innerHTML = `<p class="notelink"><a href="#" data-open="notes">What's new in version 7</a></p>` + worldHtml(c) + archivesHtml(nextInfo?.archives ?? []);
@@ -430,7 +449,7 @@ function handlePanelClick(e: MouseEvent): void {
   const t = e.target as HTMLElement;
   // A breakdown opens and closes itself; it should not also follow the row it sits in.
   if (t.closest('details.whyd') && !t.closest('a')) { e.stopPropagation(); return; }
-  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],#cmajor,#cmore,#ix');
+  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],#cmajor,#cmore,#ix');
   if (!el) return;
   e.preventDefault();
   if (founderClick(el)) return;
@@ -517,7 +536,7 @@ function savePending(p: Pending | null): void {
 }
 
 function openFounding(keep?: ConstructorParameters<typeof Founding>[1]): void {
-  if (!online || myCiv >= 0 || pending) return;
+  if (!online || mineAlive() || pending || !mayFound(w, me)) return;
   drawer = [];
   selTile = -1;
   refreshAll();
@@ -539,8 +558,9 @@ function openFounding(keep?: ConstructorParameters<typeof Founding>[1]): void {
 /** After each sync: have this visitor's settlers arrived? */
 function checkMine(): void {
   if (!me) return;
-  const c = w.civs.find((x) => x.founder === me);
-  if (c && myCiv < 0) {
+  const c = findMine();
+  if (pendingOrdTick >= 0 && w.tick > pendingOrdTick) { pendingOrd = {}; pendingOrdTick = -1; }
+  if (c && c.died < 0 && c.id !== myCiv) {
     myCiv = c.id;
     const wasPending = !!pending;
     savePending(null);
@@ -552,7 +572,7 @@ function checkMine(): void {
       toast(`<b>The ${esc(c.name)} have arrived.</b><br>The first hearth is lit at ${esc(cap.name)}. This is your council: the button with their banner always brings you back here.`, 12000);
       sound.play('arrive');
     }
-  } else if (!c && pending && Date.now() + clockSkew > pending.eta + 30_000) {
+  } else if (!(c && c.died < 0) && pending && Date.now() + clockSkew > pending.eta + 30_000) {
     // The month turned without them: ask the server what happened.
     void getJson<{ status: string }>(`me?f=${me}`).then((r) => {
       if (r.status === 'failed') {
@@ -560,7 +580,7 @@ function checkMine(): void {
         map.setMarkers([], -1);
         toast('<b>Another people reached that land first.</b><br>Choose a new homeland for your settlers.', 9000);
         openFounding();
-      } else if (r.status === 'none') savePending(null);
+      } else if (r.status !== 'pending') savePending(null);
     }).catch(() => undefined);
   }
   renderDock();
@@ -577,7 +597,7 @@ function renderDock(): void {
   }
   if (!online) { b.classList.add('hidden'); return; }
   b.classList.remove('hidden');
-  if (myCiv >= 0) {
+  if (mineAlive()) {
     b.className = 'btn mine';
     const waiting = w.omens.some((o) => o.civ === myCiv);
     b.innerHTML = `${banner(w.civs[myCiv], 14)} The ${esc(w.civs[myCiv].name)}${waiting ? '<span class="badge" title="Your people await a sign">!</span>' : ''}`;
@@ -587,7 +607,7 @@ function renderDock(): void {
     b.innerHTML = s > 0 ? `<span class="live"></span>On the road · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '<span class="live"></span>Arriving…';
   } else {
     b.className = `btn gold ${founding ? 'on' : ''}`;
-    b.innerHTML = nextInfo?.held ? 'Found your people in the new world' : 'Found your people';
+    b.innerHTML = nextInfo?.held ? 'Found your people in the new world' : myCiv >= 0 ? 'Lead a new people' : 'Found your people';
   }
 }
 
@@ -598,12 +618,14 @@ $('mine').onclick = () => {
     else toggleNext(true);
     return;
   }
-  if (myCiv >= 0) {
-    if (w.civs[myCiv].died < 0) map.focus(w.setts[w.civs[myCiv].capital].tile, 3);
+  if (mineAlive()) {
+    map.focus(w.setts[w.civs[myCiv].capital].tile, 3);
     openDrawer({ k: 'mine' }, false);
-  } else if (pending) map.focus(pending.tile, 4);
+  } else if (pending) { if (pending.tile >= 0) map.focus(pending.tile, 4); }
   else if (founding) founding.close();
   else if (nextInfo?.held) location.href = '?next=1&found=1';
+  // With a fallen people behind them, or leaderless peoples to take up, show the choices.
+  else if (myCiv >= 0 || w.civs.some((c) => c.died < 0 && c.idle !== undefined)) openDrawer({ k: 'join' }, false);
   else openFounding();
 };
 
@@ -653,6 +675,37 @@ async function act(a: Record<string, unknown>, q: Omit<Queued, 'tick'>): Promise
   }
 }
 
+/** Send new standing orders. Free; they are heard when the month turns. */
+async function sendOrders(o: Partial<Orders>): Promise<void> {
+  pendingOrd = { ...pendingOrd, ...o };
+  pendingOrdTick = w.tick;
+  renderDrawer();
+  try {
+    const r = await postJson<{ ok?: boolean; error?: string }>('act', { id: founderId(), act: { k: 'orders', ord: o } });
+    if (!r.ok) toast(`<b>${esc(cap1(r.error ?? 'that did not work'))}.</b>`, 5000);
+  } catch {
+    toast('<b>The world could not be reached.</b> Try again in a moment.', 5000);
+  }
+}
+
+/** Take up a leaderless people. */
+async function claimPeople(civ: number): Promise<void> {
+  const c = w.civs[civ];
+  if (!c || mineAlive() || pending) return;
+  let byName = '';
+  try { byName = localStorage.getItem('cw.byName') ?? ''; } catch { /* private mode */ }
+  try {
+    const r = await postJson<{ ok?: boolean; error?: string; eta?: number; now?: number }>('claim', { id: founderId(), civ, byName });
+    if (!r.ok) { toast(`<b>${esc(cap1(r.error ?? 'that did not work'))}.</b>`, 6000); return; }
+    drawer = [];
+    savePending({ name: c.name, tile: w.setts[c.capital].tile, eta: r.eta ?? Date.now(), skew: (r.now ?? Date.now()) - Date.now() });
+    toast(`<b>Word is on its way to the ${esc(c.name)}.</b><br>They take you as their leader when the month turns.`, 8000);
+    refreshAll();
+  } catch {
+    toast('<b>The world could not be reached.</b> Try again in a moment.', 5000);
+  }
+}
+
 async function offer(sid: number): Promise<void> {
   try {
     const r = await postJson<{ ok?: boolean; error?: string }>('offer', { id: founderId(), s: sid });
@@ -671,7 +724,6 @@ function founderClick(el: HTMLElement): boolean {
   const d = el.dataset;
   const name = (id: number) => `the ${w.civs[id]?.name ?? 'people'}`;
   if (d.omen !== undefined) { void act({ k: 'omen', id: Number(d.omen), pick: Number(d.pick) }, { label: 'your answer', cost: 1, omen: Number(d.omen) }); return true; }
-  if (d.edict) { void act({ k: 'edict', edict: d.edict }, { label: `the ${EDICT_TEXT[d.edict as keyof typeof EDICT_TEXT][0].toLowerCase()} edict`, cost: 2 }); return true; }
   if (d.askname) {
     naming = d.askname;
     nameDraft = '';
@@ -680,6 +732,10 @@ function founderClick(el: HTMLElement): boolean {
     return true;
   }
   if (d.dosname) { submitName(); return true; }
+  if (d.ctab) { councilTab = d.ctab; renderDrawer(); $('dbody').scrollTop = 0; return true; }
+  if (d.ord) { void sendOrders(JSON.parse(d.ord) as Partial<Orders>); return true; }
+  if (d.join === 'found') { drawer = []; openFounding(); return true; }
+  if (d.claim) { void claimPeople(Number(d.claim)); return true; }
   if (d.gift) { void act({ k: 'gift', to: Number(d.gift) }, { label: `gifts for ${name(Number(d.gift))}`, cost: 2 }); return true; }
   if (d.propose) { void act({ k: 'propose', to: Number(d.propose) }, { label: `an offer of alliance to ${name(Number(d.propose))}`, cost: 3 }); return true; }
   if (d.offer) { void offer(Number(d.offer)); return true; }
@@ -1033,10 +1089,14 @@ async function boot(): Promise<void> {
   if (online) {
     setTimeout(syncLoop, 3000);
     me = await myHash();
-    const mine = w.civs.find((c) => c.founder === me);
+    const mine = findMine();
     if (mine) {
       myCiv = mine.id;
-      savePending(null);
+      if (mine.died < 0) {
+        savePending(null);
+        // Tell the world its player looked in (a people long unvisited keeps to itself).
+        void postJson('act', { id: founderId(), act: { k: 'seen' } }).catch(() => undefined);
+      }
       // A people founded ahead of time, seeing the new world for the first time.
       let told = '';
       try { told = localStorage.getItem('cw.begun') ?? ''; } catch { /* private mode */ }

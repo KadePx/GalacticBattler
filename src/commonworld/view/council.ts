@@ -4,12 +4,15 @@
 import { line, yearOf } from '../chronicle';
 import type { History } from '../history';
 import { relOf } from '../sim/diplo';
-import { COST, EDICT_YEARS, INF_CAP, INF_TICKS, PROTECT_MAX_YEARS, edictOn, influence, nameable } from '../sim/player';
+import { COST, INF_CAP, INF_TICKS, PROTECT_MAX_YEARS, influence, nameable } from '../sim/player';
 import { strength } from '../sim/war';
 import { vassalsOf } from '../sim/realm';
-import { EDICTS, TICKS_PER_YEAR, type Civ, type Edict, type Omen, type World } from '../sim/types';
+import { TICKS_PER_YEAR, type Civ, type Edict, type Omen, type World } from '../sim/types';
 import { banner, esc, fmt } from './panels';
 import { civColor } from './map';
+import { REFOUND_YEARS, mayFound, passive } from '../sim/orders';
+import { realmHtml } from './realm';
+import type { Orders } from '../sim/types';
 
 /** An action sent to the server but not yet applied (it lands when the month turns). */
 export interface Queued { label: string; cost: number; omen?: number; tick: number }
@@ -112,7 +115,26 @@ function riversOf(w: World, civ: number): number[] {
   return [...out];
 }
 
-export function councilHtml(w: World, civ: number, msPerTick: number, queued: Queued[], naming: string): string {
+/** Tabs of the council. More arrive with later systems. */
+export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm']];
+
+/** For a visitor with no living people: found a new one, or take up a leaderless one. */
+export function joinHtml(w: World, me: string, msPerTick: number): string {
+  const can = mayFound(w, me);
+  const fell = w.civs.filter((c) => c.founder === me).reduce((t, c) => Math.max(t, c.died), -1);
+  const wait = fell >= 0 ? fell + REFOUND_YEARS * TICKS_PER_YEAR - w.tick : 0;
+  const idle = w.civs.filter((c) => c.died < 0 && passive(c)).map((c) => {
+    const towns = w.setts.filter((s) => s.civ === c.id && s.died < 0);
+    return { c, towns: towns.length, pop: towns.reduce((a, s) => a + s.pop, 0) };
+  }).sort((a, b) => b.pop - a.pop);
+  return `<p class="hint2">Every people in this world is led by a player. You can found a new people on open land, or take up one that has lost its leader and carry on its story.</p>
+    <h3>Found a new people</h3>
+    ${can ? '<button class="btn gold" data-join="found">Choose a homeland</button>' : `<p class="legend">Your last people fell not long ago. You can found a new one in <b>${realTime(wait, msPerTick)}</b>. Taking up a leaderless people needs no wait.</p>`}
+    <h3>Peoples without a leader <span class="legend">${idle.length}</span></h3>
+    ${idle.length ? idle.map(({ c, towns, pop }) => `<div class="nrow"><div>${banner(c, 18)} <a href="#" data-civ="${c.id}" style="color:${civColor(c.hue, 70)}">${esc(c.name)}</a><span class="legend"> · ${towns} ${towns === 1 ? 'town' : 'towns'} · ${fmt(pop)} people${c.parent >= 0 ? ` · broke from the ${esc(w.civs[c.parent].name)}` : ''}</span></div><button class="btn sm" data-claim="${c.id}">Lead them</button></div>`).join('') : '<p class="legend">None right now. They appear when a realm splits in revolt or civil war.</p>'}`;
+}
+
+export function councilHtml(w: World, civ: number, msPerTick: number, queued: Queued[], naming: string, tab = 'council', pendingOrd: Partial<Orders> = {}): string {
   const c = w.civs[civ];
   if (c.died >= 0) {
     return `<div class="civhead">${banner(c, 56)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub" style="color:var(--red)">Fell in ${yearOf(c.died)} AW</div></div></div>
@@ -124,12 +146,6 @@ export function councilHtml(w: World, civ: number, msPerTick: number, queued: Qu
   const can = (n: number) => inf - owed >= n;
   const qOmens = new Set(queued.filter((q) => q.omen !== undefined).map((q) => q.omen));
   const omens = w.omens.filter((o) => o.civ === civ);
-  const ed = edictOn(w, c);
-
-  const edicts = EDICTS.map((e) => {
-    const [name, desc] = EDICT_TEXT[e];
-    return `<button class="ochoice ${ed === e ? 'on' : ''}" data-edict="${e}" ${can(COST.edict) && ed !== e ? '' : 'disabled'}><b>${name}</b><small>${desc}</small></button>`;
-  }).join('');
 
   // Naming rights.
   const names: string[] = [];
@@ -157,15 +173,15 @@ export function councilHtml(w: World, civ: number, msPerTick: number, queued: Qu
       ${st !== 'war' && st !== 'ally' ? `<button class="btn sm" data-propose="${o.id}" ${can(COST.propose) ? '' : 'disabled'}>Ally?</button>` : ''}</span></div>`;
   }).join('');
 
-  return `<div class="civhead">${banner(c, 56)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub">Your people · ${yearOf(w.tick) - yearOf(c.born)} years old${c.protectedUntil > w.tick ? ' · under protection' : ''}</div></div></div>
+  const head = `<div class="civhead">${banner(c, 56)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub">Your people · ${yearOf(w.tick) - yearOf(c.born)} years old${c.protectedUntil > w.tick ? ' · under protection' : ''}</div></div></div>
+    <div class="tabs">${COUNCIL_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-ctab="${k}">${l}${k === 'council' && omens.length ? '<span class="badge">!</span>' : ''}</button>`).join('')}</div>`;
+  if (tab === 'realm') return head + realmHtml(w, c, pendingOrd);
+  return `${head}
     ${fareHtml(w, c)}
-    <p class="hint2">Your people rule themselves; you nudge them. Each action below spends <b>influence</b>, which refills by itself (about three points a day). Nothing here is ever required: if you stay away, they simply carry on.</p>
+    <p class="hint2">Your people follow your <b>standing orders</b> (the Realm tab) day and night. Here are the questions they put to you and the favours you can grant; these spend <b>influence</b>, which refills by itself (about three points a day). Nothing is ever required: unanswered questions are settled by your rulers.</p>
     ${infMeter(w, c, msPerTick)}
     ${queued.length ? `<div class="queued">Waiting for the month to turn: ${queued.map((q) => esc(q.label)).join(', ')}</div>` : ''}
     ${omens.length ? `<h3>Your people await a sign</h3>${omens.map((o) => omenCard(w, o, c, msPerTick, can(COST.omen), qOmens.has(o.id))).join('')}` : ''}
-    <h3>Edict <span class="legend">${COST.edict} influence · lasts ${EDICT_YEARS} years</span></h3>
-    <p class="legend">${ed ? `Now: <b>${EDICT_TEXT[ed as Edict][0]}</b>, for ${Math.ceil((c.edictUntil - w.tick) / TICKS_PER_YEAR)} more years. An edict weighs heavily on your rulers, but it is not an order.` : 'No edict. Your rulers choose for themselves each year.'}</p>
-    <div class="ochoices grid">${edicts}</div>
     <h3>Naming rights <span class="legend">${COST.name} influence each</span></h3>
     ${names.join('') || '<p class="legend">Nothing to name right now. New towns, great people, wonders and rivers in your land can be named while they are young.</p>'}
     <h3>Envoys <span class="legend">gifts ${COST.gift} · alliance ${COST.propose}</span></h3>
@@ -178,7 +194,7 @@ const DIGEST_KINDS = new Set([
   'found_sett', 'tier_up', 'famine', 'revolt', 'secede', 'abandon', 'capital_move', 'civ_fall', 'tech', 'war', 'conquest', 'peace', 'crisis', 'claim_war',
   'new_dynasty', 'succession', 'great_born', 'monument', 'plague_reach', 'ally', 'pact', 'gift', 'proposal', 'proposal_refused', 'omen_claim', 'omen_war',
   'omen_sign', 'faith_found', 'convert', 'schism', 'wonder', 'wonder_beaten', 'quake', 'eruption', 'fire', 'tsunami', 'collapse', 'revival', 'defect', 'contact',
-  'pilgrims', 'omen', 'tribute', 'tribute_end', 'era', 'era_end', 'marriage', 'regency', 'regency_end', 'usurp', 'cede', 'refugees',
+  'pilgrims', 'omen', 'tribute', 'tribute_end', 'era', 'era_end', 'marriage', 'regency', 'regency_end', 'usurp', 'cede', 'refugees', 'claimed', 'join',
 ]);
 const WORLD_KINDS = new Set(['age', 'civ_fall', 'found_civ', 'wonder', 'faith_found', 'schism', 'collapse', 'revival', 'war', 'plague_start', 'eruption', 'climate', 'climate_end']);
 

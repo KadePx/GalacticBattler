@@ -266,6 +266,27 @@
       .omen .ot { font-weight: 600; font-size: 15px; }
       .omen p { margin: 6px 0 10px; color: var(--dim); }
       .omen p b { color: var(--ink); }
+      .tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+      .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--dim); font: inherit; font-weight: 600; font-size: 13px; padding: 8px 10px; cursor: pointer; white-space: nowrap; }
+      .tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+      .tabs .badge { margin-left: 5px; }
+      .seg { display: flex; flex-wrap: wrap; gap: 4px; }
+      .seg button { flex: 1; min-width: 64px; background: var(--raise); border: 1px solid var(--line); color: var(--dim); font: inherit; font-size: 12px; font-weight: 600; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+      .seg button.on { background: var(--accent); border-color: var(--accent); color: #0b0e15; }
+      .seg button:hover:not(.on) { color: var(--ink); }
+      .prow, .srow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+      .prow small, .srow small { display: block; color: var(--dim); font-size: 11px; }
+      .srow { flex-wrap: wrap; }
+      .srow .seg { flex: 1 1 220px; }
+      .srow .seg button { min-width: 48px; padding: 5px 4px; font-size: 11px; }
+      .step { display: flex; align-items: center; gap: 6px; }
+      .step button { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); color: var(--ink); font-size: 16px; cursor: pointer; }
+      .step button:disabled { opacity: 0.35; cursor: default; }
+      .step .pct { width: 36px; text-align: right; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+      .pips5 { display: flex; gap: 3px; }
+      .pips5 i { width: 9px; height: 14px; border-radius: 2px; background: var(--line); }
+      .pips5 i.on { background: var(--accent); }
+      .warnbox { border: 1px solid rgba(250, 204, 21, 0.35); background: rgba(250, 204, 21, 0.08); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
       .ochoices { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
       .ochoices.grid { display: grid; grid-template-columns: 1fr 1fr; }
       .ochoice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 9px 12px; border-radius: 10px; background: var(--raise); border: 1px solid var(--line); transition: border-color 0.15s, background 0.15s; }

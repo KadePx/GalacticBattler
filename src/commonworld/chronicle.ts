@@ -15,7 +15,7 @@ const MAJOR = new Set([
   'war', 'conquest', 'peace', 'crisis', 'new_dynasty', 'age', 'ally', 'great_born',
   'omen_claim', 'claim_war', 'omen_war', 'omen_sign', 'edict', 'renamed', 'great_named', 'wonder_named', 'gift', 'pilgrims',
   'faith_found', 'schism', 'wonder', 'quake', 'eruption', 'tsunami', 'collapse', 'revival', 'defect',
-  'tribute', 'tribute_end', 'era', 'era_end', 'climate', 'climate_end', 'usurp', 'cede', 'marriage', 'razed', 'abandon', 'horde', 'horde_end', 'god',
+  'tribute', 'tribute_end', 'era', 'era_end', 'climate', 'climate_end', 'usurp', 'cede', 'marriage', 'razed', 'abandon', 'horde', 'horde_end', 'god', 'claimed',
 ]);
 
 const GREAT_WORD: Record<string, string> = { general: 'general', scholar: 'scholar', builder: 'master builder', merchant: 'merchant prince', prophet: 'prophet' };
@@ -344,6 +344,12 @@ export function line(w: World, e: Ev, idx: number): Line {
       break;
     case 'wonder_named':
       text = `${Pc(e.a)} gave ${e.x} at ${T(e.s)} a name of their own: ${e.y}.`;
+      break;
+    case 'claimed':
+      text = `${Pc(e.a)} found a leader${e.x ? ` in ${e.x}` : ''} and took up their story again.`;
+      break;
+    case 'join':
+      text = `Left without a leader, ${T(e.s)} went over to ${P(e.a)} of its own accord.`;
       break;
     case 'gift':
       text = pick(`${Pc(e.a)} sent a caravan of gifts to ${P(e.b)}.`, `Gifts from ${P(e.a)} reached ${P(e.b)}, and old wrongs seemed smaller.`);
