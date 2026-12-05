@@ -36,126 +36,105 @@
       html { background: var(--night); color-scheme: dark; }
       body {
         margin: 0; min-height: 100vh; color: var(--star);
-        font: 17px/1.55 "Bricolage Grotesque", system-ui, sans-serif; font-optical-sizing: auto;
+        font: 17px/1.5 "Bricolage Grotesque", system-ui, sans-serif; font-optical-sizing: auto;
       }
       #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; }
       a { color: inherit; }
-      a:focus-visible, button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; border-radius: 4px; }
-      main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
+      a:focus-visible { outline: 2px solid var(--lamp); outline-offset: 4px; border-radius: 6px; }
 
-      /* Masthead and the live sentence */
-      .top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-      .top h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
-      .top h1 a { text-decoration: none; }
-      .top p { margin: 0; color: var(--haze); font-size: 15px; }
-      .now { padding: clamp(56px, 11vh, 120px) 0 clamp(56px, 10vh, 104px); }
-      .bulletin {
-        margin: 0; max-width: 21em; font-size: clamp(27px, 3.7vw, 48px); line-height: 1.24;
-        font-weight: 500; letter-spacing: -0.018em; text-wrap: pretty; font-variant-numeric: tabular-nums;
+      /* The planet hero */
+      .hero { position: relative; height: 100svh; min-height: 620px; max-height: 1040px; overflow: hidden; }
+      #orrery { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: pan-y; }
+      .copy {
+        position: absolute; left: max(20px, calc((100vw - 1120px) / 2 + 20px)); bottom: 13vh; max-width: 520px;
+        pointer-events: none; text-shadow: 0 2px 24px rgba(18, 22, 54, 0.9);
       }
-      .bulletin .n { font-weight: 650; }
-      .nm { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 100% 0.06em no-repeat; padding-bottom: 0.04em; }
-      .nm:hover { background-size: 100% 0.12em; }
-      .nm.hl { font-family: "Pixelify Sans", monospace; font-weight: 700; color: #f2b36b; font-size: 0.97em; }
-      .nm.cw { font-family: "IM Fell English", Georgia, serif; color: #b9c4ff; font-size: 1.06em; letter-spacing: 0; }
-      .nm.dy { font-weight: 800; color: #8ee3c8; letter-spacing: -0.03em; }
-      .acts { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; margin-top: 36px; }
-      .btn { font-weight: 700; text-decoration: none; padding: 12px 22px; border-radius: 6px; background: var(--lamp); color: #1a1630; }
-      .btn:hover { background: #ffe0a0; }
-      .lnk { font-weight: 600; text-decoration: underline; text-underline-offset: 0.25em; text-decoration-thickness: 1px; color: var(--star); }
-      .lnk:hover { text-decoration-thickness: 2px; }
+      .copy a { pointer-events: auto; }
+      .copy h1 { margin: 0; font-size: clamp(58px, 9.2vw, 132px); line-height: 0.86; font-weight: 800; letter-spacing: -0.05em; }
+      .copy h1 span { display: block; }
+      .copy .tag { margin: 22px 0 26px; font-size: 20px; }
+      .btn { display: inline-block; font-weight: 700; text-decoration: none; padding: 13px 24px; border-radius: 999px; background: var(--lamp); color: #1a1630; text-shadow: none; transition: transform 0.15s ease; }
+      .btn:hover { transform: scale(1.05); }
+      .hint { margin: 18px 0 0; color: var(--haze); font-size: 14px; }
 
-      /* Sections */
-      .group { border-top: 1px solid var(--rule); padding-top: 28px; margin-top: 64px; }
-      .gh2 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; }
-      .gsub { margin: 8px 0 0; color: var(--haze); max-width: 38em; }
-      .games { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px 28px; margin-top: 32px; }
-      .group-worlds .games { grid-template-columns: 1fr; gap: 48px; }
-
-      /* One game: picture, then its name in its own face */
-      .game { display: flex; flex-direction: column; gap: 16px; --accent: #b9c4ff; --shotbg: linear-gradient(135deg, #222a5c, #151a40); }
-      .shot { display: block; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--shotbg); }
-      .shot img { display: block; width: 100%; height: 100%; object-fit: cover; transition: filter 0.2s ease; }
-      .game:hover .shot img { filter: brightness(1.1) saturate(1.05); }
-      .body { display: flex; flex-direction: column; gap: 8px; flex: 1; }
-      .title { margin: 0; font-size: 24px; line-height: 1.2; color: var(--accent); }
-      .title a { text-decoration: none; }
-      .game:hover .title a { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
-      .badge {
-        display: inline-block; vertical-align: 0.25em; margin-left: 8px; padding: 1px 8px; border-radius: 4px;
-        font: 600 13px/1.5 "Bricolage Grotesque", sans-serif; letter-spacing: 0; color: var(--lamp); border: 1px solid currentColor;
+      /* Tiles */
+      main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+      .group { margin-top: 56px; }
+      .gh2 { margin: 0 0 20px; font-size: 28px; line-height: 1.2; font-weight: 800; letter-spacing: -0.03em; }
+      .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 26px; }
+      .group-worlds .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tile { display: flex; flex-direction: column; gap: 6px; text-decoration: none; --accent: #b9c4ff; --shotbg: linear-gradient(135deg, #222a5c, #151a40); }
+      .pic {
+        position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; margin-bottom: 8px;
+        background: var(--shotbg); transition: transform 0.25s ease, box-shadow 0.25s ease;
       }
-      .live { margin: 0; color: var(--lamp); font-weight: 600; font-variant-numeric: tabular-nums; }
-      .desc { margin: 0; color: #d6d4e2; max-width: 34em; }
-      .tags { margin: 0; color: var(--haze); font-size: 15px; }
-      .row { display: flex; align-items: center; gap: 18px; margin-top: auto; padding-top: 8px; flex-wrap: wrap; }
-      .play { text-decoration: none; font-weight: 700; padding: 9px 18px; border-radius: 6px; background: var(--accent); color: #141433; }
-      .play:hover { filter: brightness(1.1); }
-      .extra { font-size: 15px; color: var(--haze); }
-      a.extra:hover { color: var(--star); }
-
-      .wide { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 36px; align-items: center; }
-      .wide .title { font-size: 34px; }
-      .wide .desc { font-size: 18px; }
+      .pic img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.5s ease; }
+      .tile:hover .pic, .tile:focus-visible .pic { transform: translateY(-4px) rotate(-0.6deg); box-shadow: 0 22px 48px -18px var(--accent); }
+      .tile:hover .pic img, .tile:focus-visible .pic img { transform: scale(1.07); }
+      .badge, .chip { position: absolute; font-size: 13px; font-weight: 700; line-height: 1; padding: 6px 9px; border-radius: 6px; }
+      .badge { top: 10px; left: 10px; background: var(--lamp); color: #1a1630; }
+      .chip { bottom: 10px; left: 10px; background: rgba(10, 12, 40, 0.78); color: var(--accent); backdrop-filter: blur(4px); font-variant-numeric: tabular-nums; }
+      .name { font-size: 24px; line-height: 1.15; color: var(--accent); }
+      .wide .name { font-size: 32px; }
+      .short { color: var(--haze); font-size: 16px; }
 
       /* Each game's own colours and display face */
       .hl { --accent: #f2b36b; --shotbg: linear-gradient(135deg, #3d4a2c, #2a2233); }
-      .hl .title { font-family: "Pixelify Sans", monospace; font-weight: 700; }
-      .hl .shot img, .gb .shot img, .gh .shot img { image-rendering: pixelated; }
+      .hl .name, .gh .name { font-family: "Pixelify Sans", monospace; font-weight: 700; }
+      .hl img, .gb img, .gh img { image-rendering: pixelated; }
       .cw { --accent: #b9c4ff; --shotbg: linear-gradient(135deg, #1c3553, #121a2c); }
-      .cw .title { font-family: "IM Fell English", Georgia, serif; font-weight: 400; }
-      .wide.cw .title { font-size: 38px; }
+      .cw .name { font-family: "IM Fell English", Georgia, serif; }
+      .wide.cw .name { font-size: 36px; }
       .dy { --accent: #8ee3c8; }
-      .dy .title { font-weight: 800; letter-spacing: -0.03em; }
+      .dy .name { font-weight: 800; letter-spacing: -0.03em; }
       .mm { --accent: #ffb27a; --shotbg: linear-gradient(135deg, #ff7a3d, #40357f); }
-      .mm .title, .ms .title, .rw .title { font-family: Bungee, sans-serif; font-weight: 400; }
+      .mm .name, .ms .name, .rw .name { font-family: Bungee, sans-serif; }
       .gb { --accent: #ffd166; --shotbg: linear-gradient(135deg, #0a0f2a, #1a1146); }
-      .gb .title { font-family: "Press Start 2P", monospace; font-size: 15px; line-height: 1.6; }
+      .gb .name { font-family: "Press Start 2P", monospace; font-size: 15px; line-height: 1.6; }
       .gh { --accent: #ffd166; --shotbg: linear-gradient(135deg, #3c5a2a, #2a2018); }
-      .gh .title { font-family: "Pixelify Sans", monospace; font-weight: 700; }
       .ms { --accent: #8fb0ff; --shotbg: linear-gradient(135deg, #2a5cf0, #1b2236); }
       .rw { --accent: #8fe07a; --shotbg: linear-gradient(135deg, #3a4a2c, #2b313b); }
 
-      footer { margin-top: 80px; padding-top: 24px; border-top: 1px solid var(--rule); color: var(--haze); font-size: 15px; }
+      footer { margin-top: 72px; color: var(--haze); font-size: 15px; }
 
       @media (max-width: 900px) {
-        .games { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .wide { grid-template-columns: 1fr; gap: 18px; }
+        .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .group-worlds .tiles { grid-template-columns: 1fr; }
+        .copy { bottom: 40px; }
       }
       @media (max-width: 600px) {
-        main { padding-top: 20px; }
-        .now { padding: 48px 0 40px; }
-        .top p { font-size: 14px; }
-        .games { grid-template-columns: 1fr; gap: 40px; }
-        .wide .title, .wide.cw .title { font-size: 30px; }
-        .group { margin-top: 48px; }
+        .tiles { grid-template-columns: 1fr; }
+        .copy .tag { margin: 14px 0 18px; font-size: 18px; }
+        .hero { min-height: 640px; }
       }
-      @media (prefers-reduced-motion: reduce) { .shot img { transition: none; } }
+      @media (prefers-reduced-motion: reduce) {
+        .pic, .pic img, .btn { transition: none; }
+        .tile:hover .pic { transform: none; }
+        .tile:hover .pic img { transform: none; }
+      }
     </style>
   </head>
   <body>
     <canvas id="sky" aria-hidden="true"></canvas>
+    <header class="hero">
+      <canvas id="orrery" aria-hidden="true"></canvas>
+      <div class="copy">
+        <h1><span>itskade</span><span>.space</span></h1>
+        <p class="tag">Free games and living worlds by Kade.</p>
+        <a class="btn" href="/daily/">Play today’s puzzles</a>
+        <p class="hint" id="hint">Click a planet to play. Click the sky to throw a comet.</p>
+      </div>
+    </header>
+
     <main>
-      <header class="top">
-        <h1><a href="/">itskade.space</a></h1>
-        <p>Free browser games and living worlds, made by Kade</p>
-      </header>
-
-      <section class="now" aria-label="On the site right now">
-        <p class="bulletin" id="bulletin">Two worlds that keep living while you’re away, three new puzzles every day, and a shelf of quick games. All free, all in your browser.</p>
-        <div class="acts">
-          <a class="btn" href="/daily/">Play today’s puzzles</a>
-          <a class="lnk" href="/hollow-lands/">Visit Hollow Lands</a>
-        </div>
-      </section>
-
-      <!-- Cards come from games.json (scripts/siteManifest.ts). -->
+      <!-- Tiles come from games.json (scripts/siteManifest.ts). -->
       <!-- games:worlds -->
 
       <!-- games:games -->
 
-      <footer>Made by Kade. New games show up here first.</footer>
+      <footer>Made by Kade.</footer>
     </main>
+    <script type="application/json" id="planets">"%PLANETS%"</script>
     <script type="module" src="/src/landing/main.ts"></script>
   </body>
 </html>
