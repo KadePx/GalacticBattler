@@ -13,6 +13,7 @@ import { civColor } from './map';
 import { REFOUND_YEARS, mayFound, passive } from '../sim/orders';
 import { realmHtml } from './realm';
 import { marketHtml } from './market';
+import { POST_NAME, courtHtml, personHtml } from './court';
 import { diploHtml, emptyForm, type DipForm } from './diplo';
 import type { Orders } from '../sim/types';
 
@@ -66,6 +67,17 @@ function omenCard(w: World, om: Omen, c: Civ, msPerTick: number, canPay: boolean
     choices = [['Rally the levies', 'The army grows by 30% and war-weariness eases.'], ['Seek terms', 'Pay a quarter of the treasury and make peace.']];
     if (war && war.def === c.id && c.lord < 0 && other && other.lord < 0) choices.push(['Bow to them', 'The war ends now. Your people pay them tribute each year until they can break free.']);
     silence = 'If no sign comes, the war goes on as the rulers see fit.';
+  } else if (om.k === 'appoint') {
+    const post = om.p ?? 'general';
+    title = `Who shall be ${POST_NAME[post].toLowerCase()}?`;
+    body = `The seat is empty. Three have come forward.`;
+    choices = (om.c ?? []).map((x) => [x.name, personHtml(w, x)] as [string, string]);
+    silence = 'If you do not choose, your ruler will, by their own temper.';
+  } else if (om.k === 'plot') {
+    title = 'The general plots';
+    body = `Word has reached the court that <b>${esc(om.x ?? 'the general')}</b>, your general, means to take the throne.`;
+    choices = [['Dismiss him', 'He goes, and some of his soldiers with him (the army shrinks by 8%).'], ['Buy his loyalty', 'Pay 15% of the treasury. He is yours again, for now.'], ['Watch and wait', 'It may come to nothing. Or he may strike: four chances in ten.']];
+    silence = 'If you do not choose, your ruler decides.';
   } else if (om.k === 'sign') {
     title = 'A sign in the sky';
     body = 'A comet crossed the sky. The people ask what it means.';
@@ -79,8 +91,8 @@ function omenCard(w: World, om: Omen, c: Civ, msPerTick: number, canPay: boolean
   }
   const left = realTime(om.due - w.tick, msPerTick);
   return `<div class="omen"><div class="ot">${title}</div><p>${body}</p>
-    <div class="ochoices">${choices.map(([a, d], i) => `<button class="ochoice" data-omen="${om.id}" data-pick="${i}" ${canPay && !queued ? '' : 'disabled'}><b>${esc(a)}</b><small>${d}</small></button>`).join('')}</div>
-    <div class="legend">${queued ? 'Your answer is on its way; it is heard when the month turns.' : `Costs ${COST.omen} influence. ${silence} ${left} left.`}</div></div>`;
+    <div class="ochoices">${choices.map(([a, d], i) => `<button class="ochoice" data-omen="${om.id}" data-pick="${i}" ${(canPay || om.k === 'appoint') && !queued ? '' : 'disabled'}><b>${esc(a)}</b>${om.k === 'appoint' ? d : `<small>${d}</small>`}</button>`).join('')}</div>
+    <div class="legend">${queued ? 'Your answer is on its way; it is heard when the month turns.' : `${om.k === 'appoint' ? 'Free.' : `Costs ${COST.omen} influence.`} ${silence} ${left} left.`}</div></div>`;
 }
 
 /** How the founder's people are doing, in plain words: mood, food, standing, threats, protection. */
@@ -118,7 +130,7 @@ function riversOf(w: World, civ: number): number[] {
 }
 
 /** Tabs of the council. More arrive with later systems. */
-export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm'], ['market', 'Market'], ['diplo', 'Diplomacy']];
+export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm'], ['market', 'Market'], ['diplo', 'Diplomacy'], ['court', 'Court']];
 
 /** For a visitor with no living people: found a new one, or take up a leaderless one. */
 export function joinHtml(w: World, me: string, msPerTick: number): string {
@@ -167,6 +179,7 @@ export function councilHtml(w: World, civ: number, msPerTick: number, queued: Qu
     <div class="tabs">${COUNCIL_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-ctab="${k}">${l}${(k === 'council' && omens.length) || (k === 'diplo' && w.offers.some((o) => o.to === civ)) ? '<span class="badge">!</span>' : ''}</button>`).join('')}</div>`;
   if (tab === 'realm') return head + realmHtml(w, c, pendingOrd);
   if (tab === 'market') return head + marketHtml(w, c);
+  if (tab === 'court') return head + courtHtml(w, c);
   if (tab === 'diplo') return head + diploHtml(w, c, dip, msPerTick, realTime, { treats: queued.filter((q) => q.treat).map((q) => q.treat!), answers: new Set(queued.filter((q) => q.answer !== undefined).map((q) => q.answer!)) });
   return `${head}
     ${fareHtml(w, c)}
@@ -185,7 +198,7 @@ const DIGEST_KINDS = new Set([
   'found_sett', 'tier_up', 'famine', 'revolt', 'secede', 'abandon', 'capital_move', 'civ_fall', 'tech', 'war', 'conquest', 'peace', 'crisis', 'claim_war',
   'new_dynasty', 'succession', 'great_born', 'monument', 'plague_reach', 'ally', 'pact', 'gift', 'proposal', 'proposal_refused', 'omen_claim', 'omen_war',
   'omen_sign', 'faith_found', 'convert', 'schism', 'wonder', 'wonder_beaten', 'quake', 'eruption', 'fire', 'tsunami', 'collapse', 'revival', 'defect', 'contact',
-  'pilgrims', 'omen', 'tribute', 'tribute_end', 'era', 'era_end', 'marriage', 'regency', 'regency_end', 'usurp', 'cede', 'refugees', 'claimed', 'join', 'treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end',
+  'pilgrims', 'omen', 'tribute', 'tribute_end', 'era', 'era_end', 'marriage', 'regency', 'regency_end', 'usurp', 'cede', 'refugees', 'claimed', 'join', 'treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'court_new', 'court_died', 'court_out', 'plot_end', 'coup', 'embezzle', 'heir_shines',
 ]);
 const WORLD_KINDS = new Set(['age', 'civ_fall', 'found_civ', 'wonder', 'faith_found', 'schism', 'collapse', 'revival', 'war', 'plague_start', 'eruption', 'climate', 'climate_end']);
 

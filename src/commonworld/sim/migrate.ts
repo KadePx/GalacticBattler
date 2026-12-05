@@ -79,6 +79,8 @@ const STEPS: Record<number, (o: Raw) => void> = {
       c.net = [0, 0, 0, 0, 0, 0];
       c.trade = [0, 0, 0, 0, 0, 0];
       c.honor = 70;
+      c.court = [];
+      c.courtN = 0;
     }
   },
 };

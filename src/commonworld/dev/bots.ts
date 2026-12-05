@@ -139,7 +139,7 @@ function main(): void {
     if ([1, 5, 10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000].includes(y) || y === years) report(w, bots, y);
   }
   console.log(`pacts in force ${w.pacts.length} (${['nap', 'ally', 'trade', 'tribute', 'border'].map((k) => `${k} ${w.pacts.filter((p) => p.k === k).length}`).join(', ')}); offers open ${w.offers.length}`);
-  const show = ['treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'ally', 'marriage', 'found_civ', 'claimed', 'join', 'secede', 'crisis', 'collapse', 'revival', 'civ_fall', 'war', 'conquest', 'peace', 'tribute', 'famine', 'revolt', 'omen'];
+  const show = ['treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'ally', 'marriage', 'court_new', 'court_died', 'plot_end', 'coup', 'embezzle', 'regency', 'found_civ', 'claimed', 'join', 'secede', 'crisis', 'collapse', 'revival', 'civ_fall', 'war', 'conquest', 'peace', 'tribute', 'famine', 'revolt', 'omen'];
   console.log(show.map((k) => `${k} ${kinds.get(k) ?? 0}`).join(', '));
   const live = w.civs.filter((c) => c.died < 0);
   const GN = ['grain', 'timber', 'stone', 'metal', 'horses', 'luxuries'];

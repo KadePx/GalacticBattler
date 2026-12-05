@@ -15,10 +15,11 @@ const MAJOR = new Set([
   'war', 'conquest', 'peace', 'crisis', 'new_dynasty', 'age', 'ally', 'great_born',
   'omen_claim', 'claim_war', 'omen_war', 'omen_sign', 'edict', 'renamed', 'great_named', 'wonder_named', 'gift', 'pilgrims',
   'faith_found', 'schism', 'wonder', 'quake', 'eruption', 'tsunami', 'collapse', 'revival', 'defect',
-  'tribute', 'tribute_end', 'era', 'era_end', 'climate', 'climate_end', 'usurp', 'cede', 'marriage', 'razed', 'abandon', 'horde', 'horde_end', 'god', 'claimed', 'treaty', 'treaty_broken',
+  'tribute', 'tribute_end', 'era', 'era_end', 'climate', 'climate_end', 'usurp', 'cede', 'marriage', 'razed', 'abandon', 'horde', 'horde_end', 'god', 'claimed', 'treaty', 'treaty_broken', 'coup',
 ]);
 
 const TREATY: Record<string, string> = { nap: 'a non-aggression pact', ally: 'an alliance', trade: 'a trade deal', tribute: 'tribute', marriage: 'a royal marriage', border: 'a border agreement', peace: 'peace' };
+const POST: Record<string, string> = { heir: 'heir', general: 'general', steward: 'steward', priest: 'high priest' };
 const GREAT_WORD: Record<string, string> = { general: 'general', scholar: 'scholar', builder: 'master builder', merchant: 'merchant prince', prophet: 'prophet' };
 
 function fmt(n: number): string {
@@ -362,6 +363,29 @@ export function line(w: World, e: Ev, idx: number): Line {
       break;
     case 'treaty_end':
       text = `${cap1(TREATY[e.x ?? ''] ?? 'an agreement')} between ${P(e.a)} and ${P(e.b)} ran its course.`;
+      break;
+    case 'court_new':
+      text = `${e.x} became ${POST[e.y ?? ''] ?? 'a counsellor'} of ${P(e.a)}.`;
+      break;
+    case 'court_died':
+      text = `${e.x}, ${POST[e.y ?? ''] ?? 'counsellor'} of ${P(e.a)}, died after ${years(e.n ?? 0)} in the post.`;
+      break;
+    case 'court_out':
+      text = `${e.x} was dismissed as ${POST[e.y ?? ''] ?? 'counsellor'} of ${P(e.a)}.`;
+      break;
+    case 'plot_end':
+      text = e.n === 0 ? `${e.x}, general of ${P(e.a)}, was stripped of his command for plotting against the throne.`
+        : e.n === 1 ? `The general ${e.x} was plotting against the throne of ${P(e.a)}, until gold changed his mind.`
+          : `Whispers said the general ${e.x} meant to seize the throne of ${P(e.a)}, but nothing came of it.`;
+      break;
+    case 'coup':
+      text = `The general ${e.y} overthrew ${e.x} and took the throne of ${P(e.a)}, founding House ${e.z}.`;
+      break;
+    case 'embezzle':
+      text = `${e.x}, steward of ${P(e.a)}, was found to have stolen ${fmt(e.n ?? 0)} coin from the treasury.`;
+      break;
+    case 'heir_shines':
+      text = `${e.x}, heir of ${P(e.a)}, was spoken of everywhere as the ablest of their generation.`;
       break;
     case 'claimed':
       text = `${Pc(e.a)} found a leader${e.x ? ` in ${e.x}` : ''} and took up their story again.`;

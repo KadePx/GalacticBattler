@@ -741,7 +741,8 @@ export class WorldHost {
       const queued = this.pending.filter((p) => p.k !== 'found' && p.k !== 'offer' && p.k !== 'god' && p.k !== 'claim' && p.k !== 'orders' && p.k !== 'seen' && p.founder === f) as ActInput[];
       if (queued.length >= 8) return json({ error: 'wait for the month to turn' }, 429);
       const owed = queued.reduce((n, p) => n + COST[p.k], 0);
-      if (influence(w, c) < owed + COST[inp.k]) return json({ error: 'not enough influence' }, 409);
+      const free = inp.k === 'omen' && w.omens.some((o) => o.id === inp.id && o.k === 'appoint');
+      if (!free && influence(w, c) < owed + COST[inp.k]) return json({ error: 'not enough influence' }, 409);
       if (inp.k === 'omen') {
         const id = inp.id;
         const om = w.omens.find((o) => o.id === id && o.civ === c.id);

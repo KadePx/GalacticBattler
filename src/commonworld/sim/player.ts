@@ -14,10 +14,11 @@ import {
 import { endWar } from './war';
 import { setOrders } from './orders';
 import { breakPact, propose, settle } from './treaty';
+import { POSTS, courtier, dismiss, resolveCourt } from './court';
 
 export const INF_TICKS = 96; // ticks per point of influence (3 a day at a year an hour)
 export const INF_CAP = 9;
-export const COST = { edict: 2, omen: 1, name: 1, gift: 2, propose: 3, orders: 0, seen: 0, treat: 1, answer: 0, break: 0 } as const;
+export const COST = { edict: 2, omen: 1, name: 1, gift: 2, propose: 3, orders: 0, seen: 0, treat: 1, answer: 0, break: 0, dismiss: 1 } as const;
 export const EDICT_YEARS = 40;
 export const OMEN_TICKS = 576; // how long an omen waits for its founder (48 years: two real days)
 export const PROTECT_MAX_YEARS = 120; // protection can last this long while a people is small
@@ -51,7 +52,7 @@ export function openOmen(w: World, c: Civ, k: Omen['k'], o: Partial<Omen> = {}):
 }
 
 /** How many choices each kind of omen offers. */
-export const OMEN_CHOICES: Record<Omen['k'], number> = { claim: 2, war: 3, sign: 3, pact: 2 };
+export const OMEN_CHOICES: Record<Omen['k'], number> = { claim: 2, war: 3, sign: 3, pact: 2, appoint: 3, plot: 3 };
 
 function acceptAlliance(w: World, a: Civ, b: Civ): boolean {
   const r = relOf(w, a.id, b.id);
@@ -71,6 +72,7 @@ export function resolveOmen(w: World, om: Omen, pick: number): void {
   w.omens = w.omens.filter((x) => x !== om);
   const c = w.civs[om.civ];
   if (c.died >= 0) return;
+  if (om.k === 'appoint' || om.k === 'plot') { resolveCourt(w, om, pick); return; }
   const by = pick >= 0 ? 1 : 0; // the chronicle says whether the founder chose
   if (om.k === 'claim') {
     if (pick === 0) {
@@ -141,6 +143,7 @@ export function applyAct(w: World, inp: ActInput): void {
     return;
   }
   if (inp.k === 'break') { breakPact(w, c, inp.id); return; }
+  if (inp.k === 'dismiss') { if ((POSTS as string[]).includes(inp.post) && courtier(c, inp.post) && spend(w, c, COST.dismiss)) dismiss(w, c, inp.post); return; }
   if (inp.k === 'edict') {
     if (!(EDICTS as readonly string[]).includes(inp.edict) || !spend(w, c, COST.edict)) return;
     c.edict = inp.edict;
@@ -148,7 +151,8 @@ export function applyAct(w: World, inp: ActInput): void {
     ev(w, { k: 'edict', a: c.id, x: inp.edict });
   } else if (inp.k === 'omen') {
     const om = w.omens.find((o) => o.id === inp.id && o.civ === c.id);
-    if (!om || !Number.isInteger(inp.pick) || inp.pick < 0 || inp.pick >= OMEN_CHOICES[om.k] || !spend(w, c, COST.omen)) return;
+    // Choosing someone for an empty seat is the ruler's ordinary business: it costs nothing.
+    if (!om || !Number.isInteger(inp.pick) || inp.pick < 0 || inp.pick >= OMEN_CHOICES[om.k] || !spend(w, c, om.k === 'appoint' ? 0 : COST.omen)) return;
     resolveOmen(w, om, inp.pick);
   } else if (inp.k === 'name') {
     if (typeof inp.name !== 'string' || inp.name.length < 3 || inp.name.length > 24 || !nameable(w, c, inp.what, inp.id) || !spend(w, c, COST.name)) return;

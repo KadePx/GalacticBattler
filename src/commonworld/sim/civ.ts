@@ -355,6 +355,8 @@ export function foundCiv(w: World, o: FoundOpts): Civ {
     net: [0, 0, 0, 0, 0, 0],
     trade: [0, 0, 0, 0, 0, 0],
     honor: 70,
+    court: [],
+    courtN: 0,
   };
   if (o.founder) c.seen = w.tick;
   w.civs.push(c);

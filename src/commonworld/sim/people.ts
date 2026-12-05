@@ -10,6 +10,7 @@ import { Rand, S } from './rng';
 import { GREAT_KINDS, TICKS_PER_YEAR, type Civ, type GreatKind, type World } from './types';
 import { activeWars, declareWar, strength } from './war';
 import { openOmen } from './player';
+import { courtier, crownHeir } from './court';
 
 const KIND_VALUE: Record<GreatKind, string> = { general: 'martial', scholar: 'curious', builder: 'artistic', merchant: 'mercantile', prophet: 'devout' };
 
@@ -53,19 +54,23 @@ export function succession(w: World, c: Civ): void {
   let stab = 0;
   for (const id of ids) stab += w.setts[id].stab;
   stab /= Math.max(1, ids.length);
-  const crisisP = 0.05 + (ids.length >= 6 ? 0.1 : 0) + (stab < 45 ? 0.12 : 0) + (old.trait === 'cruel' ? 0.05 : 0) - (has(c, 'ancestral') ? 0.05 : 0);
+  const heir = courtier(c, 'heir');
+  const crisisP = 0.05 + (ids.length >= 6 ? 0.1 : 0) + (stab < 45 ? 0.12 : 0) + (old.trait === 'cruel' ? 0.05 : 0) - (has(c, 'ancestral') ? 0.05 : 0) + (heir ? -0.015 * heir.skill : 0.04);
   // A founder's people: the heir takes the seat, but a rival claimant waits for the founder's sign.
   if (c.founder && ids.length >= 2 && !w.omens.some((o) => o.civ === c.id && o.k === 'claim')) {
-    c.ruler = newRuler(w, c, old.house);
+    enthrone(w, c, old.house);
     ev(w, { k: 'succession', a: c.id, x: title, y: c.ruler.name, z: old.house, n: yrs });
-    const rival = newRuler(w, c, null);
-    openOmen(w, c, 'claim', { x: c.ruler.name, y: rival.name, z: rival.house });
+    // A strong, loyal heir is not challenged; a weak one (or none) draws a rival.
+    if (!heir || heir.skill <= 2 || heir.loyal < 40) {
+      const rival = newRuler(w, c, null);
+      openOmen(w, c, 'claim', { x: c.ruler.name, y: rival.name, z: rival.house });
+    }
     return;
   }
   if (!r.chance(crisisP)) {
-    c.ruler = newRuler(w, c, old.house);
+    const crowned = enthrone(w, c, old.house);
     ev(w, { k: 'succession', a: c.id, x: title, y: c.ruler.name, z: old.house, n: yrs });
-    maybeRegency(w, c, r);
+    if (!crowned) maybeRegency(w, c, r);
     // The house the old ruler married into may claim the throne for one of its own.
     const kin = old.wed !== undefined && old.wed >= 0 ? w.civs[old.wed] : null;
     if (kin && kin.died < 0 && c.protectedUntil <= w.tick && mayAttack(kin, c) && !activeWars(w, kin.id).length &&
@@ -79,6 +84,28 @@ export function succession(w: World, c: Civ): void {
   c.ruler = newRuler(w, c, null);
   for (const id of ids) w.setts[id].stab = Math.max(5, w.setts[id].stab - 10);
   ev(w, { k: 'new_dynasty', a: c.id, x: title, y: c.ruler.name, z: c.ruler.house, n: yrs });
+}
+
+/**
+ * The next ruler takes the seat. The heir at court, if there is one, becomes the ruler (a child
+ * heir rules through a regent); otherwise someone of the house is found. Returns true if the
+ * heir was crowned.
+ */
+function enthrone(w: World, c: Civ, house: string): boolean {
+  const h = crownHeir(w, c);
+  c.ruler = newRuler(w, c, house);
+  if (!h) return false;
+  const k = c.ruler;
+  k.name = h.name;
+  k.trait = h.trait;
+  k.born = h.born;
+  k.dies = Math.max(w.tick + 2 * TICKS_PER_YEAR, h.dies);
+  const age = (w.tick - h.born) / TICKS_PER_YEAR;
+  if (age < 16) {
+    k.regent = courtier(c, 'steward')?.name ?? personName(c.phon, c.lex, NAME_KEY.RULER, 10000 + c.rulers);
+    ev(w, { k: 'regency', a: c.id, x: k.name, y: k.regent, n: Math.floor(age) });
+  }
+  return true;
 }
 
 /** Sometimes the heir is a child, and a regent rules until they come of age. */

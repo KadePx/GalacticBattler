@@ -452,7 +452,7 @@ function handlePanelClick(e: MouseEvent): void {
   const t = e.target as HTMLElement;
   // A breakdown opens and closes itself; it should not also follow the row it sits in.
   if (t.closest('details.whyd') && !t.closest('a,button')) { e.stopPropagation(); return; }
-  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],[data-dform],[data-treat],[data-answer],[data-break],#cmajor,#cmore,#ix');
+  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],[data-dform],[data-treat],[data-answer],[data-break],[data-dismiss],#cmajor,#cmore,#ix');
   if (!el) return;
   e.preventDefault();
   if (founderClick(el)) return;
@@ -777,6 +777,7 @@ function founderClick(el: HTMLElement): boolean {
     void act({ k: 'break', id }, { label: 'word that the agreement is ended', cost: 0 });
     return true;
   }
+  if (d.dismiss) { void act({ k: 'dismiss', post: d.dismiss }, { label: 'word to the court', cost: 1 }); return true; }
   if (d.join === 'found') { drawer = []; openFounding(); return true; }
   if (d.claim) { void claimPeople(Number(d.claim)); return true; }
   if (d.gift) { void act({ k: 'gift', to: Number(d.gift) }, { label: `gifts for ${name(Number(d.gift))}`, cost: 2 }); return true; }
@@ -827,7 +828,7 @@ function offerHtml(tile: number): string {
 }
 
 const NOTIFY = new Set([
-  'omen', 'war', 'war_join', 'gift', 'proposal', 'proposal_refused', 'treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'claimed', 'join', 'ally', 'conquest', 'civ_fall', 'wonder', 'wonder_beaten', 'faith_found', 'schism',
+  'omen', 'war', 'war_join', 'gift', 'proposal', 'proposal_refused', 'treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'claimed', 'join', 'coup', 'embezzle', 'court_died', 'ally', 'conquest', 'civ_fall', 'wonder', 'wonder_beaten', 'faith_found', 'schism',
   'convert', 'crisis', 'claim_war', 'quake', 'eruption', 'fire', 'tsunami', 'revival', 'defect', 'collapse', 'peace', 'great_born', 'plague_reach', 'pilgrims',
 ]);
 

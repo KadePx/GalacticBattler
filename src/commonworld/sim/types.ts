@@ -62,6 +62,20 @@ export interface Ruler {
 export const RULER_TRAITS = ['bold', 'cautious', 'pious', 'greedy', 'wise', 'cruel', 'builder', 'just'] as const;
 export type RulerTrait = (typeof RULER_TRAITS)[number];
 
+export type Post = 'heir' | 'general' | 'steward' | 'priest';
+/** Someone at court. Skill 1..5; loyalty and ambition 0..100. */
+export interface Courtier {
+  post: Post;
+  name: string;
+  born: number; // tick
+  dies: number; // tick
+  since: number; // tick they took the post
+  skill: number;
+  loyal: number;
+  amb: number;
+  trait: RulerTrait;
+}
+
 export const GREAT_KINDS = ['general', 'scholar', 'builder', 'merchant', 'prophet'] as const;
 export type GreatKind = (typeof GREAT_KINDS)[number];
 
@@ -84,6 +98,8 @@ export interface Civ {
   sat: number[]; // how well each good's need was met last year, 0..1 (see goods.ts)
   net: number[]; // made minus needed, per good, before trade
   trade: number[]; // bought (+) or sold (-) last year, per good
+  court: Courtier[]; // the people around the ruler, at most one per post
+  courtN: number; // courtiers so far (for name keys)
   honor: number; // 0..100: how well this people keeps its word (70 to start; broken treaties cost it)
   phon: number; // sound of the language (shared with daughter civs)
   lex: number; // the words themselves
@@ -312,7 +328,9 @@ export interface World {
 export interface Omen {
   id: number;
   civ: number;
-  k: 'claim' | 'war' | 'sign' | 'pact';
+  k: 'claim' | 'war' | 'sign' | 'pact' | 'appoint' | 'plot';
+  p?: Post; // appoint: the empty seat
+  c?: Courtier[]; // appoint: the candidates
   t: number; // tick it appeared
   due: number; // tick
   b?: number; // other civ (pact: who proposes; war: the enemy)
@@ -370,7 +388,8 @@ export type ActInput =
   | { k: 'seen'; founder: string }
   | { k: 'treat'; founder: string; to: number; what: TreatyKind; terms?: Terms; note?: string }
   | { k: 'answer'; founder: string; id: number; yes: boolean }
-  | { k: 'break'; founder: string; id: number };
+  | { k: 'break'; founder: string; id: number }
+  | { k: 'dismiss'; founder: string; post: Post };
 /** A player without a living people takes up a leaderless one. */
 export interface ClaimInput { k: 'claim'; founder: string; civ: number; byName?: string }
 /** A pilgrim's offering at a settlement (anyone without a living people, once a day; the server checks). */

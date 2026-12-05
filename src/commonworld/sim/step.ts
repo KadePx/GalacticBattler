@@ -9,7 +9,8 @@ import { invest, isCoastal, settIncome, yearlyEcon } from './econ';
 import { forWithin, hexDist, neighbors } from './hex';
 import { monumentName, plagueName, townName } from './names';
 import { greatCount, succession, yearlyGreats } from './people';
-import { applyAct, applyOffer, edictOn, yearlyPlayer } from './player';
+import { applyAct, applyOffer, edictOn, openOmen, yearlyPlayer } from './player';
+import { courtier, yearlyCourt } from './court';
 import { yearlyDisasters } from './disaster';
 import { applyGod, monthlyHordes } from './god';
 import { yearlyFaith } from './faith';
@@ -278,6 +279,8 @@ export function stabParts(w: World, s: Sett, c: Civ, atWar: boolean): [string, n
   add('Walls', s.b.walls * 1.5);
   add('Great work', s.b.monument * 5);
   add('Prophets', greatCount(c, 'prophet') * 4);
+  const hp = courtier(c, 'priest');
+  if (hp) add(hp.skill >= 3 ? 'An able high priest' : 'A poor high priest', hp.skill - 2);
   add('Wonders', wonderFx(c).stab);
   if (c.faith >= 0 && w.faiths[c.faith].holy === s.id) add('Holy city', 8);
   const tr = c.ruler.trait;
@@ -735,6 +738,7 @@ function yearly(w: World): void {
     if (c.died >= 0) continue;
     c.contacts = c.contacts.filter((k) => w.civs[k].died < 0);
     yearlyGreats(w, c, warring[c.id] === 1);
+    yearlyCourt(w, c, openOmen);
     research(w, c, new Rand(w.seed, S.INNO, w.tick, c.id));
     pickGoal(w, c, crowd[c.id] / n, canGrow[c.id] / n, ra);
     invest(w, c);
