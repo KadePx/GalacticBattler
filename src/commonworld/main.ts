@@ -1133,8 +1133,8 @@ async function boot(): Promise<void> {
       setNext(n);
       if (n.phase === 'vote') {
         if (!(viewing >= 0 && viewing < n.seeds!.length)) viewing = Math.max(0, ballot[0]);
-        w = candidate(n.seeds![viewing], n.civs ?? 20).w;
-      } else w = candidate(n.seed!, n.civs ?? 20).w;
+        w = candidate(n.seeds![viewing], n.civs ?? 20, n.size).w;
+      } else w = candidate(n.seed!, n.civs ?? 20, n.size).w;
       if (unnamed()) unname(w);
     } catch (e) {
       console.error('[cw]', e);
@@ -1379,7 +1379,7 @@ $('next').onclick = (e) => {
   } else if (a === 'see') {
     if (!nextMode) { location.href = `?next=1&see=${v}`; return; }
     viewing = v;
-    w = candidate(nextInfo.seeds![v], nextInfo.civs ?? 20).w;
+    w = candidate(nextInfo.seeds![v], nextInfo.civs ?? 20, nextInfo.size).w;
     if (unnamed()) unname(w);
     hist = new History(2);
     hist.record(w);
