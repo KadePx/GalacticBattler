@@ -13,6 +13,7 @@ import { hexDist } from './sim/hex';
 import { founderId, myHash } from './identity';
 import { councilHtml, digestHtml, joinHtml, type Queued } from './view/council';
 import { mayFound } from './sim/orders';
+import { KIND_NAME, emptyForm, formTerms, type DipForm } from './view/diplo';
 import type { Civ, Orders } from './sim/types';
 import { sound } from './view/sound';
 import { worldHtml } from './view/world';
@@ -48,6 +49,8 @@ let myCiv = -1; // the people this visitor leads (or last led, if it has fallen)
 let councilTab = 'council';
 let pendingOrd: Partial<Orders> = {}; // orders sent but not yet heard
 let pendingOrdTick = -1;
+let dipForm: DipForm = emptyForm();
+let breakArm = -1; // an agreement the player tapped End on once
 /** This visitor's people: the living one, or else the one that fell last. */
 function findMine(): Civ | undefined {
   let best: Civ | undefined;
@@ -402,7 +405,7 @@ function renderDrawer(): void {
     body.innerHTML = techHtml(c, techSel, techScope);
   } else if (top.k === 'mine') {
     $('dtitle').textContent = 'Your people';
-    body.innerHTML = myCiv >= 0 ? councilHtml(w, myCiv, msPerTick, queued, naming, councilTab, pendingOrd) : '';
+    body.innerHTML = myCiv >= 0 ? councilHtml(w, myCiv, msPerTick, queued, naming, councilTab, pendingOrd, dipForm) : '';
   } else if (top.k === 'join') {
     $('dtitle').textContent = 'Lead a people';
     body.innerHTML = joinHtml(w, me, msPerTick);
@@ -448,8 +451,8 @@ function reopen(el: HTMLElement, keys: string[]): void {
 function handlePanelClick(e: MouseEvent): void {
   const t = e.target as HTMLElement;
   // A breakdown opens and closes itself; it should not also follow the row it sits in.
-  if (t.closest('details.whyd') && !t.closest('a')) { e.stopPropagation(); return; }
-  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],#cmajor,#cmore,#ix');
+  if (t.closest('details.whyd') && !t.closest('a,button')) { e.stopPropagation(); return; }
+  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],[data-dform],[data-treat],[data-answer],[data-break],#cmajor,#cmore,#ix');
   if (!el) return;
   e.preventDefault();
   if (founderClick(el)) return;
@@ -475,12 +478,26 @@ function handlePanelClick(e: MouseEvent): void {
   }
 }
 $('dbody').addEventListener('click', handlePanelClick);
+// The treaty form: remember what is typed; redraw only when a choice changes what the form shows.
+$('dbody').addEventListener('change', (e) => {
+  const t = e.target as HTMLInputElement | HTMLSelectElement;
+  const k = t.dataset.df;
+  if (!k) return;
+  const v = t.value;
+  if (k === 'note') dipForm.note = v;
+  else if (k === 'pay') dipForm.pay = v === '1' ? 'goods' : 'coin';
+  else if (k === 'side') dipForm.side = v === '1' ? 'pay' : v === '2' ? 'ask' : 'none';
+  else (dipForm as unknown as Record<string, number>)[k] = Math.max(k === 's' ? -1 : 0, Math.floor(Number(v)) || 0);
+  if (k === 'g' && dipForm.g2 === dipForm.g) dipForm.g2 = (dipForm.g + 1) % 6;
+  if (k !== 'note') renderDrawer();
+});
 $('inspect').addEventListener('click', handlePanelClick);
 $('dbody').addEventListener('input', (e) => {
   const t = e.target as HTMLInputElement;
   if (t.id === 'psearch') peoplesQ = t.value;
   if (t.id === 'csearch') { chron.q = t.value; chron.limit = 200; }
   if (t.id === 'nameinp') { nameDraft = t.value; return; }
+  if (t.dataset.df) { if (t.dataset.df === 'note') dipForm.note = t.value; return; }
   renderDrawer();
 });
 
@@ -599,7 +616,7 @@ function renderDock(): void {
   b.classList.remove('hidden');
   if (mineAlive()) {
     b.className = 'btn mine';
-    const waiting = w.omens.some((o) => o.civ === myCiv);
+    const waiting = w.omens.some((o) => o.civ === myCiv) || w.offers.some((o) => o.to === myCiv);
     b.innerHTML = `${banner(w.civs[myCiv], 14)} The ${esc(w.civs[myCiv].name)}${waiting ? '<span class="badge" title="Your people await a sign">!</span>' : ''}`;
   } else if (pending) {
     const s = Math.max(0, Math.round((pending.eta - (Date.now() + clockSkew)) / 1000));
@@ -734,6 +751,32 @@ function founderClick(el: HTMLElement): boolean {
   if (d.dosname) { submitName(); return true; }
   if (d.ctab) { councilTab = d.ctab; renderDrawer(); $('dbody').scrollTop = 0; return true; }
   if (d.ord) { void sendOrders(JSON.parse(d.ord) as Partial<Orders>); return true; }
+  if (d.dform) {
+    const [to, k] = d.dform.split(':');
+    dipForm = { ...emptyForm(), to: Number(to), k: k as DipForm['k'] };
+    renderDrawer();
+    return true;
+  }
+  if (d.treat) {
+    const o = w.civs[dipForm.to];
+    if (!o || !dipForm.k) return true;
+    const what = dipForm.k;
+    const label = `${KIND_NAME[what]} to ${name(o.id)}`;
+    void act({ k: 'treat', to: o.id, what, terms: formTerms(dipForm), note: dipForm.note }, { label: `your proposal of ${label}`, cost: 1, treat: label }).then((ok) => { if (ok) { dipForm = emptyForm(); renderDrawer(); } });
+    return true;
+  }
+  if (d.answer) {
+    const [id, yes] = d.answer.split(':').map(Number);
+    void act({ k: 'answer', id, yes: yes === 1 }, { label: 'your answer', cost: 0, answer: id });
+    return true;
+  }
+  if (d.break) {
+    const id = Number(d.break);
+    if (breakArm !== id) { breakArm = id; toast('<b>End this agreement?</b> Going back on your word costs your good name. Tap End again to confirm.', 6000); setTimeout(() => { if (breakArm === id) breakArm = -1; }, 6000); return true; }
+    breakArm = -1;
+    void act({ k: 'break', id }, { label: 'word that the agreement is ended', cost: 0 });
+    return true;
+  }
   if (d.join === 'found') { drawer = []; openFounding(); return true; }
   if (d.claim) { void claimPeople(Number(d.claim)); return true; }
   if (d.gift) { void act({ k: 'gift', to: Number(d.gift) }, { label: `gifts for ${name(Number(d.gift))}`, cost: 2 }); return true; }
@@ -784,7 +827,7 @@ function offerHtml(tile: number): string {
 }
 
 const NOTIFY = new Set([
-  'omen', 'war', 'war_join', 'gift', 'proposal', 'proposal_refused', 'ally', 'conquest', 'civ_fall', 'wonder', 'wonder_beaten', 'faith_found', 'schism',
+  'omen', 'war', 'war_join', 'gift', 'proposal', 'proposal_refused', 'treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'claimed', 'join', 'ally', 'conquest', 'civ_fall', 'wonder', 'wonder_beaten', 'faith_found', 'schism',
   'convert', 'crisis', 'claim_war', 'quake', 'eruption', 'fire', 'tsunami', 'revival', 'defect', 'collapse', 'peace', 'great_born', 'plague_reach', 'pilgrims',
 ]);
 

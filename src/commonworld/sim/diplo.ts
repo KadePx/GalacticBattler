@@ -88,6 +88,7 @@ export function opinionParts(A: Civ, B: Civ, r: Rel, edge: number, nRoutes: numb
   add('A cruel ruler', A.ruler.trait === 'cruel' || B.ruler.trait === 'cruel' ? -5 : 0);
   add('Two just rulers', A.ruler.trait === 'just' && B.ruler.trait === 'just' ? 5 : 0);
   add('Tribute', A.lord === B.id || B.lord === A.id ? -8 : 0); // tribute breeds resentment
+  add('A broken word', -Math.max(0, 70 - Math.min(A.honor, B.honor)) * 0.4);
   add('Royal marriage', A.ruler.wed === B.id && B.ruler.wed === A.id ? 10 : 0);
   return out;
 }
@@ -113,14 +114,14 @@ export function yearlyDiplo(w: World, border: Map<number, number>, routes: Map<n
     } else if (r.st === 'pact' && r.op < -5) {
       setState(w, r, 'peace');
       ev(w, { k: 'pact_end', a: r.a, b: r.b });
-    } else if ((r.st === 'peace' || r.st === 'pact') && r.op >= 40) {
+    } else if (w.ai && (r.st === 'peace' || r.st === 'pact') && r.op >= 40) {
       // A shared enemy makes friends of neighbours.
       const common = w.rels.some((x) => x.st === 'war' && (x.a === r.a || x.b === r.a) && (relOf(w, r.b, x.a === r.a ? x.b : x.a)?.op ?? 0) < -10);
       if (common || rr.chance(0.12)) {
         setState(w, r, 'ally');
         ev(w, { k: 'ally', a: r.a, b: r.b });
       }
-    } else if (r.st === 'ally' && r.op < 15) {
+    } else if (r.st === 'ally' && r.op < 15 && !w.pacts.some((p) => p.k === 'ally' && ((p.a === r.a && p.b === r.b) || (p.a === r.b && p.b === r.a)))) {
       setState(w, r, 'peace');
       ev(w, { k: 'ally_end', a: r.a, b: r.b });
     }

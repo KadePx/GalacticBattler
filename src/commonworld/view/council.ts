@@ -13,10 +13,11 @@ import { civColor } from './map';
 import { REFOUND_YEARS, mayFound, passive } from '../sim/orders';
 import { realmHtml } from './realm';
 import { marketHtml } from './market';
+import { diploHtml, emptyForm, type DipForm } from './diplo';
 import type { Orders } from '../sim/types';
 
 /** An action sent to the server but not yet applied (it lands when the month turns). */
-export interface Queued { label: string; cost: number; omen?: number; tick: number }
+export interface Queued { label: string; cost: number; omen?: number; tick: number; treat?: string; answer?: number }
 
 export const EDICT_TEXT: Record<Edict, [string, string]> = {
   grow: ['Grow', 'Fields, granaries and families come first.'],
@@ -117,7 +118,7 @@ function riversOf(w: World, civ: number): number[] {
 }
 
 /** Tabs of the council. More arrive with later systems. */
-export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm'], ['market', 'Market']];
+export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm'], ['market', 'Market'], ['diplo', 'Diplomacy']];
 
 /** For a visitor with no living people: found a new one, or take up a leaderless one. */
 export function joinHtml(w: World, me: string, msPerTick: number): string {
@@ -135,7 +136,7 @@ export function joinHtml(w: World, me: string, msPerTick: number): string {
     ${idle.length ? idle.map(({ c, towns, pop }) => `<div class="nrow"><div>${banner(c, 18)} <a href="#" data-civ="${c.id}" style="color:${civColor(c.hue, 70)}">${esc(c.name)}</a><span class="legend"> · ${towns} ${towns === 1 ? 'town' : 'towns'} · ${fmt(pop)} people${c.parent >= 0 ? ` · broke from the ${esc(w.civs[c.parent].name)}` : ''}</span></div><button class="btn sm" data-claim="${c.id}">Lead them</button></div>`).join('') : '<p class="legend">None right now. They appear when a realm splits in revolt or civil war.</p>'}`;
 }
 
-export function councilHtml(w: World, civ: number, msPerTick: number, queued: Queued[], naming: string, tab = 'council', pendingOrd: Partial<Orders> = {}): string {
+export function councilHtml(w: World, civ: number, msPerTick: number, queued: Queued[], naming: string, tab = 'council', pendingOrd: Partial<Orders> = {}, dip: DipForm = emptyForm()): string {
   const c = w.civs[civ];
   if (c.died >= 0) {
     return `<div class="civhead">${banner(c, 56)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub" style="color:var(--red)">Fell in ${yearOf(c.died)} AW</div></div></div>
@@ -162,22 +163,11 @@ export function councilHtml(w: World, civ: number, msPerTick: number, queued: Qu
   w.wonders.forEach((x, i) => { if (nameable(w, c, 'wonder', i)) nameRow('wonder', i, x.name, 'wonder'); });
   for (const r of riversOf(w, civ)) if (nameable(w, c, 'river', r)) nameRow('river', r, w.rivers[r].name ? `the ${w.rivers[r].name}` : 'An unnamed river', 'river');
 
-  // Envoys.
-  const known = c.contacts.map((k) => w.civs[k]).filter((o) => o.died < 0);
-  const envoys = known.map((o) => {
-    const rl = relOf(w, civ, o.id);
-    const st = rl?.st ?? 'peace';
-    const op = Math.round(rl?.op ?? 0);
-    const stLabel = st === 'ally' ? 'allies' : st === 'pact' ? 'trade pact' : st === 'war' ? '<span style="color:var(--red)">at war</span>' : 'at peace';
-    return `<div class="nrow"><div>${banner(o, 14)} <a href="#" data-civ="${o.id}" style="color:${civColor(o.hue, 70)}">${esc(o.name)}</a><span class="legend"> · ${stLabel} · feeling ${op > 0 ? '+' : ''}${op}${o.founder ? ' · a founder\'s people' : ''}</span></div>
-      <span>${st !== 'war' ? `<button class="btn sm" data-gift="${o.id}" ${can(COST.gift) ? '' : 'disabled'} title="Send ${COST.gift} influence and a tenth of the treasury">Gifts</button>` : ''}
-      ${st !== 'war' && st !== 'ally' ? `<button class="btn sm" data-propose="${o.id}" ${can(COST.propose) ? '' : 'disabled'}>Ally?</button>` : ''}</span></div>`;
-  }).join('');
-
   const head = `<div class="civhead">${banner(c, 56)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub">Your people · ${yearOf(w.tick) - yearOf(c.born)} years old${c.protectedUntil > w.tick ? ' · under protection' : ''}</div></div></div>
-    <div class="tabs">${COUNCIL_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-ctab="${k}">${l}${k === 'council' && omens.length ? '<span class="badge">!</span>' : ''}</button>`).join('')}</div>`;
+    <div class="tabs">${COUNCIL_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-ctab="${k}">${l}${(k === 'council' && omens.length) || (k === 'diplo' && w.offers.some((o) => o.to === civ)) ? '<span class="badge">!</span>' : ''}</button>`).join('')}</div>`;
   if (tab === 'realm') return head + realmHtml(w, c, pendingOrd);
   if (tab === 'market') return head + marketHtml(w, c);
+  if (tab === 'diplo') return head + diploHtml(w, c, dip, msPerTick, realTime, { treats: queued.filter((q) => q.treat).map((q) => q.treat!), answers: new Set(queued.filter((q) => q.answer !== undefined).map((q) => q.answer!)) });
   return `${head}
     ${fareHtml(w, c)}
     <p class="hint2">Your people follow your <b>standing orders</b> (the Realm tab) day and night. Here are the questions they put to you and the favours you can grant; these spend <b>influence</b>, which refills by itself (about three points a day). Nothing is ever required: unanswered questions are settled by your rulers.</p>
@@ -186,8 +176,7 @@ export function councilHtml(w: World, civ: number, msPerTick: number, queued: Qu
     ${omens.length ? `<h3>Your people await a sign</h3>${omens.map((o) => omenCard(w, o, c, msPerTick, can(COST.omen), qOmens.has(o.id))).join('')}` : ''}
     <h3>Naming rights <span class="legend">${COST.name} influence each</span></h3>
     ${names.join('') || '<p class="legend">Nothing to name right now. New towns, great people, wonders and rivers in your land can be named while they are young.</p>'}
-    <h3>Envoys <span class="legend">gifts ${COST.gift} · alliance ${COST.propose}</span></h3>
-    ${envoys || '<p class="legend">Your people have not met anyone yet.</p>'}`;
+`;
 }
 
 // ---- While you were away ----
@@ -196,7 +185,7 @@ const DIGEST_KINDS = new Set([
   'found_sett', 'tier_up', 'famine', 'revolt', 'secede', 'abandon', 'capital_move', 'civ_fall', 'tech', 'war', 'conquest', 'peace', 'crisis', 'claim_war',
   'new_dynasty', 'succession', 'great_born', 'monument', 'plague_reach', 'ally', 'pact', 'gift', 'proposal', 'proposal_refused', 'omen_claim', 'omen_war',
   'omen_sign', 'faith_found', 'convert', 'schism', 'wonder', 'wonder_beaten', 'quake', 'eruption', 'fire', 'tsunami', 'collapse', 'revival', 'defect', 'contact',
-  'pilgrims', 'omen', 'tribute', 'tribute_end', 'era', 'era_end', 'marriage', 'regency', 'regency_end', 'usurp', 'cede', 'refugees', 'claimed', 'join',
+  'pilgrims', 'omen', 'tribute', 'tribute_end', 'era', 'era_end', 'marriage', 'regency', 'regency_end', 'usurp', 'cede', 'refugees', 'claimed', 'join', 'treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end',
 ]);
 const WORLD_KINDS = new Set(['age', 'civ_fall', 'found_civ', 'wonder', 'faith_found', 'schism', 'collapse', 'revival', 'war', 'plague_start', 'eruption', 'climate', 'climate_end']);
 

@@ -7,6 +7,9 @@ import { canFoundAt, foundingSpots } from '../sim/civ';
 import { hexDist } from '../sim/hex';
 import { createWorld, deserialize, serialize, step, stateHash, TICKS_PER_YEAR, type Civ, type Input, type Orders, type World } from '../sim/index';
 import { mayFound } from '../sim/orders';
+import { relOf } from '../sim/diplo';
+import { influence } from '../sim/player';
+import { wouldAccept } from '../sim/treaty';
 import { Rand } from '../sim/rng';
 import { strength } from '../sim/war';
 
@@ -66,6 +69,23 @@ export function botInputs(w: World, bots: Bot[], r: Rand): Input[] {
       else if (weak && o.idle !== undefined && r.chance(0.3)) stance.push([k, 3]);
     }
     out.push({ k: 'orders', founder: b.f, ord: { stance } });
+    // Answer what was proposed to them, mostly as their own ruler would.
+    for (const o of w.offers) if (o.to === c.id) out.push({ k: 'answer', founder: b.f, id: o.id, yes: r.chance(wouldAccept(w, o) ? 0.9 : 0.1) });
+    // And propose something to a neighbour now and then.
+    const known = c.contacts.map((k) => w.civs[k]).filter((o) => o.died < 0);
+    if (known.length && influence(w, c) >= 2 && r.chance(0.6)) {
+      const o = r.pick(known);
+      const st = relOf(w, c.id, o.id)?.st;
+      if (st === 'war') { if (c.weary > 25 || r.chance(0.3)) out.push({ k: 'treat', founder: b.f, to: o.id, what: 'peace', terms: { coin: r.chance(0.5) ? Math.round(c.wealth * 0.1) : 0 }, note: 'Enough blood.' }); }
+      else if (b.bent === 'trader') {
+        const g = c.net.indexOf(Math.max(...c.net));
+        const want = c.sat.indexOf(Math.min(...c.sat));
+        if (c.net[g] > 2) out.push({ k: 'treat', founder: b.f, to: o.id, what: 'trade', terms: r.chance(0.5) || want === g ? { g, q: Math.floor(c.net[g] / 2), coin: Math.round(Math.floor(c.net[g] / 2) * w.price[g]) } : { g, q: Math.floor(c.net[g] / 2), g2: want, q2: 2 } });
+        else out.push({ k: 'treat', founder: b.f, to: o.id, what: 'nap' });
+      } else if (b.bent === 'warrior') { if (r.chance(0.3)) out.push({ k: 'treat', founder: b.f, to: o.id, what: r.chance(0.5) ? 'nap' : 'tribute', terms: { coin: 5 } }); }
+      else out.push({ k: 'treat', founder: b.f, to: o.id, what: r.pick(['nap', 'ally', 'marriage', 'border'] as const) });
+    }
+    if (b.bent === 'warrior' && r.chance(0.05)) { const p = w.pacts.find((x) => x.a === c.id || x.b === c.id); if (p) out.push({ k: 'break', founder: b.f, id: p.id }); }
   }
   return out;
 }
@@ -118,7 +138,8 @@ function main(): void {
     if (y === Math.floor(years / 2)) mid = serialize(w);
     if ([1, 5, 10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000].includes(y) || y === years) report(w, bots, y);
   }
-  const show = ['found_civ', 'claimed', 'join', 'secede', 'crisis', 'collapse', 'revival', 'civ_fall', 'war', 'conquest', 'peace', 'tribute', 'famine', 'revolt', 'omen'];
+  console.log(`pacts in force ${w.pacts.length} (${['nap', 'ally', 'trade', 'tribute', 'border'].map((k) => `${k} ${w.pacts.filter((p) => p.k === k).length}`).join(', ')}); offers open ${w.offers.length}`);
+  const show = ['treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'ally', 'marriage', 'found_civ', 'claimed', 'join', 'secede', 'crisis', 'collapse', 'revival', 'civ_fall', 'war', 'conquest', 'peace', 'tribute', 'famine', 'revolt', 'omen'];
   console.log(show.map((k) => `${k} ${kinds.get(k) ?? 0}`).join(', '));
   const live = w.civs.filter((c) => c.died < 0);
   const GN = ['grain', 'timber', 'stone', 'metal', 'horses', 'luxuries'];

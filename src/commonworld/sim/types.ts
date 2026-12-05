@@ -84,6 +84,7 @@ export interface Civ {
   sat: number[]; // how well each good's need was met last year, 0..1 (see goods.ts)
   net: number[]; // made minus needed, per good, before trade
   trade: number[]; // bought (+) or sold (-) last year, per good
+  honor: number; // 0..100: how well this people keeps its word (70 to start; broken treaties cost it)
   phon: number; // sound of the language (shared with daughter civs)
   lex: number; // the words themselves
   hue: number; // 0..359
@@ -138,6 +139,20 @@ export interface Era { civ: number; k: 'golden' | 'dark'; name: string; start: n
 export type ClimateK = 'cold' | 'warm' | 'dry' | 'wet';
 /** A long swing of the climate. The last entry is the current one while end > tick. */
 export interface Climate { k: ClimateK; name: string; start: number; end: number }
+
+/** The terms of a treaty. Which fields matter depends on its kind (see treaty.ts). */
+export interface Terms {
+  years?: number;
+  g?: number; q?: number; // trade: the proposer sends q loads of good g each year
+  g2?: number; q2?: number; // ... for q2 loads of good g2 in return,
+  coin?: number; // ... or for this much coin a year. Tribute: coin a year. Peace: + the proposer pays, - is paid
+  s?: number; // peace: a town changes hands (whoever holds it gives it up)
+}
+export type TreatyKind = 'nap' | 'ally' | 'trade' | 'tribute' | 'marriage' | 'border' | 'peace';
+/** A proposal from one people to another, waiting for an answer. */
+export interface Offer { id: number; from: number; to: number; k: TreatyKind; t: number; due: number; terms: Terms; note?: string }
+/** An agreement in force. `a` proposed it. */
+export interface Pact { id: number; k: TreatyKind; a: number; b: number; t: number; until: number; terms: Terms }
 
 /** Standing orders: a player's lasting instructions. The people carry them out between visits. */
 export interface Orders {
@@ -284,6 +299,10 @@ export interface World {
   wonders: Wonder[];
   eras: Era[];
   climates: Climate[];
+  offers: Offer[]; // treaty proposals waiting for an answer
+  offerN: number;
+  pacts: Pact[]; // agreements in force
+  pactN: number;
   price: number[]; // this year's price of each good, in coin
   ai?: 1; // peoples without a player run themselves (worlds before version 8, and test worlds)
   fill?: number; // AI peoples arrive over the first years until this many peoples live (worlds that begin empty)
@@ -348,7 +367,10 @@ export type ActInput =
   | { k: 'gift'; founder: string; to: number }
   | { k: 'propose'; founder: string; to: number }
   | { k: 'orders'; founder: string; ord: Partial<Orders> }
-  | { k: 'seen'; founder: string };
+  | { k: 'seen'; founder: string }
+  | { k: 'treat'; founder: string; to: number; what: TreatyKind; terms?: Terms; note?: string }
+  | { k: 'answer'; founder: string; id: number; yes: boolean }
+  | { k: 'break'; founder: string; id: number };
 /** A player without a living people takes up a leaderless one. */
 export interface ClaimInput { k: 'claim'; founder: string; civ: number; byName?: string }
 /** A pilgrim's offering at a settlement (anyone without a living people, once a day; the server checks). */

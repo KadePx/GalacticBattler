@@ -15,9 +15,10 @@ const MAJOR = new Set([
   'war', 'conquest', 'peace', 'crisis', 'new_dynasty', 'age', 'ally', 'great_born',
   'omen_claim', 'claim_war', 'omen_war', 'omen_sign', 'edict', 'renamed', 'great_named', 'wonder_named', 'gift', 'pilgrims',
   'faith_found', 'schism', 'wonder', 'quake', 'eruption', 'tsunami', 'collapse', 'revival', 'defect',
-  'tribute', 'tribute_end', 'era', 'era_end', 'climate', 'climate_end', 'usurp', 'cede', 'marriage', 'razed', 'abandon', 'horde', 'horde_end', 'god', 'claimed',
+  'tribute', 'tribute_end', 'era', 'era_end', 'climate', 'climate_end', 'usurp', 'cede', 'marriage', 'razed', 'abandon', 'horde', 'horde_end', 'god', 'claimed', 'treaty', 'treaty_broken',
 ]);
 
+const TREATY: Record<string, string> = { nap: 'a non-aggression pact', ally: 'an alliance', trade: 'a trade deal', tribute: 'tribute', marriage: 'a royal marriage', border: 'a border agreement', peace: 'peace' };
 const GREAT_WORD: Record<string, string> = { general: 'general', scholar: 'scholar', builder: 'master builder', merchant: 'merchant prince', prophet: 'prophet' };
 
 function fmt(n: number): string {
@@ -344,6 +345,23 @@ export function line(w: World, e: Ev, idx: number): Line {
       break;
     case 'wonder_named':
       text = `${Pc(e.a)} gave ${e.x} at ${T(e.s)} a name of their own: ${e.y}.`;
+      break;
+    case 'treaty_offer':
+      text = `${Pc(e.a)} sent envoys to ${P(e.b)} to propose ${TREATY[e.x ?? ''] ?? 'an agreement'}.`;
+      break;
+    case 'treaty':
+      text = e.x === 'peace'
+        ? `${Pc(e.a)} and ${P(e.b)} made peace at the table${e.n ? `, and ${fmt(e.n)} coin changed hands` : ''}.`
+        : `${Pc(e.a)} and ${P(e.b)} agreed ${TREATY[e.x ?? ''] ?? 'a treaty'}${e.n ? `, to last ${e.n} years` : ''}.`;
+      break;
+    case 'treaty_refused':
+      text = `${Pc(e.b)} refused ${TREATY[e.x ?? ''] ?? 'the proposal'} offered by ${P(e.a)}.`;
+      break;
+    case 'treaty_broken':
+      text = `${Pc(e.a)} went back on their word and ended ${TREATY[e.x ?? ''] ?? 'their agreement'} with ${P(e.b)}. It was not forgotten.`;
+      break;
+    case 'treaty_end':
+      text = `${cap1(TREATY[e.x ?? ''] ?? 'an agreement')} between ${P(e.a)} and ${P(e.b)} ran its course.`;
       break;
     case 'claimed':
       text = `${Pc(e.a)} found a leader${e.x ? ` in ${e.x}` : ''} and took up their story again.`;

@@ -5,13 +5,14 @@
 
 import {
   createWorld, serializeDynamic, serializeStatic, assemble, stateHash, step, SIM_V, TICKS_PER_YEAR, VALUES,
-  EDICTS, type ActInput, type Edict, type FoundInput, type GodInput, type Input, type Orders, type ValueId, type World,
+  EDICTS, type ActInput, type Edict, type FoundInput, type GodInput, type Input, type Orders, type Terms, type TreatyKind, type ValueId, type World,
 } from '../sim/index';
 import { COST, OMEN_CHOICES, influence, nameable } from '../sim/player';
 import { AGES, civAge } from '../sim/techs';
 import { ogImage } from './og';
 import { canFoundAt } from '../sim/civ';
 import { REFOUND_YEARS, mayFound } from '../sim/orders';
+import { TREATY_KINDS } from '../sim/treaty';
 import { hexDist } from '../sim/hex';
 import { cleanBanner, cleanByName, cleanMotto, founderHash, isFounderId, placeName, properName } from '../shared/text';
 import { frameToWire, yearRecord, type YearRecord } from '../history';
@@ -25,7 +26,8 @@ export interface KV {
 export interface HostOpts {
   msPerTick: number; // real milliseconds per game month (20000 = 15 game years per real hour)
   maxStep: number; // most ticks to simulate in one call (catching up after downtime)
-  civs: number; // ancient civs in a brand-new world
+  civs: number; // self-running peoples in a brand-new world (0 in the players' world)
+  size?: [number, number]; // map size of a brand-new world, in hexes
   adminKey?: string;
   now: () => number;
   turnstileSiteKey?: string; // shown to the founding screen; undefined = no human check
@@ -167,7 +169,7 @@ export class WorldHost {
     const [meta, next, archives] = await Promise.all([this.kv.get('meta'), this.kv.get('next'), this.kv.get('archives')]);
     this.next = next ? JSON.parse(next) : null;
     this.archives = archives ? JSON.parse(archives) : [];
-    if (!meta) return this.create(this.o.now() % 1_000_000_007, this.o.civs);
+    if (!meta) return this.create(this.o.now() % 1_000_000_007, this.o.civs, undefined, undefined, this.o.size);
     this.meta = JSON.parse(meta);
     const [st, dyn, pending, seq] = await Promise.all([this.kv.get('static'), this.kv.get('dyn'), this.kv.get('pending'), this.kv.get('seq')]);
     this.savedV = Number(/"v":(\d+)/.exec(dyn!.slice(0, 40))?.[1] ?? SIM_V);
@@ -701,6 +703,20 @@ export class WorldHost {
       case 'seen':
         inp = { k: 'seen', founder: f };
         break;
+      case 'treat': {
+        if (!(TREATY_KINDS as readonly unknown[]).includes(a.what)) return json({ error: 'unknown kind of treaty' }, 400);
+        const note = a.note === undefined || a.note === '' ? undefined : cleanMotto(a.note);
+        if (note === null) return json({ error: 'please choose other words for your note' }, 400);
+        const terms = a.terms && typeof a.terms === 'object' && JSON.stringify(a.terms).length < 300 ? (a.terms as Terms) : undefined;
+        inp = { k: 'treat', founder: f, to: int(a.to), what: a.what as TreatyKind, terms, note: note || undefined };
+        break;
+      }
+      case 'answer':
+        inp = { k: 'answer', founder: f, id: int(a.id), yes: a.yes === true };
+        break;
+      case 'break':
+        inp = { k: 'break', founder: f, id: int(a.id) };
+        break;
       case 'orders':
         if (!a.ord || typeof a.ord !== 'object' || JSON.stringify(a.ord).length > 1500) return json({ error: 'bad orders' }, 400);
         inp = { k: 'orders', founder: f, ord: a.ord as Partial<Orders> };
@@ -723,7 +739,7 @@ export class WorldHost {
         return json({ ok: true, eta: this.nextTickAt(), now: this.o.now() });
       }
       const queued = this.pending.filter((p) => p.k !== 'found' && p.k !== 'offer' && p.k !== 'god' && p.k !== 'claim' && p.k !== 'orders' && p.k !== 'seen' && p.founder === f) as ActInput[];
-      if (queued.length >= 4) return json({ error: 'wait for the month to turn' }, 429);
+      if (queued.length >= 8) return json({ error: 'wait for the month to turn' }, 429);
       const owed = queued.reduce((n, p) => n + COST[p.k], 0);
       if (influence(w, c) < owed + COST[inp.k]) return json({ error: 'not enough influence' }, 409);
       if (inp.k === 'omen') {
@@ -733,6 +749,13 @@ export class WorldHost {
         if (queued.some((p) => p.k === 'omen' && p.id === id)) return json({ error: 'already answered' }, 409);
       }
       if (inp.k === 'name' && !nameable(w, c, inp.what, inp.id)) return json({ error: 'that can no longer be named' }, 409);
+      if (inp.k === 'treat') {
+        const o = w.civs[inp.to];
+        if (!o || o.died >= 0 || o.id === c.id || !c.contacts.includes(o.id)) return json({ error: 'your people do not know them' }, 409);
+        if (w.offers.some((x) => x.from === c.id && x.to === o.id && x.k === inp.what) || queued.some((p) => p.k === 'treat' && p.to === inp.to && p.what === inp.what)) return json({ error: 'you have already proposed that; wait for their answer' }, 409);
+      }
+      if (inp.k === 'answer' && !w.offers.some((x) => x.id === inp.id && x.to === c.id)) return json({ error: 'that proposal is no longer open' }, 409);
+      if (inp.k === 'break' && !w.pacts.some((x) => x.id === inp.id && (x.a === c.id || x.b === c.id))) return json({ error: 'that agreement has already ended' }, 409);
       if (inp.k === 'gift' || inp.k === 'propose') {
         const o = w.civs[inp.to];
         if (!o || o.died >= 0 || !c.contacts.includes(o.id)) return json({ error: 'your people do not know them' }, 409);
@@ -819,7 +842,7 @@ export class WorldHost {
           this.db.prepare('DELETE FROM cw_offers WHERE world = ?1').bind(old),
         ]);
         const seed = Number.isFinite(body.seed) ? Number(body.seed) : this.o.now() % 1_000_000_007;
-        await this.create(seed, Number.isInteger(body.civs) ? body.civs! : this.o.civs, undefined, undefined, sizeOf(body));
+        await this.create(seed, Number.isInteger(body.civs) ? body.civs! : this.o.civs, undefined, undefined, sizeOf(body) ?? this.o.size);
         return json({ ok: true, archived: old, world: this.meta.id, seed });
       });
     }

@@ -25,6 +25,7 @@ import {
 import { considerPeace, considerWar, monthlyArmy, monthlyWar } from './war';
 import { isLand } from './worldgen';
 import { buildFx, luxFx, yearlyGoods } from './goods';
+import { yearlyTreaties } from './treaty';
 import { available } from './techs';
 import { claim, mayFound, passive, ruled, share, taxFx, yearlyIdle } from './orders';
 
@@ -402,9 +403,17 @@ function retongue(w: World, s: Sett, c: Civ): void {
 function trySettle(w: World, s: Sett, c: Civ, cost: number): boolean {
   let best = -1;
   let bestScore = 7;
+  // Border agreements: keep settlers well clear of those peoples' land.
+  const keepOff = new Set<number>();
+  for (const p of w.pacts) if (p.k === 'border' && (p.a === c.id || p.b === c.id)) keepOff.add(p.a === c.id ? p.b : p.a);
   forWithin(w.W, w.H, s.tile, SETTLE_RANGE, (i) => {
     const d = hexDist(w.W, s.tile, i);
     if (d < 3) return;
+    if (keepOff.size) {
+      let near = false;
+      forWithin(w.W, w.H, i, 3, (j) => { if (keepOff.has(w.t.owner[j])) near = true; });
+      if (near) return;
+    }
     const sc = scoreSite(w, c, i) - d * 0.7 + (toward(w, c, i) ? 3 : 0);
     if (sc > bestScore) { bestScore = sc; best = i; }
   });
@@ -700,6 +709,7 @@ function yearly(w: World): void {
   yearlyNature(w);
   yearlyDisasters(w);
   yearlyPlayer(w);
+  yearlyTreaties(w);
 
   const crowd = new Float64Array(w.civs.length);
   const canGrow = new Float64Array(w.civs.length);

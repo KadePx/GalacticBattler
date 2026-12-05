@@ -81,6 +81,29 @@ export function yearlyGoods(w: World, routesPerPair: Map<number, number>): void 
     c.trade = [0, 0, 0, 0, 0, 0];
     c.net = GOODS.map((_, g) => Math.round((make[g][c.id] - need[g][c.id]) * 10) / 10);
   }
+  // Trade deals come first: what was promised is sent before anything goes to market.
+  const dealt = GOODS.map(() => new Float64Array(w.civs.length));
+  for (const p of w.pacts) {
+    if (p.k !== 'trade') continue;
+    const A = w.civs[p.a];
+    const B = w.civs[p.b];
+    if (A.died >= 0 || B.died >= 0 || relOf(w, A.id, B.id)?.st === 'war') continue;
+    const send = (from: Civ, to: Civ, g: number, q: number): number => {
+      const d = Math.min(q, Math.max(0, make[g][from.id]));
+      make[g][from.id] -= d;
+      make[g][to.id] += d;
+      dealt[g][from.id] -= d;
+      dealt[g][to.id] += d;
+      return d / q;
+    };
+    const part = send(A, B, p.terms.g ?? 0, p.terms.q ?? 1);
+    if (p.terms.g2 !== undefined) send(B, A, p.terms.g2, p.terms.q2 ?? 1);
+    else {
+      const pay = Math.min(B.wealth, (p.terms.coin ?? 0) * part);
+      B.wealth -= pay;
+      A.wealth += pay;
+    }
+  }
   // Each pair with routes between them trades what one lacks and the other can spare.
   const pairs = [...routesPerPair].sort((a, b) => a[0] - b[0]);
   for (let g = 0; g < GOODS.length; g++) {
@@ -110,7 +133,7 @@ export function yearlyGoods(w: World, routesPerPair: Map<number, number>): void 
       const n = need[g][c.id];
       const have = make[g][c.id] + c.trade[g];
       c.sat[g] = n <= 0 ? 1 : Math.max(0, Math.min(1, Math.round((have / n) * 100) / 100));
-      c.trade[g] = Math.round(c.trade[g] * 10) / 10;
+      c.trade[g] = Math.round((c.trade[g] + dealt[g][c.id]) * 10) / 10;
     }
   }
   // Bought grain goes to the hungriest towns.

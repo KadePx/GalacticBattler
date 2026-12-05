@@ -189,6 +189,7 @@ export function considerWar(w: World, border: Map<number, number>, canGrow: Floa
       if (o.died >= 0 || o.protectedUntil > w.tick || !mayAttack(c, o)) continue;
       const rl = relOf(w, c.id, k);
       if (!rl || rl.st === 'war' || rl.st === 'ally' || rl.truce > w.tick) continue;
+      if (w.pacts.some((p) => (p.k === 'nap' || p.k === 'ally') && ((p.a === c.id && p.b === k) || (p.a === k && p.b === c.id)))) continue; // sworn
       const edge = border.get(c.id < k ? c.id * 65536 + k : k * 65536 + c.id) ?? 0;
       // A player's people follows its orders: never a friend, a wary neighbour only under a
       // reckless ruler, a rival when the odds are fair, a marked target as soon as it can.
