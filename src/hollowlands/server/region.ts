@@ -5,6 +5,7 @@
 import { colonySeed, pickSpot, startColonies, type Site } from '../sim/world';
 import type { SettlerMsg } from '../sim/settle';
 import type { KV } from './host';
+import { MAX_OWNED } from '../config';
 import type { D1 } from '../../net/db';
 import { founderHash, isFounderId } from '../../commonworld/shared/text';
 import { OOPS, lookDecide, looksGone, looksList, wishGet, wishMark, wishPost, wishesList, worldTag, LOOK_BATCH, type HumanCheck } from './asks';
@@ -227,9 +228,14 @@ export class RegionHost {
     if (req.method === 'GET' && path === '') {
       // with ?me=<public hash>, also say which colony that player's colonist lives in
       const me = new URL(req.url).searchParams.get('me') ?? '';
-      const mine = me ? this.w!.sites.find((s) => !s.dead && s.owners?.includes(me))?.id : undefined;
+      // `mine` is the first of them, for pages loaded before a player could have two
+      const mines = me ? this.w!.sites.filter((s) => !s.dead && s.owners?.includes(me)).map((s) => s.id) : [];
+      const mine = mines[0];
+      // and what each is called, so a player in another town can be told who is where
+      const names: Record<string, string> = {};
+      await Promise.all(mines.slice(0, 4).map(async (id) => { names[id] = String((await this.link(id, 'mine', { owner: me }).catch(() => ({ name: '' }))).name ?? ''); }));
       const pacts = this.w!.pacts;
-      return json({ seed: this.w!.seed, sites: this.w!.sites.map((s) => ({ ...s, owners: undefined, nearSent: undefined, st: undefined })), mine, now: this.o.now(), ties: pacts?.ties ?? {}, trips: pacts?.trips ?? [], tourney: pacts?.tn });
+      return json({ seed: this.w!.seed, sites: this.w!.sites.map((s) => ({ ...s, owners: undefined, nearSent: undefined, st: undefined })), mine, mines, names, now: this.o.now(), ties: pacts?.ties ?? {}, trips: pacts?.trips ?? [], tourney: pacts?.tn });
     }
     if (req.method === 'POST' && path === 'wipe') {
       // owner only: retire every colony, then begin a new world with new colonies
@@ -253,11 +259,11 @@ export class RegionHost {
       return json({ ok: true, retired: old.length, seed: this.w!.seed, sites: this.w!.sites.map((s) => ({ id: s.id, name: s.name, pop: s.pop })) });
     }
     if (req.method === 'POST' && path === 'claim') {
-      // one living colonist per player in the whole land
+      // a player may have MAX_OWNED living colonists in the whole land, each in a different colony
       if (!internal) return json({ error: 'forbidden' }, 403);
       const b = (await req.json()) as { owner: string; colony: string };
-      const other = this.w!.sites.find((s) => s.id !== b.colony && !s.dead && s.owners?.includes(b.owner));
-      if (other) return json({ where: other.name });
+      const others = this.w!.sites.filter((s) => s.id !== b.colony && !s.dead && s.owners?.includes(b.owner));
+      if (others.length >= MAX_OWNED) return json({ where: others.map((s) => s.name).join(' and ') });
       const mine = this.w!.sites.find((s) => s.id === b.colony);
       if (mine) { (mine.owners ??= []).push(b.owner); await this.save(); }
       return json({ where: '' });

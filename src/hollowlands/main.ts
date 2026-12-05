@@ -6,10 +6,10 @@
 //     seed  world seed (default 1)        pop  starting colonists (default 40)
 //     race  main people (optional)        pre  game days to fast-forward before showing
 
-import { HARD_CAP, DEFAULT_MS_PER_DAY, TICKS_PER_DAY } from './config';
+import { HARD_CAP, MAX_OWNED, DEFAULT_MS_PER_DAY, TICKS_PER_DAY } from './config';
 import { RACES } from './sim/data/races';
 import { heirsOf } from './sim/player';
-import { connect, fetchRegion, myHash, myId, regionMine, regionPacts, regionSeed, useColony, type Live, type RegionSite } from './net';
+import { connect, fetchRegion, myHash, myId, regionMines, regionNames, regionPacts, regionSeed, useColony, type Live, type RegionSite } from './net';
 import { WorldView } from './view/world';
 import { forcePact } from './sim/neigh';
 import { createColony, step, type Colony, type Ev, type Id, type RaceK } from './sim/index';
@@ -144,7 +144,7 @@ function mapKey(iso: IsoView, k: string): void {
 
 /** A few words for someone who has never been here, once. */
 function hello(): void {
-  if (store.get('hl.hello') || myPawn() || myDead() || q.has('who')) return;
+  if (store.get('hl.hello') || myPawn() || myDead() || regionMines.length || q.has('who')) return;
   const el = document.createElement('div');
   el.id = 'hello';
   el.className = 'panel';
@@ -223,6 +223,20 @@ function join(spec: PawnSpec, at = c.tick + 1, remember = true): Promise<string>
   return Promise.resolve('');
 }
 
+/** My colonists who live in other colonies than the one on screen: where, and what they are called. */
+function elsewhere(): { id: string; town: string; name: string }[] {
+  if (!live) return [];
+  return regionMines.filter((id) => id !== here).map((id) => ({ id, town: region.find((s) => s.id === id && !s.dead)?.name ?? '', name: regionNames[id] ?? '' })).filter((x) => x.town);
+}
+/** Colonies with a colonist of mine, and that colonist's name (for the world map). */
+function myTowns(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const id of regionMines) out[id] = regionNames[id] ?? '';
+  const p = myPawn();
+  if (p && here) out[here] = fullName(p);
+  return out;
+}
+
 function goToMine(): void {
   const p = myPawn();
   if (!p) return;
@@ -247,13 +261,16 @@ function syncMine(): void {
   const d = p ? null : myDead();
   meId = p?.id ?? d?.id ?? 0;
   map.mineId = p?.id ?? 0;
-  const away = !p && !d && live && here && store.get('hl.col') && store.get('hl.col') !== here;
-  const label = away ? 'Go to my colonist' : pending && !p ? 'On the road…' : p?.ask ? 'A choice awaits' : p ? 'My colonist' : d ? 'Make a new colonist' : 'Make your colonist';
-  const banner = !p && !pending && d && dismissed !== d.id
+  // nobody of mine here, but somebody elsewhere: say who and where, so they are never lost
+  const others = p ? [] : elsewhere();
+  const full = !p && !pending && others.length >= MAX_OWNED;
+  const label = pending && !p ? 'On the road…' : p?.ask ? 'A choice awaits' : p ? 'My colonist' : full ? 'Go to my colonist' : others.length ? 'Make a second colonist' : d ? 'Make a new colonist' : 'Make your colonist';
+  const away = others.map((o) => `<span class="t mine"><i class="pm">◆</i> ${o.name ? `Your colonist <b>${esc(o.name)}</b> lives` : 'You have a colonist'} in <b>${esc(o.town)}</b>.</span><button class="btn sm go" data-m="go" data-c="${o.id}">Go to ${esc(o.town)}</button><i class="brk"></i>`).join('');
+  const banner = away + (!p && !pending && d && dismissed !== d.id
     ? (d.left && (d.cause === 'moved' || d.cause === 'settled') && live
       ? `<span class="t"><b>${esc(fullName(d))}</b> set out for another colony on ${dateText(d.died)}.</span><button class="btn sm go" data-m="follow">Follow them</button>`
-      : `<span class="t"><b>${esc(fullName(d))}</b> ${d.left ? 'was lost to the colony' : 'died'} on ${dateText(d.died)}: ${esc(causeText(c, d).toLowerCase())}.</span>`) + `<button class="btn sm" data-m="view">Remember them</button>${heirsOf(c, me).slice(0, 3).map((x) => `<button class="btn sm go" data-m="heir" data-id="${x.id}">Carry on as ${esc(x.first)}</button>`).join('')}<button class="btn sm" data-m="new">Make a new colonist</button><button class="icon" data-m="x" title="Close" aria-label="Close">&times;</button>`
-    : '';
+      : `<span class="t"><b>${esc(fullName(d))}</b> ${d.left ? 'was lost to the colony' : 'died'} on ${dateText(d.died)}: ${esc(causeText(c, d).toLowerCase())}.</span>`) + `<button class="btn sm" data-m="view">Remember them</button>${heirsOf(c, me).slice(0, 3).map((x) => `<button class="btn sm go" data-m="heir" data-id="${x.id}">Carry on as ${esc(x.first)}</button>`).join('')}${full ? '' : '<button class="btn sm" data-m="new">Make a new colonist</button>'}<button class="icon" data-m="x" title="Close" aria-label="Close">&times;</button>`
+    : '');
   const html = label + '|' + (p ? 'has' : '') + '|' + banner;
   if (html === mineHtml) return;
   mineHtml = html;
@@ -626,27 +643,36 @@ function openCreator(): void {
     room = n >= cap
       ? `<b>${esc(c.name)} is full.</b> ${links ? 'Colonies with room: ' + links + '.' : 'Every colony is full right now. Try again later.'}`
       : `Joining <b>${esc(c.name)}</b>: ${n} of ${cap} places taken.${others.length ? ` Elsewhere: ${links}.` : ''}`;
+    const have = elsewhere();
+    if (have.length) room = `This will be your second colonist: ${have.map((o) => `${o.name ? esc(o.name) : 'your first'} lives in <a href="?c=${o.id}">${esc(o.town)}</a>`).join(', ')}. You can have ${MAX_OWNED} in the land. ` + room;
   }
   creator.open(c.name, room, live ? n >= cap : false);
 }
 
 function bindMine(): void {
   document.getElementById('mine')?.addEventListener('click', () => {
-    const home = store.get('hl.col');
-    if (!myPawn() && !myDead() && live && home && home !== here) { location.search = '?c=' + home; return; }
+    const others = elsewhere();
     if (myPawn()) goToMine();
-    else if (!pending) openCreator();
+    else if (pending) return;
+    else if (others.length >= MAX_OWNED) location.search = '?c=' + others[0].id;
+    else openCreator();
   });
   document.getElementById('memorial')?.addEventListener('click', (e) => {
     const k = (e.target as HTMLElement).closest<HTMLElement>('[data-m]')?.dataset.m;
     const d = myDead();
     if (k === 'view' && d) setSel({ k: 'dead', id: d.id });
     else if (k === 'new') openCreator();
+    else if (k === 'go') { const to = (e.target as HTMLElement).closest<HTMLElement>('[data-c]')?.dataset.c; if (to) location.search = '?c=' + to; }
     else if (k === 'follow') {
       // the colony they reached tells the region they live there now
+      const before = regionMines.slice();
       void fetchRegion().then(() => {
-        if (regionMine && regionMine !== here) location.search = '?c=' + regionMine;
-        else toast('Still on the road. Try again in a minute or two.');
+        const far = regionMines.filter((id) => id !== here);
+        const to = far.find((id) => !before.includes(id)) ?? (far.length === 1 ? far[0] : '');
+        if (to) location.search = '?c=' + to;
+        else toast(far.length ? 'Look for them in one of your towns above.' : 'Still on the road. Try again in a minute or two.');
+        mineHtml = '';
+        syncMine();
       });
     }
     else if (k === 'heir') {
@@ -731,7 +757,7 @@ async function boot(): Promise<void> {
     const home = store.get('hl.col');
     if (home && !sites.some((x) => x.id === home)) store.del('hl.col');
     // the server knows where my colonist lives, even if this browser has never shown it
-    if (regionMine) store.set('hl.col', regionMine);
+    if (regionMines.length && !regionMines.includes(store.get('hl.col') ?? '')) store.set('hl.col', regionMines[0]);
     const want = q.get('c') ?? store.get('hl.col');
     const site = alive.find((s) => s.id === want) ?? alive.slice().sort((a, b) => b.pop - a.pop)[0];
     here = site.id;
@@ -740,7 +766,7 @@ async function boot(): Promise<void> {
     const world = new WorldView((id) => { location.search = '?c=' + id; });
     const wb = document.getElementById('worldbtn');
     wb?.classList.remove('hidden');
-    wb?.addEventListener('click', () => { void fetchRegion().then((fresh) => world.open(fresh ?? region, here, store.get('hl.col') ?? '', regionSeed, regionPacts, () => c.tick)); });
+    wb?.addEventListener('click', () => { void fetchRegion().then((fresh) => { if (fresh) region = fresh; world.open(region, here, myTowns(), regionSeed, regionPacts, () => c.tick); syncMine(); }); });
     me = await myHash();
     live = await connect((fresh) => {
       c = fresh;
@@ -943,7 +969,7 @@ const hooks = {
   worldDemo: (): void => {
     const sites = [{ id: 'a0', name: c.name, x: 30, y: 26, founded: 0, pop: c.pawns.length }, { id: 'a1', name: 'Greywater', x: 46, y: 18, founded: 0, pop: 48 }, { id: 'a2', name: 'Thornwick', x: 16, y: 38, founded: 0, pop: 39 }, { id: 'a3', name: 'Coldharbour', x: 50, y: 40, founded: 0, pop: 61 }];
     const t = c.tick;
-    new WorldView(() => undefined).open(sites, 'a0', '', 7, {
+    new WorldView(() => undefined).open(sites, 'a0', { a1: 'Marta Greywater' }, 7, {
       ties: { 'a0|a1': { trade: 1, ally: 2 }, 'a0|a2': { trib: 'a2' }, 'a1|a3': { kin: 3, trade: 4 }, 'a0|a3': { trade: 5 } },
       trips: [{ a: 'a0', b: 'a1', t0: t - 60, t1: t + 140, k: 'caravan' }, { a: 'a2', b: 'a0', t0: t - 100, t1: t + 80, k: 'tribute' }, { a: 'a3', b: 'a0', t0: t - 30, t1: t + 200, k: 'knights' }, { a: 'a1', b: 'a3', t0: t - 90, t1: t + 90, k: 'bride' }, { a: 'a3', b: 'a1', t0: t - 150, t1: t + 40, k: 'envoy' }],
       tourney: { host: 'a0', day: Math.floor(t / 240) + 2 },

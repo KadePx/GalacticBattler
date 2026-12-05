@@ -10,7 +10,7 @@
 
 import { founderHash, isClean, isFounderId } from '../../commonworld/shared/text';
 import type { D1 } from '../../net/db';
-import { DEFAULT_MS_PER_DAY, HARD_CAP, SIM_V, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_YEAR } from '../config';
+import { DEFAULT_MS_PER_DAY, HARD_CAP, MAX_OWNED, SIM_V, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_YEAR } from '../config';
 import { checkSpec, type PawnSpec } from '../sim/create';
 import { NUDGES, heirsOf, nudgeOk, resolveOf } from '../sim/player';
 import { ownedPawn } from '../sim/pawn';
@@ -308,7 +308,8 @@ export class ColonyHost {
     if (internal && req.method === 'POST' && path === 'mine') {
       // the region asks which colonist a player has here (for a wish's context)
       const b = (await req.json()) as { owner?: string };
-      return json({ id: (b.owner && ownedPawn(this.c, b.owner)?.id) || 0 });
+      const p = b.owner ? ownedPawn(this.c, b.owner) : undefined;
+      return json({ id: p?.id || 0, name: p ? fullName(p) : '' });
     }
     const c = this.c;
     const m = this.meta!;
@@ -472,7 +473,7 @@ export class ColonyHost {
     if (this.o.verifyHuman && !(typeof body.token === 'string' && (await this.o.verifyHuman(body.token, ip0)))) return json({ error: 'Please complete the check that you are a person.' }, 403);
     if (this.o.claim) {
       const where = await this.o.claim(h, c.id).catch(() => '');
-      if (where) return json({ error: `You already have a colonist in ${where}.` }, 409);
+      if (where) return json({ error: `You can have ${MAX_OWNED} colonists in the land, and yours live in ${where}.` }, 409);
     }
     const queued = c.inq.filter((i) => i.k === 'join').length;
     if (c.pawns.length + queued >= HARD_CAP) return json({ error: 'This colony is full.' }, 409);
