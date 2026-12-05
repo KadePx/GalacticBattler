@@ -61,7 +61,7 @@ export function localApi(): Plugin {
       return r ? ((await r.json()) as { success?: boolean }).success === true : true;
     };
     world = new mod.WorldHost(fileKV(resolve(dir, 'cw')), db, {
-      msPerTick, maxStep: 2400, civs: 20, adminKey: process.env.CW_ADMIN_KEY ?? 'dev', now: Date.now,
+      msPerTick, maxStep: 2400, civs: Number(process.env.CW_CIVS ?? 0), size: [90, 68], adminKey: process.env.CW_ADMIN_KEY ?? 'dev', now: Date.now,
       turnstileSiteKey: '1x00000000000000000000AA', verifyHuman,
     });
     setInterval(() => { world?.advance().catch((e) => console.error('[cw]', e)); }, Math.min(msPerTick, 30_000));

@@ -11,7 +11,10 @@ import { B } from './worldgen';
 import { openOmen } from './player';
 import { wonderFx } from './wonders';
 import { ordinal } from './names';
+import { armsFx } from './goods';
+import { generalFx } from './court';
 import { flee, mayAttack, maybeSubjugate } from './realm';
+import { caretaker, passive, ruled, share, stanceOf } from './orders';
 
 export function generalOf(c: Civ): string | null {
   return c.greats.find((g) => g.kind === 'general')?.name ?? null;
@@ -23,7 +26,7 @@ export function strength(c: Civ): number {
   let s = c.army * (1 + m.mil);
   if (has(c, 'martial')) s *= 1.15;
   if (generalOf(c)) s *= 1.25;
-  return s * (1 - c.weary / 250);
+  return s * (1 - c.weary / 250) * armsFx(c) * generalFx(c);
 }
 
 /** True if any of these peoples is a living horde: its wars move fast and end only in conquest. */
@@ -48,6 +51,7 @@ export function monthlyArmy(w: World, c: Civ, atWar: boolean): void {
   if (has(c, 'martial')) want *= 1.4;
   if (c.ruler.trait === 'bold' || c.ruler.trait === 'cruel') want *= 1.15;
   if (c.ruler.trait === 'cautious') want *= 1.1;
+  want *= (c.ord.army === 0 ? 0.6 : c.ord.army === 2 ? 1.6 : 1) * (0.5 + 2.5 * share(c, 'army'));
   const ids = tally.list[c.id] ?? [];
   if (!ids.length) return;
   if (c.army < want) {
@@ -108,7 +112,7 @@ export function declareWar(w: World, a: Civ, b: Civ, cause: War['cause'], r: Ran
   const target = nearestPair(w, a.id, b.id)?.[1] ?? null;
   const war: War = {
     id: w.wars.length, name: warName(w, a, b, target, r, cause), atk: a.id, def: b.id, atkAllies: [], defAllies: [],
-    cause, start: w.tick, end: -1, score: 0, battles: 0, deaths: 0, taken: [], lost: [], result: '',
+    cause, start: w.tick, end: -1, score: 0, battles: 0, deaths: 0, taken: [], lost: [], result: '', aims: [],
   };
   w.wars.push(war);
   const ra = rel(w, a.id, b.id);
@@ -171,6 +175,9 @@ export function considerWar(w: World, border: Map<number, number>, canGrow: Floa
   }
   for (const c of w.civs) {
     if (c.died >= 0 || c.lord >= 0 || c.weary > 30 || c.protectedUntil > w.tick || activeWars(w, c.id).length) continue;
+    // A leaderless people starts nothing; nor does one whose player has long been away.
+    if (passive(c) || caretaker(w, c)) continue;
+    const player = ruled(w, c);
     const rest = (has(c, 'martial') ? 3 : has(c, 'isolationist') ? 8 : 5) + (c.ruler.trait === 'cautious' ? 2 : c.ruler.trait === 'bold' ? -1 : 0) + (c.era === 'dark' ? 6 : 0);
     if (w.tick - (lastEnd.get(c.id) ?? -9999) < rest * TICKS_PER_YEAR) continue;
     const r = new Rand(w.seed, S.AI, w.tick, 0x3a, c.id);
@@ -183,8 +190,15 @@ export function considerWar(w: World, border: Map<number, number>, canGrow: Floa
       if (o.died >= 0 || o.protectedUntil > w.tick || !mayAttack(c, o)) continue;
       const rl = relOf(w, c.id, k);
       if (!rl || rl.st === 'war' || rl.st === 'ally' || rl.truce > w.tick) continue;
+      if (w.pacts.some((p) => (p.k === 'nap' || p.k === 'ally') && ((p.a === c.id && p.b === k) || (p.a === k && p.b === c.id)))) continue; // sworn
       const edge = border.get(c.id < k ? c.id * 65536 + k : k * 65536 + c.id) ?? 0;
-      if (!edge) continue;
+      // A player's people follows its orders: never a friend, a wary neighbour only under a
+      // reckless ruler, a rival when the odds are fair, a marked target as soon as it can.
+      const st = player ? stanceOf(c, k) : 1;
+      const rash = c.ruler.trait === 'bold' || c.ruler.trait === 'cruel';
+      if (player && (st === 0 || (st === 1 && !rash))) continue;
+      if (player && st === 3 && c.ruler.trait === 'cautious' && r.chance(0.5)) continue;
+      if (!edge && st !== 3) continue;
       let theirs = strength(o) + 30;
       for (const al of allies(w, k)) if (al !== c.id) theirs += strength(w.civs[al]) * 0.5;
       // An overlord and its tributaries stand together.
@@ -202,6 +216,7 @@ export function considerWar(w: World, border: Map<number, number>, canGrow: Floa
       const zeal = c.faith >= 0 && o.faith >= 0 && c.faith !== o.faith && has(c, 'devout');
       if (zeal) d += 0.3;
       d -= c.weary / 30;
+      if (player) d += (st === 3 ? 3 : st === 2 ? 1 : -1.5) + (c.ord.bold ? 0.5 : -0.3);
       if (d > bestD) { bestD = d; best = o; }
     }
     if (best) {
@@ -229,10 +244,10 @@ function sideStrength(w: World, ids: number[]): number {
   return s;
 }
 
-/** Every three months each war sees a clash at the front. */
+/** Wars against a horde: every month a clash at the front (other wars are fought on the map, see campaign.ts). */
 export function monthlyWar(w: World): void {
   for (const war of w.wars) {
-    if (war.end >= 0 || (w.tick % 3 !== war.id % 3 && !hordeWar(w, [war.atk, war.def]))) continue;
+    if (war.end >= 0 || !hordeWar(w, [war.atk, war.def])) continue;
     const A = w.civs[war.atk];
     const D = w.civs[war.def];
     if (A.died >= 0 || D.died >= 0) continue;
@@ -300,7 +315,7 @@ export function monthlyWar(w: World): void {
   }
 }
 
-function capture(w: World, war: War, T: Sett, X: Civ, Y: Civ, r: Rand): void {
+export function capture(w: World, war: War, T: Sett, X: Civ, Y: Civ, r: Rand): void {
   const wasCapital = Y.capital === T.id;
   // A small town taken in anger may be put to the torch instead of held.
   const bitter = war.cause === 'grudge' || war.cause === 'faith' || X.ruler.trait === 'cruel';
@@ -354,9 +369,14 @@ export function considerPeace(w: World): void {
     if (A.died >= 0 || D.died >= 0) result = 'conquered';
     else if (hordeWar(w, [war.atk, war.def])) continue;
     else if (shouldSubmit(w, war, A, D, r)) result = 'submitted';
-    else if (war.score >= 30 && yrs >= 2 && r.chance(0.5)) result = 'victory';
-    else if (war.score <= -30 && yrs >= 2 && r.chance(0.5)) result = 'defeat';
-    else if (A.weary > 55 || D.weary > 65 || yrs >= 15) result = war.score >= 20 ? 'victory' : war.score <= -20 ? 'defeat' : 'stalemate';
+    // Raiders go home once they have their plunder; a war nobody can reach peters out.
+    else if ((war.aims.some((x) => x[0] === A.id && x[1] === 1) || (ruled(w, A) && A.ord.war === 1 && !war.aims.some((x) => x[0] === A.id))) && war.score >= 15) result = 'victory';
+    else if (yrs >= 6 && war.battles === 0 && !war.taken.length && !war.lost.length) result = 'stalemate';
+    // A player set on conquest fights on while their people can bear it.
+    else if (war.score >= 40 && (war.aims.some((x) => x[0] === A.id && x[1] === 2) || (ruled(w, A) && A.ord.war === 2)) && A.weary <= 55 && yrs < 15) continue;
+    else if (war.score >= 40 && yrs >= 4 && r.chance(0.4)) result = 'victory';
+    else if (war.score <= -40 && yrs >= 4 && r.chance(0.4)) result = 'defeat';
+    else if (A.weary > 55 || D.weary > 65 || yrs >= 15) result = war.score >= 14 ? 'victory' : war.score <= -14 ? 'defeat' : 'stalemate';
     if (result) endWar(w, war, result);
   }
 }
@@ -367,6 +387,8 @@ export function considerPeace(w: World): void {
  */
 function shouldSubmit(w: World, war: War, A: Civ, D: Civ, r: Rand): boolean {
   if (D.lord >= 0 || A.lord >= 0 || war.cause === 'independence' || war.cause === 'succession') return false;
+  // Bowing is a player's own choice to make (a question is put to them when war comes).
+  if (ruled(w, D) && !caretaker(w, D)) return false;
   if (war.score < 10 && !war.taken.length) return false;
   const theirs = strength(A) + war.atkAllies.reduce((s, k) => s + strength(w.civs[k]) * 0.5, 0);
   const mine = strength(D) + war.defAllies.reduce((s, k) => s + strength(w.civs[k]) * 0.5, 0);
@@ -384,6 +406,16 @@ function cede(w: World, war: War, winner: Civ, loser: Civ): void {
   for (const id of tally.list[loser.id] ?? []) {
     const s = w.setts[id];
     if (s.siegeBy === winner.id && s.siege > 0 && s.id !== loser.capital && (!best || s.siege > best.siege)) best = s;
+  }
+  // A clear victory with no siege under way still wins land: the border town nearest the victor.
+  if (!best && (war.score >= 40 || war.score <= -40)) {
+    const cap = w.setts[winner.capital];
+    let bd = Infinity;
+    for (const id of tally.list[loser.id] ?? []) {
+      const s = w.setts[id];
+      const d = cap ? hexDist(w.W, s.tile, cap.tile) : 0;
+      if (s.id !== loser.capital && s.tier <= 2 && d < bd) { bd = d; best = s; }
+    }
   }
   if (!best) return;
   transferSett(w, best, winner.id);

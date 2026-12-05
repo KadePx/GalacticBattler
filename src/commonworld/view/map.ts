@@ -13,6 +13,8 @@ export type Mode = 'political' | 'diplomacy' | 'trade' | 'faith' | 'population' 
 export type Stance = 'self' | 'ally' | 'pact' | 'peace' | 'war' | 'vassal' | 'lord';
 const STANCE_COLOR: Record<Stance, string> = { self: 'rgba(124,140,255,0.6)', ally: 'rgba(110,200,110,0.5)', pact: 'rgba(90,190,200,0.45)', peace: 'rgba(170,170,190,0.28)', war: 'rgba(225,70,55,0.55)', vassal: 'rgba(170,150,255,0.5)', lord: 'rgba(235,90,200,0.6)' };
 
+export interface ArmyView { tile: number; hue: number; n: number; goal: number; mine: boolean }
+
 export interface MapState {
   owner: Int16Array;
   setts: SettView[];
@@ -24,6 +26,7 @@ export interface MapState {
   routes: [number, number, boolean][]; // tile pairs, by sea
   battles: number[]; // tiles of recent battles
   sieges: number[]; // tiles under siege
+  armies: ArmyView[]; // armies in the field (live view only)
   stance: Map<number, Stance>; // how each civ stands with the selected one (diplomacy mode)
   mode: Mode;
   selCiv: number;
@@ -301,10 +304,10 @@ export class MapView {
     for (const tile of this.markers) {
       const [cx, cy] = tileCenter(this.w.W, tile, HEX);
       const on = tile === this.markSel;
-      g.circle(cx, cy, (on ? 22 : 17) * k).stroke({ width: (on ? 3.5 : 2.2) * k, color: on ? 0x7c8cff : 0xffffff, alpha: on ? 1 : 0.8 });
-      if (on) g.circle(cx, cy, 30 * k).stroke({ width: 1.5 * k, color: 0x7c8cff, alpha: 0.5 });
+      g.circle(cx, cy, (on ? 22 : 17) * k).stroke({ width: (on ? 3.5 : 2.2) * k, color: on ? 0xff7eb6 : 0xffffff, alpha: on ? 1 : 0.8 });
+      if (on) g.circle(cx, cy, 30 * k).stroke({ width: 1.5 * k, color: 0xff7eb6, alpha: 0.5 });
       // Radius of the land they would first work.
-      g.circle(cx, cy, HEX * 3.2).fill({ color: on ? 0x7c8cff : 0xffffff, alpha: on ? 0.14 : 0.06 });
+      g.circle(cx, cy, HEX * 3.2).fill({ color: on ? 0xff7eb6 : 0xffffff, alpha: on ? 0.14 : 0.06 });
     }
   }
 
@@ -364,6 +367,18 @@ export class MapView {
         .moveTo(x - r, y - r).lineTo(x + r, y + r).moveTo(x + r, y - r).lineTo(x - r, y + r)
         .stroke({ width: 1.8 * k, color: 0xff6a4d });
     }
+    for (const a of st.armies) {
+      // An army: a pennant in its people's colour, with a thin line to where it is marching.
+      const [cx, cy] = tileCenter(w.W, a.tile, HEX);
+      const col = civHex(a.hue, 50);
+      if (a.goal >= 0 && a.goal !== a.tile) {
+        const [gx, gy] = tileCenter(w.W, a.goal, HEX);
+        g.moveTo(cx, cy).lineTo(gx, gy).stroke({ width: 1.6 * k, color: col, alpha: 0.55 });
+      }
+      const s = (5 + Math.min(5, Math.sqrt(a.n) / 12)) * k;
+      g.poly([cx, cy - s, cx + s, cy, cx, cy + s, cx - s, cy]).fill({ color: col }).stroke({ width: (a.mine ? 2.4 : 1.4) * k, color: a.mine ? 0xffffff : 0x0a0d14 });
+      g.moveTo(cx - s * 0.45, cy - s * 0.45).lineTo(cx + s * 0.45, cy + s * 0.45).moveTo(cx + s * 0.45, cy - s * 0.45).lineTo(cx - s * 0.45, cy + s * 0.45).stroke({ width: 1.2 * k, color: 0xffffff, alpha: 0.9 });
+    }
     for (const tile of st.wonders) {
       // A wonder: a bright four-pointed star with a dark edge.
       const [cx, cy] = tileCenter(w.W, tile, HEX);
@@ -397,7 +412,7 @@ export class MapView {
     const [cx, cy] = tileCenter(this.w.W, this.selTile, HEX);
     const pts: number[] = [];
     for (const [x, y] of CORNERS) pts.push(cx + x * HEX, cy + y * HEX);
-    g.poly(pts).stroke({ width: 2.5, color: 0x7c8cff });
+    g.poly(pts).stroke({ width: 2.5, color: 0xff7eb6 });
   }
 
   // ---- Labels ----
@@ -407,13 +422,14 @@ export class MapView {
       text: s,
       resolution: 2,
       style: {
-        fontFamily: 'Inter, system-ui, sans-serif',
+        // Names of peoples are lettered like the board's own print; towns stay plain.
+        fontFamily: size >= 16 ? "'Grenze Gotisch', Figtree, system-ui, serif" : 'Figtree, system-ui, sans-serif',
         fontSize: size,
-        fontWeight: '600',
+        fontWeight: size >= 16 ? '700' : '600',
         fontStyle: italic ? 'italic' : 'normal',
         fill: color,
         letterSpacing: spacing,
-        stroke: { color: '#0a0d14', width: Math.max(3, size / 5), join: 'round' },
+        stroke: { color: '#060c1a', width: Math.max(3, size / 5), join: 'round' },
       },
     });
   }
@@ -437,7 +453,7 @@ export class MapView {
       let t = this.civLabels.get(civ);
       const name = (w.civs[civ].founder ? '★ ' : '') + w.civs[civ].name.toUpperCase();
       if (!t) {
-        t = this.makeText(name, 20, civColor(w.civs[civ].hue, 80), 5);
+        t = this.makeText(name, 21, civColor(w.civs[civ].hue, 82), 3);
         t.anchor.set(0.5);
         this.civLabels.set(civ, t);
         this.labelLayer.addChild(t);

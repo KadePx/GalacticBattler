@@ -11,14 +11,17 @@ import { archivesHtml, candidate, countdown, nextHtml, pillText, unname, type Ne
 import { foundingSpots } from './sim/civ';
 import { hexDist } from './sim/hex';
 import { founderId, myHash } from './identity';
-import { EDICT_TEXT, councilHtml, digestHtml, type Queued } from './view/council';
+import { councilHtml, digestHtml, joinHtml, type Queued } from './view/council';
+import { mayFound } from './sim/orders';
+import { KIND_NAME, emptyForm, formTerms, type DipForm } from './view/diplo';
+import type { Civ, Orders } from './sim/types';
 import { sound } from './view/sound';
 import { worldHtml } from './view/world';
 import { NOTES_ID, notesHtml } from './view/notes';
 import { Founding, type Pending } from './view/founding';
 import { SIM_V } from './sim/types';
 import { legendFull } from './view/legend';
-import { MapView, civColor, type MapState, type Mode, type Stance } from './view/map';
+import { MapView, civColor, type ArmyView, type MapState, type Mode, type Stance } from './view/map';
 import { banner, chronHtml, civHtml, esc, fmt, inspectHtml, peoplesHtml, techHtml, type Ctx } from './view/panels';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -41,8 +44,25 @@ let worldId = '';
 let clockSkew = 0; // server time minus local time
 let nextAt = 0; // server time of the next month
 let turnstileKey: string | null = null;
+let pushKey: string | null = null; // set when the server can send notifications
 let me = ''; // public hash of this visitor
-let myCiv = -1; // the people this visitor founded
+let myCiv = -1; // the people this visitor leads (or last led, if it has fallen)
+let councilTab = 'council';
+let pendingOrd: Partial<Orders> = {}; // orders sent but not yet heard
+let pendingOrdTick = -1;
+let dipForm: DipForm = emptyForm();
+let breakArm = -1; // an agreement the player tapped End on once
+/** This visitor's people: the living one, or else the one that fell last. */
+function findMine(): Civ | undefined {
+  let best: Civ | undefined;
+  for (const c of w.civs) {
+    if (c.founder !== me) continue;
+    if (c.died < 0) return c;
+    if (!best || c.died > best.died) best = c;
+  }
+  return best;
+}
+const mineAlive = () => myCiv >= 0 && w.civs[myCiv].died < 0;
 let pending: Pending | null = null; // settlers on the road
 let founding: Founding | null = null;
 try { pending = JSON.parse(localStorage.getItem('cw.pending') ?? 'null'); } catch { pending = null; }
@@ -50,7 +70,7 @@ let speed = 5; // years per second
 let mode: Mode = 'political';
 let selCiv = -1;
 let selTile = -1;
-type DrawerKind = { k: 'peoples' } | { k: 'civ'; civ: number } | { k: 'chron' } | { k: 'tech' } | { k: 'mine' } | { k: 'world' } | { k: 'notes' };
+type DrawerKind = { k: 'peoples' } | { k: 'civ'; civ: number } | { k: 'chron' } | { k: 'tech' } | { k: 'mine' } | { k: 'world' } | { k: 'notes' } | { k: 'join' };
 let msPerTick = 60_000; // real ms per game month (from the server)
 let queued: Queued[] = []; // founder actions sent but not yet applied
 let naming = ''; // 'what:id' being named in the council
@@ -77,7 +97,7 @@ const shownYear = () => viewYear ?? lastYear();
 
 interface View {
   owner: Int16Array; setts: SettView[]; ruins: number[]; monuments: number[]; wonders: number[]; capitals: Set<number>;
-  routes: [number, number, boolean][]; battles: number[]; sieges: number[];
+  routes: [number, number, boolean][]; battles: number[]; sieges: number[]; armies: ArmyView[];
 }
 let viewCache: { key: string; v: View } | null = null;
 
@@ -98,6 +118,7 @@ function view(): View {
       routes: frameRoutes(w, null),
       battles: recentBattles(until),
       sieges: w.setts.filter((s) => s.died < 0 && s.siege > 0).map((s) => s.tile),
+      armies: w.armies.map((a) => ({ tile: a.tile, hue: w.civs[a.civ].hue, n: a.n, goal: a.goal >= 0 && w.setts[a.goal] ? w.setts[a.goal].tile : -1, mine: a.civ === myCiv })),
     };
   } else {
     const f = hist.frameAt(year);
@@ -121,6 +142,7 @@ function view(): View {
       routes: frameRoutes(w, f),
       battles: recentBattles(until),
       sieges: [],
+      armies: [],
     };
   }
   viewCache = { key, v };
@@ -256,7 +278,7 @@ function updateTop(): void {
 // ---- Timeline ----
 
 const track = $('track');
-const MARK_KINDS: Record<string, string> = { found_civ: '#7c8cff', secede: '#d68fd0', crisis: '#d68fd0', civ_fall: '#ff4a3a', war: '#e8873a', conquest: '#c0392b', plague_start: '#9fcf6a', monument: '#7fb6e8', age: '#ffffff', collapse: '#d68fd0', climate: '#5fd4c4' };
+const MARK_KINDS: Record<string, string> = { found_civ: '#5ee6d0', secede: '#d68fd0', crisis: '#d68fd0', civ_fall: '#ff4a3a', war: '#e8873a', conquest: '#c0392b', plague_start: '#9fcf6a', monument: '#7fb6e8', age: '#ffffff', collapse: '#d68fd0', climate: '#5fd4c4' };
 let marksFor = '';
 
 function updateTimeline(): void {
@@ -386,10 +408,13 @@ function renderDrawer(): void {
     body.innerHTML = techHtml(c, techSel, techScope);
   } else if (top.k === 'mine') {
     $('dtitle').textContent = 'Your people';
-    body.innerHTML = myCiv >= 0 ? councilHtml(w, myCiv, msPerTick, queued, naming) : '';
+    body.innerHTML = myCiv >= 0 ? councilHtml(w, myCiv, msPerTick, queued, naming, councilTab, pendingOrd, dipForm, pushState()) : '';
+  } else if (top.k === 'join') {
+    $('dtitle').textContent = 'Lead a people';
+    body.innerHTML = joinHtml(w, me, msPerTick);
   } else if (top.k === 'world') {
     $('dtitle').textContent = 'The world';
-    body.innerHTML = `<p class="notelink"><a href="#" data-open="notes">What's new in version 7</a></p>` + worldHtml(c) + archivesHtml(nextInfo?.archives ?? []);
+    body.innerHTML = `<p class="notelink"><a href="#" data-open="notes">What's new in version 8</a></p>` + worldHtml(c) + archivesHtml(nextInfo?.archives ?? []);
   } else if (top.k === 'notes') {
     $('dtitle').textContent = "What's new";
     body.innerHTML = notesHtml();
@@ -429,8 +454,8 @@ function reopen(el: HTMLElement, keys: string[]): void {
 function handlePanelClick(e: MouseEvent): void {
   const t = e.target as HTMLElement;
   // A breakdown opens and closes itself; it should not also follow the row it sits in.
-  if (t.closest('details.whyd') && !t.closest('a')) { e.stopPropagation(); return; }
-  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],#cmajor,#cmore,#ix');
+  if (t.closest('details.whyd') && !t.closest('a,button')) { e.stopPropagation(); return; }
+  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],[data-dform],[data-treat],[data-answer],[data-break],[data-dismiss],[data-aim],[data-push],#cmajor,#cmore,#ix');
   if (!el) return;
   e.preventDefault();
   if (founderClick(el)) return;
@@ -456,12 +481,26 @@ function handlePanelClick(e: MouseEvent): void {
   }
 }
 $('dbody').addEventListener('click', handlePanelClick);
+// The treaty form: remember what is typed; redraw only when a choice changes what the form shows.
+$('dbody').addEventListener('change', (e) => {
+  const t = e.target as HTMLInputElement | HTMLSelectElement;
+  const k = t.dataset.df;
+  if (!k) return;
+  const v = t.value;
+  if (k === 'note') dipForm.note = v;
+  else if (k === 'pay') dipForm.pay = v === '1' ? 'goods' : 'coin';
+  else if (k === 'side') dipForm.side = v === '1' ? 'pay' : v === '2' ? 'ask' : 'none';
+  else (dipForm as unknown as Record<string, number>)[k] = Math.max(k === 's' ? -1 : 0, Math.floor(Number(v)) || 0);
+  if (k === 'g' && dipForm.g2 === dipForm.g) dipForm.g2 = (dipForm.g + 1) % 6;
+  if (k !== 'note') renderDrawer();
+});
 $('inspect').addEventListener('click', handlePanelClick);
 $('dbody').addEventListener('input', (e) => {
   const t = e.target as HTMLInputElement;
   if (t.id === 'psearch') peoplesQ = t.value;
   if (t.id === 'csearch') { chron.q = t.value; chron.limit = 200; }
   if (t.id === 'nameinp') { nameDraft = t.value; return; }
+  if (t.dataset.df) { if (t.dataset.df === 'note') dipForm.note = t.value; return; }
   renderDrawer();
 });
 
@@ -517,7 +556,7 @@ function savePending(p: Pending | null): void {
 }
 
 function openFounding(keep?: ConstructorParameters<typeof Founding>[1]): void {
-  if (!online || myCiv >= 0 || pending) return;
+  if (!online || mineAlive() || pending || !mayFound(w, me)) return;
   drawer = [];
   selTile = -1;
   refreshAll();
@@ -539,8 +578,9 @@ function openFounding(keep?: ConstructorParameters<typeof Founding>[1]): void {
 /** After each sync: have this visitor's settlers arrived? */
 function checkMine(): void {
   if (!me) return;
-  const c = w.civs.find((x) => x.founder === me);
-  if (c && myCiv < 0) {
+  const c = findMine();
+  if (pendingOrdTick >= 0 && w.tick > pendingOrdTick) { pendingOrd = {}; pendingOrdTick = -1; }
+  if (c && c.died < 0 && c.id !== myCiv) {
     myCiv = c.id;
     const wasPending = !!pending;
     savePending(null);
@@ -548,11 +588,12 @@ function checkMine(): void {
     if (wasPending) {
       const cap = w.setts[c.capital];
       map.focus(cap.tile, 4);
+      councilTab = 'realm';
       openDrawer({ k: 'mine' }, false);
-      toast(`<b>The ${esc(c.name)} have arrived.</b><br>The first hearth is lit at ${esc(cap.name)}. This is your council: the button with their banner always brings you back here.`, 12000);
+      toast(`<b>The ${esc(c.name)} have arrived.</b><br>The first hearth is lit at ${esc(cap.name)}. These are your standing orders: set them once and your people follow them while you are away.`, 12000);
       sound.play('arrive');
     }
-  } else if (!c && pending && Date.now() + clockSkew > pending.eta + 30_000) {
+  } else if (!(c && c.died < 0) && pending && Date.now() + clockSkew > pending.eta + 30_000) {
     // The month turned without them: ask the server what happened.
     void getJson<{ status: string }>(`me?f=${me}`).then((r) => {
       if (r.status === 'failed') {
@@ -560,7 +601,7 @@ function checkMine(): void {
         map.setMarkers([], -1);
         toast('<b>Another people reached that land first.</b><br>Choose a new homeland for your settlers.', 9000);
         openFounding();
-      } else if (r.status === 'none') savePending(null);
+      } else if (r.status !== 'pending') savePending(null);
     }).catch(() => undefined);
   }
   renderDock();
@@ -577,9 +618,9 @@ function renderDock(): void {
   }
   if (!online) { b.classList.add('hidden'); return; }
   b.classList.remove('hidden');
-  if (myCiv >= 0) {
+  if (mineAlive()) {
     b.className = 'btn mine';
-    const waiting = w.omens.some((o) => o.civ === myCiv);
+    const waiting = w.omens.some((o) => o.civ === myCiv) || w.offers.some((o) => o.to === myCiv);
     b.innerHTML = `${banner(w.civs[myCiv], 14)} The ${esc(w.civs[myCiv].name)}${waiting ? '<span class="badge" title="Your people await a sign">!</span>' : ''}`;
   } else if (pending) {
     const s = Math.max(0, Math.round((pending.eta - (Date.now() + clockSkew)) / 1000));
@@ -587,7 +628,7 @@ function renderDock(): void {
     b.innerHTML = s > 0 ? `<span class="live"></span>On the road · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '<span class="live"></span>Arriving…';
   } else {
     b.className = `btn gold ${founding ? 'on' : ''}`;
-    b.innerHTML = nextInfo?.held ? 'Found your people in the new world' : 'Found your people';
+    b.innerHTML = nextInfo?.held ? 'Found your people in the new world' : myCiv >= 0 ? 'Lead a new people' : 'Found your people';
   }
 }
 
@@ -598,12 +639,14 @@ $('mine').onclick = () => {
     else toggleNext(true);
     return;
   }
-  if (myCiv >= 0) {
-    if (w.civs[myCiv].died < 0) map.focus(w.setts[w.civs[myCiv].capital].tile, 3);
+  if (mineAlive()) {
+    map.focus(w.setts[w.civs[myCiv].capital].tile, 3);
     openDrawer({ k: 'mine' }, false);
-  } else if (pending) map.focus(pending.tile, 4);
+  } else if (pending) { if (pending.tile >= 0) map.focus(pending.tile, 4); }
   else if (founding) founding.close();
   else if (nextInfo?.held) location.href = '?next=1&found=1';
+  // With a fallen people behind them, or leaderless peoples to take up, show the choices.
+  else if (myCiv >= 0 || w.civs.some((c) => c.died < 0 && c.idle !== undefined)) openDrawer({ k: 'join' }, false);
   else openFounding();
 };
 
@@ -653,6 +696,76 @@ async function act(a: Record<string, unknown>, q: Omit<Queued, 'tick'>): Promise
   }
 }
 
+// ---- Browser notifications ----
+
+/** 'off' (can be turned on), 'on', 'denied' (blocked in the browser), or 'none' (not available here). */
+function pushState(): 'off' | 'on' | 'denied' | 'none' {
+  if (!pushKey || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'none';
+  if (Notification.permission === 'denied') return 'denied';
+  let on = false;
+  try { on = localStorage.getItem('cw.push') === '1'; } catch { /* private mode */ }
+  return on && Notification.permission === 'granted' ? 'on' : 'off';
+}
+
+async function enablePush(): Promise<void> {
+  try {
+    if ((await Notification.requestPermission()) !== 'granted') { toast('<b>Notifications are blocked.</b> Allow them for this site in your browser settings.', 7000); renderDrawer(); return; }
+    const reg = await navigator.serviceWorker.register('/commonworld/sw.js', { scope: '/commonworld/' });
+    await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob(pushKey!.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0));
+    const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+    const r = await postJson<{ ok?: boolean }>('push/sub', { id: founderId(), endpoint: sub.endpoint });
+    if (!r.ok) throw new Error('refused');
+    try { localStorage.setItem('cw.push', '1'); } catch { /* private mode */ }
+    toast('<b>Notifications are on.</b> You will hear when war comes, when someone proposes a treaty, or when your court needs you. At most one every two hours.', 8000);
+  } catch {
+    toast('<b>Notifications could not be turned on here.</b> On an iPhone, add this page to your home screen first.', 8000);
+  }
+  renderDrawer();
+}
+
+async function disablePush(): Promise<void> {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/commonworld/');
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) { await postJson('push/unsub', { endpoint: sub.endpoint }).catch(() => undefined); await sub.unsubscribe(); }
+  } catch { /* nothing to undo */ }
+  try { localStorage.removeItem('cw.push'); } catch { /* private mode */ }
+  toast('Notifications are off.', 4000);
+  renderDrawer();
+}
+
+/** Send new standing orders. Free; they are heard when the month turns. */
+async function sendOrders(o: Partial<Orders>): Promise<void> {
+  pendingOrd = { ...pendingOrd, ...o };
+  pendingOrdTick = w.tick;
+  renderDrawer();
+  try {
+    const r = await postJson<{ ok?: boolean; error?: string }>('act', { id: founderId(), act: { k: 'orders', ord: o } });
+    if (!r.ok) toast(`<b>${esc(cap1(r.error ?? 'that did not work'))}.</b>`, 5000);
+  } catch {
+    toast('<b>The world could not be reached.</b> Try again in a moment.', 5000);
+  }
+}
+
+/** Take up a leaderless people. */
+async function claimPeople(civ: number): Promise<void> {
+  const c = w.civs[civ];
+  if (!c || mineAlive() || pending) return;
+  let byName = '';
+  try { byName = localStorage.getItem('cw.byName') ?? ''; } catch { /* private mode */ }
+  try {
+    const r = await postJson<{ ok?: boolean; error?: string; eta?: number; now?: number }>('claim', { id: founderId(), civ, byName });
+    if (!r.ok) { toast(`<b>${esc(cap1(r.error ?? 'that did not work'))}.</b>`, 6000); return; }
+    drawer = [];
+    savePending({ name: c.name, tile: w.setts[c.capital].tile, eta: r.eta ?? Date.now(), skew: (r.now ?? Date.now()) - Date.now() });
+    toast(`<b>Word is on its way to the ${esc(c.name)}.</b><br>They take you as their leader when the month turns.`, 8000);
+    refreshAll();
+  } catch {
+    toast('<b>The world could not be reached.</b> Try again in a moment.', 5000);
+  }
+}
+
 async function offer(sid: number): Promise<void> {
   try {
     const r = await postJson<{ ok?: boolean; error?: string }>('offer', { id: founderId(), s: sid });
@@ -671,7 +784,6 @@ function founderClick(el: HTMLElement): boolean {
   const d = el.dataset;
   const name = (id: number) => `the ${w.civs[id]?.name ?? 'people'}`;
   if (d.omen !== undefined) { void act({ k: 'omen', id: Number(d.omen), pick: Number(d.pick) }, { label: 'your answer', cost: 1, omen: Number(d.omen) }); return true; }
-  if (d.edict) { void act({ k: 'edict', edict: d.edict }, { label: `the ${EDICT_TEXT[d.edict as keyof typeof EDICT_TEXT][0].toLowerCase()} edict`, cost: 2 }); return true; }
   if (d.askname) {
     naming = d.askname;
     nameDraft = '';
@@ -680,6 +792,43 @@ function founderClick(el: HTMLElement): boolean {
     return true;
   }
   if (d.dosname) { submitName(); return true; }
+  if (d.ctab) { councilTab = d.ctab; renderDrawer(); $('dbody').scrollTop = 0; return true; }
+  if (d.ord) { void sendOrders(JSON.parse(d.ord) as Partial<Orders>); return true; }
+  if (d.dform) {
+    const [to, k] = d.dform.split(':');
+    dipForm = { ...emptyForm(), to: Number(to), k: k as DipForm['k'] };
+    renderDrawer();
+    return true;
+  }
+  if (d.treat) {
+    const o = w.civs[dipForm.to];
+    if (!o || !dipForm.k) return true;
+    const what = dipForm.k;
+    const label = `${KIND_NAME[what]} to ${name(o.id)}`;
+    void act({ k: 'treat', to: o.id, what, terms: formTerms(dipForm), note: dipForm.note }, { label: `your proposal of ${label}`, cost: 1, treat: label }).then((ok) => { if (ok) { dipForm = emptyForm(); renderDrawer(); } });
+    return true;
+  }
+  if (d.answer) {
+    const [id, yes] = d.answer.split(':').map(Number);
+    void act({ k: 'answer', id, yes: yes === 1 }, { label: 'your answer', cost: 0, answer: id });
+    return true;
+  }
+  if (d.break) {
+    const id = Number(d.break);
+    if (breakArm !== id) { breakArm = id; toast('<b>End this agreement?</b> Going back on your word costs your good name. Tap End again to confirm.', 6000); setTimeout(() => { if (breakArm === id) breakArm = -1; }, 6000); return true; }
+    breakArm = -1;
+    void act({ k: 'break', id }, { label: 'word that the agreement is ended', cost: 0 });
+    return true;
+  }
+  if (d.push) { void (d.push === 'on' ? enablePush() : disablePush()); return true; }
+  if (d.aim) {
+    const [war, aim, town] = d.aim.split(':').map(Number);
+    void act({ k: 'aim', war, aim, town }, { label: 'your orders to the army', cost: 0 });
+    return true;
+  }
+  if (d.dismiss) { void act({ k: 'dismiss', post: d.dismiss }, { label: 'word to the court', cost: 1 }); return true; }
+  if (d.join === 'found') { drawer = []; openFounding(); return true; }
+  if (d.claim) { void claimPeople(Number(d.claim)); return true; }
   if (d.gift) { void act({ k: 'gift', to: Number(d.gift) }, { label: `gifts for ${name(Number(d.gift))}`, cost: 2 }); return true; }
   if (d.propose) { void act({ k: 'propose', to: Number(d.propose) }, { label: `an offer of alliance to ${name(Number(d.propose))}`, cost: 3 }); return true; }
   if (d.offer) { void offer(Number(d.offer)); return true; }
@@ -728,7 +877,7 @@ function offerHtml(tile: number): string {
 }
 
 const NOTIFY = new Set([
-  'omen', 'war', 'war_join', 'gift', 'proposal', 'proposal_refused', 'ally', 'conquest', 'civ_fall', 'wonder', 'wonder_beaten', 'faith_found', 'schism',
+  'omen', 'war', 'war_join', 'gift', 'proposal', 'proposal_refused', 'treaty_offer', 'treaty', 'treaty_refused', 'treaty_broken', 'treaty_end', 'claimed', 'join', 'coup', 'embezzle', 'court_died', 'ally', 'conquest', 'civ_fall', 'wonder', 'wonder_beaten', 'faith_found', 'schism',
   'convert', 'crisis', 'claim_war', 'quake', 'eruption', 'fire', 'tsunami', 'revival', 'defect', 'collapse', 'peace', 'great_born', 'plague_reach', 'pilgrims',
 ]);
 
@@ -893,6 +1042,7 @@ async function loadLive(loading: HTMLElement): Promise<void> {
   nextAt = st.next;
   msPerTick = st.msPerTick;
   turnstileKey = (st as unknown as { turnstile: string | null }).turnstile;
+  pushKey = (st as unknown as { pushKey?: string | null }).pushKey ?? null;
   hist = new History(2);
   const last = Math.floor(w.tick / TICKS_PER_YEAR);
   await loadYears(hist, 0, last, (y) => { loading.textContent = `READING THE ANNALS · YEAR ${y}`; });
@@ -942,7 +1092,7 @@ async function syncLoop(): Promise<void> {
 // ---- Boot ----
 
 async function boot(): Promise<void> {
-  await Promise.race([document.fonts.load('600 14px Inter'), new Promise((r) => setTimeout(r, 2500))]);
+  await Promise.race([Promise.all([document.fonts.load('600 14px Figtree'), document.fonts.load("700 20px 'Grenze Gotisch'")]), new Promise((r) => setTimeout(r, 2500))]);
   const loading = $('loading');
   let returning = false; // has been here before (for the what's-new notice)
   try { returning = localStorage.getItem('cw.welcomed') === '1' || !!localStorage.getItem('cw.seen'); } catch { /* private mode */ }
@@ -983,8 +1133,8 @@ async function boot(): Promise<void> {
       setNext(n);
       if (n.phase === 'vote') {
         if (!(viewing >= 0 && viewing < n.seeds!.length)) viewing = Math.max(0, ballot[0]);
-        w = candidate(n.seeds![viewing], n.civs ?? 20).w;
-      } else w = candidate(n.seed!, n.civs ?? 20).w;
+        w = candidate(n.seeds![viewing], n.civs ?? 20, n.size).w;
+      } else w = candidate(n.seed!, n.civs ?? 20, n.size).w;
       if (unnamed()) unname(w);
     } catch (e) {
       console.error('[cw]', e);
@@ -1033,10 +1183,14 @@ async function boot(): Promise<void> {
   if (online) {
     setTimeout(syncLoop, 3000);
     me = await myHash();
-    const mine = w.civs.find((c) => c.founder === me);
+    const mine = findMine();
     if (mine) {
       myCiv = mine.id;
-      savePending(null);
+      if (mine.died < 0) {
+        savePending(null);
+        // Tell the world its player looked in (a people long unvisited keeps to itself).
+        void postJson('act', { id: founderId(), act: { k: 'seen' } }).catch(() => undefined);
+      }
       // A people founded ahead of time, seeing the new world for the first time.
       let told = '';
       try { told = localStorage.getItem('cw.begun') ?? ''; } catch { /* private mode */ }
@@ -1067,7 +1221,7 @@ async function boot(): Promise<void> {
     $('notespill').classList.remove('hidden');
     $('notespill').classList.toggle('unread', notes !== NOTES_ID);
     if (returning && notes !== NOTES_ID && !nextInfo?.held) {
-      setTimeout(() => toast(`<b>Commonworld version 7 is here.</b> Tributaries, golden ages, climate, royal marriages, names that mean something, and more. <a href="#" data-open="notes">See what's new</a>`, 14000), greeted ? 4000 : 1500);
+      setTimeout(() => toast(`<b>Commonworld version 8 is here.</b> Every people is a player's now: standing orders, trade, treaties, courts and armies on the map. <a href="#" data-open="notes">See what's new</a>`, 14000), greeted ? 4000 : 1500);
     }
     setInterval(() => void pollNext(), 60_000);
   }
@@ -1124,7 +1278,7 @@ function markWaiting(): void {
 function renderPill(): void {
   if (archiveId) return;
   const p = $('nextpill');
-  const t = nextMode ? (nextInfo?.held ? '‹ The first world' : '‹ The living world') : pillText(nextInfo, Date.now() + clockSkew);
+  const t = nextMode ? (nextInfo?.held ? '‹ The old world' : '‹ The living world') : pillText(nextInfo, Date.now() + clockSkew);
   p.classList.toggle('hidden', !t);
   p.textContent = t;
 }
@@ -1225,7 +1379,7 @@ $('next').onclick = (e) => {
   } else if (a === 'see') {
     if (!nextMode) { location.href = `?next=1&see=${v}`; return; }
     viewing = v;
-    w = candidate(nextInfo.seeds![v], nextInfo.civs ?? 20).w;
+    w = candidate(nextInfo.seeds![v], nextInfo.civs ?? 20, nextInfo.size).w;
     if (unnamed()) unname(w);
     hist = new History(2);
     hist.record(w);
@@ -1253,7 +1407,7 @@ $('notespill').onclick = () => {
 };
 
 $('nextpill').onclick = () => {
-  if (nextMode && nextInfo?.held) { location.href = '?world=first'; return; }
+  if (nextMode && nextInfo?.held) { location.href = '?old=1'; return; }
   if (archiveId || nextMode) { location.href = location.pathname; return; }
   toggleNext($('next').classList.contains('hidden'));
 };

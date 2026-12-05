@@ -64,7 +64,7 @@ interface Stat { label: string; value: number; fmt?: Fmt }
 
 const counters: { el: HTMLElement; value: number; fmt: Fmt }[] = [];
 
-function show(slug: string, whenText: string, stats: Stat[], note?: string) {
+function show(slug: string, whenText: string, stats: Stat[], note?: string, link?: { text: string; href: string }) {
   const box = document.getElementById(`nw-${slug}`);
   if (!box) return;
   box.querySelector('.nw-when')!.textContent = whenText;
@@ -84,6 +84,15 @@ function show(slug: string, whenText: string, stats: Stat[], note?: string) {
   );
   const n = box.querySelector<HTMLElement>('.nw-note')!;
   if (note) { n.textContent = note; n.hidden = false; }
+  if (link) {
+    const a = document.createElement('a');
+    a.href = link.href;
+    a.textContent = link.text;
+    a.className = 'nw-go';
+    if (note) n.append(' ');
+    n.append(a);
+    n.hidden = false;
+  }
   box.hidden = false;
   document.getElementById('pulse')!.hidden = false;
   watch();
@@ -134,10 +143,21 @@ get<{ sites: HlSite[] }>('/api/hl/region').then((r) => {
   );
 });
 
-get<{ tick: number }>('/api/cw/state').then(async (s) => {
-  if (!s || typeof s.tick !== 'number' || s.tick < CW_TICKS_PER_YEAR) return;
+interface CwNext { phase: 'none' | 'vote' | 'prep'; held?: boolean; startAt?: number | null; now?: number; voters?: number; peoples?: unknown[] }
+
+/** "2 days", "5 hours", "20 minutes": how long until a moment. */
+function until(ms: number): string {
+  const m = Math.max(1, Math.round(ms / 60000));
+  if (m >= 2880) return `${Math.round(m / 1440)} days`;
+  if (m >= 120) return `${Math.round(m / 60)} hours`;
+  return `${m} minutes`;
+}
+
+Promise.all([get<{ tick: number }>('/api/cw/state'), get<CwNext>('/api/cw/next')]).then(async ([s, next]) => {
+  if (!s || typeof s.tick !== 'number') return;
   const year = Math.floor(s.tick / CW_TICKS_PER_YEAR);
-  chip('commonworld', `Year ${year.toLocaleString('en-US')}`);
+  const coming = next && next.phase !== 'none' ? next : null;
+  if (!coming && s.tick < CW_TICKS_PER_YEAR) return;
   // Yearly records: civ, people, settlements, tiles, repeated (src/commonworld/history.ts).
   const y = await get<{ years: { year: number; stats: string }[] }>(`/api/cw/years?from=${Math.max(0, year - 2)}&to=${year}`);
   const last = y?.years?.at(-1);
@@ -150,15 +170,27 @@ get<{ tick: number }>('/api/cw/state').then(async (s) => {
       towns += st[i + 2];
     }
   } catch { /* fall back to the year alone */ }
-  show(
-    'commonworld',
-    `Year ${year.toLocaleString('en-US')}, five more every hour`,
-    peoples
-      ? [
-          { label: 'peoples', value: peoples },
-          { label: 'people', value: people, fmt: compact },
-          { label: 'towns', value: towns },
-        ]
-      : [],
-  );
+  const counts: Stat[] = peoples
+    ? [
+        { label: 'peoples', value: peoples },
+        { label: 'people', value: people, fmt: compact },
+        { label: 'towns', value: towns },
+      ]
+    : [];
+  if (coming) {
+    // A new world is on its way. What stands here are the last world's final numbers.
+    const ended = coming.held && year > 0 ? [{ label: 'years it lasted', value: year } as Stat, ...counts] : [];
+    const tail = ended.length ? 'That is how the last world ended.' : undefined;
+    if (coming.phase === 'vote') {
+      chip('commonworld', 'Vote now');
+      show('commonworld', 'A new world is coming. Vote on its map now.', ended, tail, { text: 'Vote on the map', href: '/commonworld/' });
+    } else {
+      const left = coming.startAt && coming.now ? coming.startAt - coming.now : 0;
+      chip('commonworld', left > 0 ? `Starts in ${until(left)}` : 'Starting soon');
+      show('commonworld', left > 0 ? `A new world begins in ${until(left)}. Found your people before it starts.` : 'A new world begins soon. Found your people before it starts.', ended, tail, { text: 'Found your people', href: '/commonworld/' });
+    }
+    return;
+  }
+  chip('commonworld', `Year ${year.toLocaleString('en-US')}`);
+  show('commonworld', `Year ${year.toLocaleString('en-US')}, one more every hour`, counts);
 });

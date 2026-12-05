@@ -2,7 +2,7 @@
 //
 //   npm run world:admin -- status
 //   npm run world:admin -- wipe --confirm [--seed 123] [--civs 20]
-//   npm run world:admin -- next open [--seeds 11,22,33,44,55,66] [--sim 7]   open the map ballot (6 random maps);
+//   npm run world:admin -- next open [--maps 8] [--seeds 11,22,33] [--sim 8] [--civs 0] [--size 90x68]   open the map ballot (6 random maps unless told);
 //        --sim N: the new world begins only once sim version N is deployed (an older world then holds still)
 //   npm run world:admin -- next close [--pick 3] [--at "2026-11-14 19:00"]   end voting (winner, or map number --pick)
 //   npm run world:admin -- next schedule --at "2026-11-14 19:00"     set or move the start (local time), or --in 2h
@@ -28,6 +28,8 @@ const local = flag('local');
 const base = opt('url') ?? (local ? 'http://localhost:5173' : 'https://itskade.space');
 const key = process.env.CW_ADMIN_KEY ?? (local ? 'dev' : existsSync('.cw-admin-key') ? readFileSync('.cw-admin-key', 'utf8').trim() : '');
 const cmd = args[0];
+/** --size 90x68 -> { w, h } */
+const size = () => { const m = /^(\d+)x(\d+)$/.exec(opt('size') ?? ''); return m ? { w: Number(m[1]), h: Number(m[2]) } : {}; };
 
 /** --at "2026-11-14 19:00" (local time) or --in 90m / 2h / 3d. */
 function startTime() {
@@ -59,8 +61,8 @@ if (cmd === 'next') {
   const sub = args[1];
   let body = {};
   const num = (k) => (opt(k) !== undefined ? Number(opt(k)) : undefined);
-  if (sub === 'open') body = { seeds: opt('seeds') ? opt('seeds').split(',').map(Number) : undefined, civs: num('civs'), simV: num('sim'), fill: num('fill') };
-  else if (sub === 'set') body = { civs: num('civs'), fill: num('fill'), simV: num('sim') };
+  if (sub === 'open') body = { seeds: opt('seeds') ? opt('seeds').split(',').map(Number) : undefined, civs: num('civs'), simV: num('sim'), fill: num('fill'), count: num('maps'), ...size() };
+  else if (sub === 'set') body = { civs: num('civs'), fill: num('fill'), simV: num('sim'), ...size() };
   else if (sub === 'close') body = { pick: opt('pick') ? Number(opt('pick')) - 1 : undefined, at: startTime() };
   else if (sub === 'schedule') {
     const at = startTime();
@@ -78,6 +80,6 @@ if (cmd === 'next') {
 if (cmd === 'wipe' && !flag('confirm')) { console.error('A wipe ends this world for everyone. Re-run with --confirm.'); process.exit(1); }
 if (cmd !== 'status' && cmd !== 'wipe') { console.error('usage: status | wipe --confirm [--seed N] [--civs N] | next ... | god ... [--local]'); process.exit(1); }
 
-const body = cmd === 'wipe' ? JSON.stringify({ seed: opt('seed') ? Number(opt('seed')) : undefined, civs: opt('civs') ? Number(opt('civs')) : undefined }) : undefined;
+const body = cmd === 'wipe' ? JSON.stringify({ seed: opt('seed') ? Number(opt('seed')) : undefined, civs: opt('civs') ? Number(opt('civs')) : undefined, ...size() }) : undefined;
 const res = await fetch(`${base}/api/cw/admin/${cmd}`, { method: cmd === 'wipe' ? 'POST' : 'GET', headers: { 'x-admin-key': key, 'content-type': 'application/json' }, body });
 console.log(res.status, JSON.stringify(await res.json().catch(() => ({})), null, 2));

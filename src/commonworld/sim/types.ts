@@ -2,7 +2,7 @@
 // Rule for all of src/commonworld/sim: no Math.random, Date, DOM, or Math.sin/exp/pow
 // (those can differ between JS engines); only + - * / sqrt floor on numbers.
 
-export const SIM_V = 7;
+export const SIM_V = 8;
 export const TICKS_PER_YEAR = 12; // one tick = one game month
 
 export const VALUES = [
@@ -62,6 +62,20 @@ export interface Ruler {
 export const RULER_TRAITS = ['bold', 'cautious', 'pious', 'greedy', 'wise', 'cruel', 'builder', 'just'] as const;
 export type RulerTrait = (typeof RULER_TRAITS)[number];
 
+export type Post = 'heir' | 'general' | 'steward' | 'priest';
+/** Someone at court. Skill 1..5; loyalty and ambition 0..100. */
+export interface Courtier {
+  post: Post;
+  name: string;
+  born: number; // tick
+  dies: number; // tick
+  since: number; // tick they took the post
+  skill: number;
+  loyal: number;
+  amb: number;
+  trait: RulerTrait;
+}
+
 export const GREAT_KINDS = ['general', 'scholar', 'builder', 'merchant', 'prophet'] as const;
 export type GreatKind = (typeof GREAT_KINDS)[number];
 
@@ -78,6 +92,15 @@ export interface Civ {
   id: number;
   name: string; // "Ashkari"
   horde?: number; // a horde's strength multiple (set only by the owner's hand)
+  idle?: number; // tick it became leaderless: passive, and any player without a people may claim it
+  seen?: number; // tick its player last visited or gave an order
+  ord: Orders; // the player's standing orders
+  sat: number[]; // how well each good's need was met last year, 0..1 (see goods.ts)
+  net: number[]; // made minus needed, per good, before trade
+  trade: number[]; // bought (+) or sold (-) last year, per good
+  court: Courtier[]; // the people around the ruler, at most one per post
+  courtN: number; // courtiers so far (for name keys)
+  honor: number; // 0..100: how well this people keeps its word (70 to start; broken treaties cost it)
   phon: number; // sound of the language (shared with daughter civs)
   lex: number; // the words themselves
   hue: number; // 0..359
@@ -132,6 +155,33 @@ export interface Era { civ: number; k: 'golden' | 'dark'; name: string; start: n
 export type ClimateK = 'cold' | 'warm' | 'dry' | 'wet';
 /** A long swing of the climate. The last entry is the current one while end > tick. */
 export interface Climate { k: ClimateK; name: string; start: number; end: number }
+
+/** The terms of a treaty. Which fields matter depends on its kind (see treaty.ts). */
+export interface Terms {
+  years?: number;
+  g?: number; q?: number; // trade: the proposer sends q loads of good g each year
+  g2?: number; q2?: number; // ... for q2 loads of good g2 in return,
+  coin?: number; // ... or for this much coin a year. Tribute: coin a year. Peace: + the proposer pays, - is paid
+  s?: number; // peace: a town changes hands (whoever holds it gives it up)
+}
+export type TreatyKind = 'nap' | 'ally' | 'trade' | 'tribute' | 'marriage' | 'border' | 'peace';
+/** A proposal from one people to another, waiting for an answer. */
+export interface Offer { id: number; from: number; to: number; k: TreatyKind; t: number; due: number; terms: Terms; note?: string }
+/** An agreement in force. `a` proposed it. */
+export interface Pact { id: number; k: TreatyKind; a: number; b: number; t: number; until: number; terms: Terms }
+
+/** Standing orders: a player's lasting instructions. The people carry them out between visits. */
+export interface Orders {
+  tax: number; // 0 light, 1 fair, 2 heavy
+  pri: number[]; // effort, 0..4 each, for [grow, build, learn, army, faith]
+  settle: number; // 0 hold, 1 steady, 2 eager
+  dir: number; // where to settle: -1 anywhere, 0 north, 1 east, 2 south, 3 west
+  queue: number[]; // techs to learn next, in order
+  stance: [number, number][]; // [civ, 0 friend | 2 rival | 3 target]; unlisted = 1 wary
+  army: number; // 0 small, 1 standing, 2 large
+  bold: number; // 0 defend what we hold, 1 press our rivals
+  war: number; // what to fight for in wars we start: 0 take a town, 1 raid for plunder, 2 conquer, 3 hold
+}
 
 export const EDICTS = ['grow', 'expand', 'fortify', 'worship', 'build', 'trade', 'research'] as const;
 export type Edict = (typeof EDICTS)[number];
@@ -200,6 +250,22 @@ export interface War {
   taken: number[]; // settlements captured by the attacker side
   lost: number[]; // settlements the defender took back or captured
   result: '' | 'victory' | 'defeat' | 'stalemate' | 'conquered' | 'submitted';
+  aims: [number, number, number][]; // [civ, aim (0 take, 1 raid, 2 conquer, 3 hold), town or -1], set by players
+}
+
+/** Soldiers in the field (see campaign.ts). Their number is part of their people's `army`. */
+export interface Army {
+  id: number;
+  civ: number;
+  war: number;
+  tile: number;
+  n: number; // soldiers
+  goal: number; // the enemy town it is marching on or besieging, -1
+  sup: number; // supply, 0..100
+  rout?: number; // tick until which it is falling back after a defeat
+  rest?: number; // tick until which it re-forms after a victory
+  raids?: number; // towns raided on this campaign
+  last?: number; // the town it raided last
 }
 
 export interface Route {
@@ -266,6 +332,14 @@ export interface World {
   wonders: Wonder[];
   eras: Era[];
   climates: Climate[];
+  armies: Army[];
+  armyN: number;
+  offers: Offer[]; // treaty proposals waiting for an answer
+  offerN: number;
+  pacts: Pact[]; // agreements in force
+  pactN: number;
+  price: number[]; // this year's price of each good, in coin
+  ai?: 1; // peoples without a player run themselves (worlds before version 8, and test worlds)
   fill?: number; // AI peoples arrive over the first years until this many peoples live (worlds that begin empty)
 }
 
@@ -273,7 +347,9 @@ export interface World {
 export interface Omen {
   id: number;
   civ: number;
-  k: 'claim' | 'war' | 'sign' | 'pact';
+  k: 'claim' | 'war' | 'sign' | 'pact' | 'appoint' | 'plot';
+  p?: Post; // appoint: the empty seat
+  c?: Courtier[]; // appoint: the candidates
   t: number; // tick it appeared
   due: number; // tick
   b?: number; // other civ (pact: who proposes; war: the enemy)
@@ -326,7 +402,16 @@ export type ActInput =
   | { k: 'omen'; founder: string; id: number; pick: number }
   | { k: 'name'; founder: string; what: 'sett' | 'river' | 'great' | 'wonder'; id: number; name: string }
   | { k: 'gift'; founder: string; to: number }
-  | { k: 'propose'; founder: string; to: number };
+  | { k: 'propose'; founder: string; to: number }
+  | { k: 'orders'; founder: string; ord: Partial<Orders> }
+  | { k: 'seen'; founder: string }
+  | { k: 'treat'; founder: string; to: number; what: TreatyKind; terms?: Terms; note?: string }
+  | { k: 'answer'; founder: string; id: number; yes: boolean }
+  | { k: 'break'; founder: string; id: number }
+  | { k: 'dismiss'; founder: string; post: Post }
+  | { k: 'aim'; founder: string; war: number; aim: number; town: number };
+/** A player without a living people takes up a leaderless one. */
+export interface ClaimInput { k: 'claim'; founder: string; civ: number; byName?: string }
 /** A pilgrim's offering at a settlement (anyone without a living people, once a day; the server checks). */
 export interface OfferInput { k: 'offer'; s: number }
 /** The owner's hand (admin only; the server checks the key). */
@@ -341,4 +426,4 @@ export interface GodInput {
   name?: string;
   power?: number;
 }
-export type Input = FoundInput | ActInput | OfferInput | GodInput;
+export type Input = FoundInput | ActInput | OfferInput | GodInput | ClaimInput;

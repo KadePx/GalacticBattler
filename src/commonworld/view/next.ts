@@ -15,7 +15,7 @@ export interface PreFounded { tile: number; name: string | null; banner: number[
 export interface NextInfo {
   phase: 'none' | 'vote' | 'prep';
   simV?: number; held?: boolean;
-  round?: string; seeds?: number[]; civs?: number; fill?: number; seed?: number | null; startAt?: number | null; now: number;
+  round?: string; seeds?: number[]; civs?: number; fill?: number; size?: [number, number] | null; seed?: number | null; startAt?: number | null; now: number;
   points?: number[]; firsts?: number[]; voters?: number;
   mine?: { first: number; second: number } | Record<string, unknown> | null;
   peoples?: PreFounded[];
@@ -27,12 +27,12 @@ export interface Candidate { seed: number; w: World; img: string; land: number; 
 const cands = new Map<string, Candidate>();
 
 /** A candidate map at year 0, with a small picture and a few facts. */
-export function candidate(seed: number, civs: number): Candidate {
-  const key = `${seed}:${civs}`;
+export function candidate(seed: number, civs: number, size?: [number, number] | null): Candidate {
+  const key = `${seed}:${civs}:${size ? size.join('x') : ''}`;
   let c = cands.get(key);
   if (c) return c;
-  const w = createWorld({ seed, civs });
-  const S = 3;
+  const w = createWorld({ seed, civs, W: size?.[0], H: size?.[1] });
+  const S = size && size[0] <= 100 ? 4 : 3;
   const cv = document.createElement('canvas');
   cv.width = w.W * S + 2;
   cv.height = w.H * S;
@@ -133,9 +133,9 @@ export function nextHtml(n: NextInfo, now: number, opts: { live: boolean; viewin
     const max = Math.max(1, ...pts);
     const [first, second] = opts.ballot;
     return `<div class="nh"><h2>Choose the next world</h2><button class="icon" data-n="close" aria-label="Close">✕</button></div>
-      <p class="lead">A new world is coming. Vote for its map: your first pick counts 2 points, your second 1. When voting closes, founding opens on the winning map, and everyone who founds a people before it begins starts together in year 0${civs ? '' : ', with the land to themselves at first'}.</p>
+      <p class="lead">A new world is coming. Vote for its map: your first pick counts 2 points, your second 1. When voting closes, founding opens on the winning map, and everyone who founds a people before it begins starts together in year 0${civs || !n.fill ? '' : ', with the land to themselves at first'}.</p>
       <div class="cands">${seeds.map((seed, i) => {
-        const c = candidate(seed, civs);
+        const c = candidate(seed, civs, n.size);
         const tag = i === first ? '<span class="pick p1">1st</span>' : i === second ? '<span class="pick p2">2nd</span>' : '';
         return `<div class="cand ${i === first ? 'first' : i === second ? 'second' : ''} ${i === opts.viewing ? 'viewing' : ''}">
           <button class="thumb" data-n="see" data-v="${i}" title="Look closer"><img src="${c.img}" alt="Map ${i + 1}">${tag}</button>
@@ -145,10 +145,10 @@ export function nextHtml(n: NextInfo, now: number, opts: { live: boolean; viewin
         </div>`;
       }).join('')}</div>
       ${opts.unnamed ? `<p class="hint">${civs ? 'The ancient peoples, towns and rivers are' : 'Rivers are'} named when the world begins.</p>` : ''}
-      <p class="hint">${n.voters ?? 0} ${n.voters === 1 ? 'ballot' : 'ballots'} so far. ${first >= 0 ? 'Your ballot is saved; you can change it until voting closes.' : 'Pick a map to cast your ballot.'} ${civs ? `Dots are where the ${civs} ancient peoples begin.` : `No one lives here at the start: founders arrive first, and AI peoples come later to fill the empty land.`}${opts.live ? ' Tap a map to look at it up close.' : ''}</p>
-      ${opts.live ? '<p class="hint">This world carries on until the new one begins, and stays open to visit afterward.</p>' : ''}`;
+      <p class="hint">${n.voters ?? 0} ${n.voters === 1 ? 'ballot' : 'ballots'} so far. ${first >= 0 ? 'Your ballot is saved; you can change it until voting closes.' : 'Pick a map to cast your ballot.'} ${civs ? `Dots are where the ${civs} ancient peoples begin.` : `No one lives here at the start: every people in this world will be a player's.`}${opts.live ? ' Tap a map to look at it up close.' : ''}</p>
+      ${opts.live ? `<p class="hint">${n.held ? 'This world has ended its story. It stays open to visit.' : 'This world carries on until the new one begins, and stays open to visit afterward.'}</p>` : ''}`;
   }
-  const c = candidate(n.seed!, civs);
+  const c = candidate(n.seed!, civs, n.size);
   const peoples = n.peoples ?? [];
   const mine = peoples.find((p) => p.mine);
   const start = n.startAt
@@ -159,7 +159,7 @@ export function nextHtml(n: NextInfo, now: number, opts: { live: boolean; viewin
     : `<div class="row2"><button class="btn gold" data-n="${opts.live ? 'go' : 'found'}">Found your people in the new world</button></div>`;
   return `<div class="nh"><h2>The new world</h2><button class="icon" data-n="close" aria-label="Close">✕</button></div>
     <div class="prep"><img src="${c.img}" alt="The new world's map"><div>${start}<p class="hint">${facts(c)}</p></div></div>
-    <p class="lead">Found your people now and they arrive in its very first month, ${civs ? `alongside the ${civs} ancient peoples` : 'before anyone else: AI peoples only arrive from the second year, on land no founder has taken'}. You can change or withdraw them until it begins. ${n.held ? 'The first world has ended its story and stays open to visit.' : 'Peoples in the current world carry on there until it ends.'}</p>
+    <p class="lead">Found your people now and they arrive in its very first month, ${civs ? `alongside the ${civs} ancient peoples` : n.fill ? 'before anyone else: AI peoples only arrive from the second year, on land no founder has taken' : 'with everyone else who founds before the start. There are no other peoples: this world belongs to its players'}. You can change or withdraw them until it begins. ${n.held ? 'The old world has ended its story and stays open to visit.' : 'Peoples in the current world carry on there until it ends.'}</p>
     ${act}
     ${opts.unnamed ? `<p class="hint">${civs ? 'The ancient peoples, towns and rivers are' : 'Rivers are'} named when the world begins.</p>` : ''}
     <h3>Ready to set out <span class="legend">${peoples.length}</span></h3>

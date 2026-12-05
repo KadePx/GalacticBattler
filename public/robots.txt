@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /home/
 
 Sitemap: https://itskade.space/sitemap.xml

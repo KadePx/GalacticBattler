@@ -5,11 +5,12 @@ import {
   spawnCiv, tally, tendReserves, tierFor, type Mods,
 } from './civ';
 import { rel, relOf, yearlyDiplo } from './diplo';
-import { invest, isCoastal, luxuryCount, settIncome, yearlyEcon } from './econ';
+import { invest, isCoastal, settIncome, yearlyEcon } from './econ';
 import { forWithin, hexDist, neighbors } from './hex';
 import { monumentName, plagueName, townName } from './names';
 import { greatCount, succession, yearlyGreats } from './people';
-import { applyAct, applyOffer, edictOn, yearlyPlayer } from './player';
+import { applyAct, applyOffer, edictOn, openOmen, yearlyPlayer } from './player';
+import { courtier, yearlyCourt } from './court';
 import { yearlyDisasters } from './disaster';
 import { applyGod, monthlyHordes } from './god';
 import { yearlyFaith } from './faith';
@@ -24,6 +25,11 @@ import {
 } from './types';
 import { considerPeace, considerWar, monthlyArmy, monthlyWar } from './war';
 import { isLand } from './worldgen';
+import { buildFx, luxFx, yearlyGoods } from './goods';
+import { yearlyTreaties } from './treaty';
+import { monthlyCampaign } from './campaign';
+import { available } from './techs';
+import { claim, mayFound, passive, ruled, share, taxFx, yearlyIdle } from './orders';
 
 const SEASON = [-1, -1, -0.5, 0, 0.5, 1, 1, 1, 0.5, 0, -0.5, -1];
 const GROWTH = 0.0055; // per month, at full stability with empty land
@@ -83,6 +89,7 @@ export function step(w: World, inputs: Input[] = []): void {
     if (s.died < 0) monthly(w, s);
   }
   monthlyWar(w);
+  monthlyCampaign(w);
   for (let k = 0; k < n; k++) {
     const s = w.setts[k];
     if (s.died < 0 && s.id % TICKS_PER_YEAR === month) settYearly(w, s);
@@ -103,9 +110,10 @@ function markWars(w: World): void {
 function applyInput(w: World, inp: Input): void {
   if (inp.k === 'offer') { applyOffer(w, inp); return; }
   if (inp.k === 'god') { applyGod(w, inp); return; }
+  if (inp.k === 'claim') { recount(w); claim(w, inp.founder, inp.civ, inp.byName); return; }
   if (inp.k !== 'found') { applyAct(w, inp); return; }
   {
-    if (w.civs.some((c) => c.founder === inp.founder)) return; // one founding per person
+    if (!mayFound(w, inp.founder)) return; // one living people per person, and a wait after a fall
     if (!canFoundAt(w, inp.tile)) return;
     const values = [...new Set(inp.values)].filter((v) => (VALUES as readonly string[]).includes(v));
     if (values.length !== 3) return;
@@ -157,10 +165,13 @@ export function lateBoon(w: World): { pop: number; mat: number; techs: number[] 
     if (alive.length && n * 2 >= alive.length && t.req.every((r) => known.has(r))) known.add(t.id);
   }
   // Enough settlers to stand beside an ordinary capital of the age, not just a camp.
-  const caps = alive.filter((c) => !c.founder).map((c) => w.setts[c.capital]?.pop ?? 0).sort((a, b) => a - b);
+  const caps = alive.filter((c) => !!w.ai === !c.founder).map((c) => w.setts[c.capital]?.pop ?? 0).sort((a, b) => a - b);
   const median = caps.length ? caps[caps.length >> 1] : 0;
-  const pop = Math.min(5000, Math.max(120 + 60 * w.age, Math.round(median * 0.4)));
-  return { pop, mat: 40 + 40 * w.age, techs: [...known] };
+  // In the players' world a year is a real hour, so founders start as a proper village with
+  // stores to send out their first settlers within the first day.
+  const base = w.ai ? 120 + 60 * w.age : 450 + 80 * w.age;
+  const pop = Math.min(5000, Math.max(base, Math.round(median * 0.4)));
+  return { pop, mat: w.ai ? 40 + 40 * w.age : 160 + 40 * w.age, techs: [...known] };
 }
 
 // ---- Monthly ----
@@ -203,7 +214,7 @@ function monthly(w: World, s: Sett): void {
     s.food = 0;
   } else {
     // Families only grow when there's food put by for the lean months.
-    const g = GROWTH * (0.4 + s.stab / 100) * m.grow * eraFx(c).grow;
+    const g = GROWTH * (0.4 + s.stab / 100) * m.grow * eraFx(c).grow * taxFx(c).grow;
     const d = s.pop * g * (1 - s.pop / cap);
     if (d < 0 || s.food >= s.pop * 2) s.pop += r.round(d);
   }
@@ -212,6 +223,7 @@ function monthly(w: World, s: Sett): void {
   const labor = Math.min(1, s.pop / cap);
   let matMul = (1 + 0.2 * s.b.workshop + 0.1 * s.b.market) * m.mat * (0.5 + s.stab / 200);
   if (greatCount(c, 'builder')) matMul *= 1.1;
+  matMul *= buildFx(c);
   s.mat += (s.matBase * labor * matMul) / 6;
   if (s.mat > Math.max(600, s.pop)) s.mat = Math.max(600, s.pop); // storehouses only hold so much
   c.wealth += settIncome(w, s, c) * (greatCount(c, 'merchant') ? 1.15 : 1) * (1 + wonderFx(c).wealth);
@@ -263,15 +275,18 @@ export function stabParts(w: World, s: Sett, c: Civ, atWar: boolean): [string, n
   const add = (why: string, v: number) => { if (v) out.push([why, v]); };
   add('Ordinary life', 52);
   add('Laws and learning', m.stab * 0.3);
-  add('Luxuries', luxuryCount(c) * 3);
+  add(c.sat[5] >= 0.4 ? 'Luxuries' : 'No luxuries to be had', luxFx(c, s.tier));
   add('Their values', (has(c, 'stubborn') ? 8 : 0) + (has(c, 'isolationist') ? 4 : 0) + (has(c, 'martial') ? 3 : 0));
   add('Temples', s.b.temple * (has(c, 'devout') ? 5 : 3) + (c.faith >= 0 && s.b.temple > 0 ? 2 : 0));
   add('Walls', s.b.walls * 1.5);
   add('Great work', s.b.monument * 5);
   add('Prophets', greatCount(c, 'prophet') * 4);
+  const hp = courtier(c, 'priest');
+  if (hp) add(hp.skill >= 3 ? 'An able high priest' : 'A poor high priest', hp.skill - 2);
   add('Wonders', wonderFx(c).stab);
   if (c.faith >= 0 && w.faiths[c.faith].holy === s.id) add('Holy city', 8);
   const tr = c.ruler.trait;
+  add(c.ord.tax === 0 ? 'Light taxes' : 'Heavy taxes', taxFx(c).stab);
   add(`A ${tr} ruler`, tr === 'pious' ? 3 : tr === 'just' ? 4 : tr === 'greedy' ? -2 : tr === 'cruel' ? -3 : 0);
   add('Size of the realm', -Math.max(0, tally.live[c.id] - 3) * 2.2 * (has(c, 'egalitarian') ? 0.5 : 1) * (1 - m.sizePen));
   const cap = w.setts[c.capital];
@@ -357,9 +372,16 @@ function settYearly(w: World, s: Sett): void {
 
   const cap = avgCap(s, m);
   // Crowded villages send settlers; real towns send them sooner, while there is still land to take.
-  const wantsOut = c.goal === 'expand' ? s.pop > cap * 0.3 : s.pop > cap * (s.tier >= 2 ? 0.4 : 0.7);
-  if (wantsOut && s.pop >= TIER_POP[1] && s.mat >= SETTLER_MAT && s.noSites <= w.tick && !warring[c.id]) {
-    if (trySettle(w, s, c)) return;
+  const eager = c.goal === 'expand' || c.ord.settle === 2;
+  // In the players' world settlers set out early: a village of some hundreds can spare a party.
+  const wantsOut = w.ai
+    ? (eager ? s.pop > cap * 0.3 : s.pop > cap * (s.tier >= 2 ? 0.4 : 0.7))
+    : (eager ? s.pop > cap * 0.25 || s.pop >= 500 : s.pop > cap * 0.4 || s.pop >= 900);
+  const party = w.ai ? SETTLER_MAT : 40;
+  if (wantsOut && !passive(c) && c.ord.settle > 0 && s.pop >= TIER_POP[1] && s.noSites <= w.tick && !warring[c.id]) {
+    if (s.mat >= party && trySettle(w, s, c, party)) return;
+    // Saving up for the settlers' tools and seed comes before new buildings.
+    if (!w.ai && s.mat < party) return;
   }
   tryBuild(w, s, c, r);
 }
@@ -383,28 +405,49 @@ function retongue(w: World, s: Sett, c: Civ): void {
   ev(w, { k: 'retongue', a: c.id, s: s.id, x: s.was, y: s.name });
 }
 
-function trySettle(w: World, s: Sett, c: Civ): boolean {
+function trySettle(w: World, s: Sett, c: Civ, cost: number): boolean {
   let best = -1;
   let bestScore = 7;
+  // Border agreements: keep settlers well clear of those peoples' land.
+  const keepOff = new Set<number>();
+  for (const p of w.pacts) if (p.k === 'border' && (p.a === c.id || p.b === c.id)) keepOff.add(p.a === c.id ? p.b : p.a);
   forWithin(w.W, w.H, s.tile, SETTLE_RANGE, (i) => {
     const d = hexDist(w.W, s.tile, i);
     if (d < 3) return;
-    const sc = scoreSite(w, c, i) - d * 0.7;
+    if (keepOff.size) {
+      let near = false;
+      forWithin(w.W, w.H, i, 3, (j) => { if (keepOff.has(w.t.owner[j])) near = true; });
+      if (near) return;
+    }
+    const sc = scoreSite(w, c, i) - d * 0.7 + (toward(w, c, i) ? 3 : 0);
     if (sc > bestScore) { bestScore = sc; best = i; }
   });
   if (best < 0) {
     s.noSites = w.tick + 6 * TICKS_PER_YEAR;
     return false;
   }
-  const take = Math.max(60, Math.floor(s.pop * 0.12));
+  const take = w.ai ? Math.max(60, Math.floor(s.pop * 0.12)) : Math.max(120, Math.floor(s.pop * 0.15));
   s.pop -= take;
-  s.mat -= SETTLER_MAT;
+  s.mat -= cost;
   const n = foundSettlement(w, c, best, take, s.id);
   tally.live[c.id]++;
   tally.list[c.id].push(n.id);
   c.ruler.founded++;
   ev(w, { k: 'found_sett', a: c.id, s: n.id, x: s.name });
   return true;
+}
+
+/** Does this tile lie the way the player told their settlers to go (from the capital)? */
+function toward(w: World, c: Civ, tile: number): boolean {
+  const dir = c.ord.dir;
+  const cap = w.setts[c.capital];
+  if (dir < 0 || !cap) return false;
+  const dx = (tile % w.W) - (cap.tile % w.W);
+  const dy = Math.floor(tile / w.W) - Math.floor(cap.tile / w.W);
+  if (dir === 0) return dy < 0 && -dy >= Math.abs(dx) * 0.6;
+  if (dir === 2) return dy > 0 && dy >= Math.abs(dx) * 0.6;
+  if (dir === 1) return dx > 0 && dx >= Math.abs(dy) * 0.6;
+  return dx < 0 && -dx >= Math.abs(dy) * 0.6;
 }
 
 function tryBuild(w: World, s: Sett, c: Civ, r: Rand): void {
@@ -549,7 +592,7 @@ function research(w: World, c: Civ, r: Rand): void {
   const scholars = greatCount(c, 'scholar');
   // Research grows slower than population: a huge realm is not a huge academy.
   c.lore += Math.sqrt(pop) * 0.15 * (has(c, 'curious') ? 1.5 : 1) * (1 + 0.1 * Math.min(5, c.contacts.length)) * m.lore *
-    (c.ruler.trait === 'wise' ? 1.15 : 1) * (1 + 0.25 * scholars) * (edictOn(w, c) === 'research' ? 1.35 : 1) * (1 + wonderFx(c).lore) * eraFx(c).lore + 0.5;
+    (c.ruler.trait === 'wise' ? 1.15 : 1) * (1 + 0.25 * scholars) * (edictOn(w, c) === 'research' ? 1.35 : 1) * (1 + wonderFx(c).lore) * eraFx(c).lore * (0.7 + 1.5 * share(c, 'learn')) + 0.5;
   const known = (id: number) => {
     let n = 0;
     for (const k of c.contacts) {
@@ -565,7 +608,17 @@ function research(w: World, c: Civ, r: Rand): void {
     coastal: isCoastal(w, w.setts[c.capital].tile),
     known,
   };
-  if (c.research < 0 || c.techs.includes(c.research)) c.research = pickResearch(c, sit, r);
+  // The player's list comes first; when it runs out the scholars choose for themselves.
+  const next = (): number => {
+    c.ord.queue = c.ord.queue.filter((id) => !c.techs.includes(id));
+    if (c.ord.queue.length) {
+      const can = available(c);
+      const q = c.ord.queue.find((id) => can.some((t) => t.id === id));
+      if (q !== undefined) return q;
+    }
+    return pickResearch(c, sit, r);
+  };
+  if (c.research < 0 || c.techs.includes(c.research) || (c.ord.queue.length && !c.ord.queue.includes(c.research))) c.research = next();
   for (let guard = 0; guard < 4 && c.research >= 0; guard++) {
     const t = TECHS[c.research];
     const cost = techCost(t) * (1 - Math.min(0.5, 0.1 * known(t.id)));
@@ -575,7 +628,7 @@ function research(w: World, c: Civ, r: Rand): void {
     const sch = c.greats.find((g) => g.kind === 'scholar');
     if (sch) sch.deeds++;
     ev(w, { k: 'tech', a: c.id, x: t.name, z: sch?.name });
-    c.research = pickResearch(c, sit, r);
+    c.research = next();
   }
 }
 
@@ -604,6 +657,14 @@ function pickGoal(w: World, c: Civ, crowding: number, room: number, r: Rand): vo
     const vg = VALUE_GOAL[v];
     if (vg) for (const g of GOALS) util[g] += vg[g] ?? 0;
   }
+  // Standing orders weigh on what the realm works at (no change when all are equal).
+  util.grow += 4 * share(c, 'grow') - 0.8;
+  util.build += 4 * share(c, 'build') - 0.8;
+  util.trade += 4 * share(c, 'build') - 0.8;
+  util.fortify += 4 * share(c, 'army') - 0.8;
+  util.worship += 4 * share(c, 'faith') - 0.8;
+  if (passive(c) || c.ord.settle === 0) util.expand = -9;
+  else if (c.ord.settle === 2) util.expand += 1.5;
   const ed = edictOn(w, c);
   if (ed && ed !== 'research') util[ed as Goal] += 3; // a founder's edict weighs heavily, but is not an order
   let best: Goal = 'grow';
@@ -653,6 +714,7 @@ function yearly(w: World): void {
   yearlyNature(w);
   yearlyDisasters(w);
   yearlyPlayer(w);
+  yearlyTreaties(w);
 
   const crowd = new Float64Array(w.civs.length);
   const canGrow = new Float64Array(w.civs.length);
@@ -665,6 +727,7 @@ function yearly(w: World): void {
   const border = borders(w);
   const routes = new Map<number, number>();
   yearlyEcon(w, routes);
+  yearlyGoods(w, routes);
   yearlyDiplo(w, border, routes);
 
   for (const c of w.civs) {
@@ -677,6 +740,7 @@ function yearly(w: World): void {
     if (c.died >= 0) continue;
     c.contacts = c.contacts.filter((k) => w.civs[k].died < 0);
     yearlyGreats(w, c, warring[c.id] === 1);
+    yearlyCourt(w, c, openOmen);
     research(w, c, new Rand(w.seed, S.INNO, w.tick, c.id));
     pickGoal(w, c, crowd[c.id] / n, canGrow[c.id] / n, ra);
     invest(w, c);
@@ -695,6 +759,7 @@ function yearly(w: World): void {
   worldAge(w);
   tendReserves(w);
   backfill(w);
+  yearlyIdle(w);
 }
 
 const FILL_FROM = 2; // years the founders have the world to themselves

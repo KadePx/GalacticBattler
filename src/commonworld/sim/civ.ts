@@ -8,6 +8,8 @@ import {
 } from './types';
 import { B, BIOMES, R, RES_FOOD, RES_MAT, isLand } from './worldgen';
 
+const freshOrders = () => ({ tax: 1, pri: [2, 2, 2, 2, 2], settle: 1, dir: -1, queue: [], stance: [], army: 1, bold: 0, war: 0 });
+
 export const TIER_POP = [0, 300, 1500, 6000, 20000];
 export const TIER_R = [1, 2, 2, 3, 3];
 export const PEOPLE_PER_FOOD = 100;
@@ -348,7 +350,15 @@ export function foundCiv(w: World, o: FoundOpts): Civ {
     eraSince: -1,
     eraUntil: -1,
     eraName: '',
+    ord: freshOrders(),
+    sat: [1, 1, 1, 1, 1, 1],
+    net: [0, 0, 0, 0, 0, 0],
+    trade: [0, 0, 0, 0, 0, 0],
+    honor: 70,
+    court: [],
+    courtN: 0,
   };
+  if (o.founder) c.seen = w.tick;
   w.civs.push(c);
   c.ruler = newRuler(w, c, null);
   if (o.pop !== undefined) {
@@ -466,6 +476,8 @@ export function spawnCiv(w: World, old: Civ, capital: Sett, r: Rand, as?: { valu
   }
   if (tally.live.length <= c.id) recount(w);
   transferSett(w, capital, c.id);
+  // In the players' world nobody rules a breakaway until a player takes it up.
+  if (!w.ai) c.idle = w.tick;
   return c;
 }
 

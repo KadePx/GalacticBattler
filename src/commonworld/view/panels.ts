@@ -91,6 +91,7 @@ function civTags(w: World, c: Civ): string {
   if (c.era === 'golden') t += ' <span class="tag gold-t" title="In a golden age">☀ golden age</span>';
   else if (c.era === 'dark') t += ' <span class="tag dark-t" title="In a dark age">☾ dark age</span>';
   if (c.lord >= 0) t += ` <span class="tag" title="Pays tribute to the ${esc(w.civs[c.lord].name)}">tributary</span>`;
+  if (c.died < 0 && c.idle !== undefined) t += ' <span class="tag" title="No player leads this people. Anyone without a people can take it up.">leaderless</span>';
   return t;
 }
 
@@ -134,7 +135,7 @@ function chart(ctx: Ctx, civ: number): string {
     <path d="${area}" fill="${civColor(hue, 50, 0.18)}"/>
     <path d="${path(ser.pop, yP)}" fill="none" stroke="${civColor(hue, 62)}" stroke-width="2"/>
     <path d="${path(ser.tiles, (v) => H - 14 - (v / maxT) * (H - 26))}" fill="none" stroke="#9aa4b8" stroke-width="1.2" stroke-dasharray="4 3"/>
-    <line x1="${x(vi)}" x2="${x(vi)}" y1="4" y2="${H - 14}" stroke="#7c8cff" stroke-width="1.2"/>
+    <line x1="${x(vi)}" x2="${x(vi)}" y1="4" y2="${H - 14}" stroke="#ff7eb6" stroke-width="1.2"/>
     <text x="4" y="${H - 2}" fill="#636c80" font-size="11">${ser.from} AW</text>
     <text x="${W - 4}" y="${H - 2}" fill="#636c80" font-size="11" text-anchor="end">${ser.from + n - 1} AW</text>
     <text x="4" y="12" fill="#636c80" font-size="11">peak ${fmt(maxP)}</text>
@@ -152,6 +153,7 @@ export function civHtml(ctx: Ctx, id: number): string {
   const sub = c.parent >= 0
     ? `Broke away from the <a href="#" data-civ="${c.parent}">${esc(w.civs[c.parent].name)}</a> in ${yearOf(c.born)} AW`
     : c.founder ? `Founded ${yearOf(c.born)} AW${c.byName ? ` by ${esc(c.byName)}` : ' by a visitor'}` : `An ancient people, settled ${yearOf(c.born)} AW`;
+  const led = c.parent >= 0 && c.founder && c.died < 0 ? ` · led by ${esc(c.byName || 'a visitor')}` : '';
   const capital = w.setts[c.capital];
   // Techs known by the shown year: everything, minus what was learned later (starting
   // knowledge has no event, so count back from the end).
@@ -197,8 +199,9 @@ export function civHtml(ctx: Ctx, id: number): string {
     }
   }
 
-  return `<div class="civhead">${banner(c, 64)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub">${sub}</div>
+  return `<div class="civhead">${banner(c, 64)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub">${sub}${led}</div>
       ${!alive ? `<div class="sub" style="color:var(--red)">Fell in ${yearOf(c.died)} AW</div>` : ''}</div></div>
+    ${ctx.live && c.died < 0 && c.idle !== undefined ? `<p class="warnbox">This people has no leader. It defends itself but starts nothing${ctx.me < 0 || w.civs[ctx.me].died >= 0 ? `. <button class="btn sm gold" data-claim="${c.id}">Lead them</button>` : ', and its outlying towns will drift to its neighbours in time.'}</p>` : ''}
     ${c.motto ? `<div class="motto">“${esc(c.motto)}”</div>` : ''}
     <div style="margin-top:8px">${c.values.map((v) => valueChip(v)).join('')}</div>
     <div class="stats">
