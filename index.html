@@ -52,6 +52,7 @@
       .copy a { pointer-events: auto; }
       .copy h1 { margin: 0; font-size: clamp(58px, 9.2vw, 132px); line-height: 0.86; font-weight: 800; letter-spacing: -0.05em; }
       .copy h1 span { display: block; }
+      .copy h1 span + span { color: var(--lamp); }
       .copy .tag { margin: 22px 0 26px; font-size: 20px; }
       .btn { display: inline-block; font-weight: 700; text-decoration: none; padding: 13px 24px; border-radius: 999px; background: var(--lamp); color: #1a1630; text-shadow: none; transition: transform 0.15s ease; }
       .btn:hover { transform: scale(1.05); }
@@ -95,12 +96,34 @@
       .ms { --accent: #8fb0ff; --shotbg: linear-gradient(135deg, #2a5cf0, #1b2236); }
       .rw { --accent: #8fe07a; --shotbg: linear-gradient(135deg, #3a4a2c, #2b313b); }
 
+      /* The worlds right now, just under the hero */
+      .pulse { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-top: 8px; }
+      .pulse[hidden], .nw[hidden] { display: none; }
+      .nw { padding: 8px 40px 8px 0; color: var(--accent); }
+      .nw + .nw { padding: 8px 0 8px 40px; border-left: 1px solid var(--rule); }
+      .nw-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+      .nw-name { font-size: 30px; line-height: 1.1; text-decoration: none; color: var(--accent); }
+      .nw-name:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+      .nw-when { margin: 0; color: var(--haze); font-size: 16px; }
+      .nw-stats { display: flex; flex-wrap: wrap; gap: 18px 34px; margin: 22px 0 0; }
+      .nw-stats div { display: flex; flex-direction: column; }
+      .nw-stats dd { order: -1; margin: 0; font-size: clamp(36px, 4.4vw, 56px); line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums lining-nums; }
+      .nw-stats dt { margin-top: 6px; color: var(--haze); font-size: 15px; }
+      .nw-note { margin: 18px 0 0; color: var(--star); font-size: 16px; }
+      .nw.hl .nw-name, .nw.hl dd { font-family: "Pixelify Sans", monospace; font-weight: 700; }
+      .nw.cw .nw-name, .nw.cw dd { font-family: "IM Fell English", Georgia, serif; font-weight: 400; }
+      .nw.cw .nw-name { font-size: 34px; }
+      .nw.cw dd { font-size: clamp(40px, 4.9vw, 62px); font-variant-numeric: normal; }
+
       footer { margin-top: 72px; color: var(--haze); font-size: 15px; }
 
       @media (max-width: 900px) {
         .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .group-worlds .tiles { grid-template-columns: 1fr; }
         .copy { bottom: 40px; }
+        .pulse { grid-template-columns: 1fr; gap: 36px; }
+        .nw, .nw + .nw { padding: 0; border-left: 0; }
+        .nw + .nw { padding-top: 32px; border-top: 1px solid var(--rule); }
       }
       @media (max-width: 600px) {
         .tiles { grid-template-columns: 1fr; }
@@ -127,6 +150,20 @@
     </header>
 
     <main>
+      <!-- The worlds right now: filled in by src/landing/main.ts, hidden if neither world answers. -->
+      <section class="pulse" id="pulse" aria-label="The living worlds right now" hidden>
+        <div class="nw hl" id="nw-hollow-lands" hidden>
+          <div class="nw-head"><a class="nw-name" href="/hollow-lands/">Hollow Lands</a><p class="nw-when"></p></div>
+          <dl class="nw-stats"></dl>
+          <p class="nw-note" hidden></p>
+        </div>
+        <div class="nw cw" id="nw-commonworld" hidden>
+          <div class="nw-head"><a class="nw-name" href="/commonworld/">Commonworld</a><p class="nw-when"></p></div>
+          <dl class="nw-stats"></dl>
+          <p class="nw-note" hidden></p>
+        </div>
+      </section>
+
       <!-- Tiles come from games.json (scripts/siteManifest.ts). -->
       <!-- games:worlds -->
 
