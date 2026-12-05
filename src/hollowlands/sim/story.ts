@@ -10,7 +10,7 @@ import { DAYS_PER_YEAR, HARD_CAP, SOFT_CAP, TICKS_PER_DAY, TICKS_PER_HOUR, dayOf
 import { checkSpec, pawnFromSpec, type PawnSpec } from './create';
 import { addFact, learn } from './social';
 import { accuse } from './crime';
-import { nudge, takeHeir } from './player';
+import { giveTo, nudge, takeHeir } from './player';
 import { answer } from './ask';
 import { abroadInput } from './abroad';
 import { neighInput } from './neigh';
@@ -159,6 +159,7 @@ export function applyInputs(c: Colony): void {
       }
     }
     else if (e.k === 'heir') takeHeir(c, e);
+    else if (e.k === 'owner') giveTo(c, e);
     else if (e.k === 'join') {
       // a player's colonist walks in off the road
       const spec = e.spec as PawnSpec;

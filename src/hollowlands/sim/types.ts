@@ -152,7 +152,7 @@ export interface War { name: string; since: number; sent: number; came: number; 
 
 /** An animal the colony keeps: livestock in the pen, or a dog with its person. */
 export interface Animal { id: number; k: string; x: number; y: number; px: number; py: number; born: number; /** eggs, milk or wool waiting to be collected */ prod: number; /** 0 starving .. 100 well fed */ fed: number; owner?: Id; name?: string;
-  /** (SIM_V 21, all optional) came by a player's asking, buying, boon or the owner's grant: not counted as a stray */ pet?: 1;
+  /** (SIM_V 22, all optional) came by a player's asking, buying, boon or the owner's grant: not counted as a stray */ pet?: 1;
   /** 0..100, how close it is to its person; filled on the first daily pass */ bond?: number;
   /** day it was last played with, and last given a treat */ pt?: number; tt?: number;
   /** tick its name was last chosen by a player (or set by the owner of the world) */ nt?: number;
@@ -590,7 +590,7 @@ export interface Colony {
   nextBeast?: number;
   /** the colony's own animals */
   herd?: Animal[];
-  /** (SIM_V 21) colonists waiting for a stray, oldest first: who, the kind wanted, the name chosen ('' for one from the list), the tick asked */
+  /** (SIM_V 22) colonists waiting for a stray, oldest first: who, the kind wanted, the name chosen ('' for one from the list), the tick asked */
   petq?: [Id, string, string, number][];
   nextAnimal?: number;
   /** crop kind -> tick it was last brought in, for the variety of the colony's table */

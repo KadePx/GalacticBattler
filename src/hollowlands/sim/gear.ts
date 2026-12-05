@@ -56,7 +56,7 @@ export const BOONS: BoonDef[] = [
   { k: 'clear', name: 'A clear head', blurb: 'One Resolve, to spend as you like.' },
   { k: 'find', name: 'Something in the grass', blurb: 'A small thing to keep, picked up by chance.' },
 ];
-/** A seventh, offered now and then in place of one of the three (SIM_V 21). */
+/** A seventh, offered now and then in place of one of the three (SIM_V 22). */
 export const BOON_STRAY: BoonDef = { k: 'stray', name: 'A stray follows you home', blurb: 'A dog or a cat with nobody of its own decides on them. Theirs to name.' };
 
 export const boonReady = (c: Colony, p: Pawn): boolean => !!p.owner && (p.boonT === undefined || c.tick - p.boonT >= BOON_TICKS);

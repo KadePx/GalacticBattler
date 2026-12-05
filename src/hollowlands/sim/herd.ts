@@ -1,6 +1,6 @@
 // Animals the colony keeps: chickens, goats, sheep and cows in the pen, and pets: dogs that pick a
 // colonist and follow them about, cats that keep to their person's home and street, and (rarely) a
-// lizard. A player's colonist can ask for a pet, buy one, name it, play with it (SIM_V 21).
+// lizard. A player's colonist can ask for a pet, buy one, name it, play with it (SIM_V 22).
 
 import { TICKS_PER_DAY, TICKS_PER_YEAR, dayOf, hourOf, seasonOf } from '../config';
 import { NAME_RE } from './create';

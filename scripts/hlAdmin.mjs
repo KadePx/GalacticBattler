@@ -7,6 +7,7 @@
 //   npm run hl:admin -- pet <colony> <pawn id> <dog|cat|lizard> ["<name>"] give a colonist a pet (one each; not held to the town's limit)
 //   npm run hl:admin -- pace <colony> <msPerDay>    change how long a game day lasts (1440000 = one year per real day)
 //   npm run hl:admin -- wipe --confirm [seed]       end this world and start a new one (every colony and colonist is lost)
+//   npm run hl:admin -- owner <colony> <pawn> <mark>  hand a living colonist to the player with that public mark (a lost browser id)
 //   npm run hl:admin -- looks [all]                 look prompts waiting for review in this world (all: every prompt ever)
 //   npm run hl:admin -- looks approve <id> [--force] approve one for the next art run (--force past the batch cap)
 //   npm run hl:admin -- looks reject <id> "<reason>" turn one down; the reason is shown to the player
@@ -52,6 +53,7 @@ else if (cmd === 'pet' && colony && Number(a) && b) {
   console.log(r.status === 200 ? `granted: the ${b} arrives at tick ${r.body.at} (about a minute)` : `error ${r.status}: ${r.body.error ?? JSON.stringify(r.body)}`);
 }
 else if (cmd === 'pet') { console.log('usage: pet <colony> <pawn id> <dog|cat|lizard> ["<name>"]'); process.exit(1); }
+else if (cmd === 'owner' && colony && a && b) console.log(await call(`c/${colony}/admin/owner`, { pawn: Number(a), owner: b }));
 else if (cmd === 'pace' && colony && a) console.log(await call(`c/${colony}/admin/pace`, { msPerDay: Number(a) }));
 else if (cmd === 'wipe') {
   if (!process.argv.includes('--confirm')) { console.log('This ends the whole world. Run again with --confirm.'); process.exit(1); }
@@ -108,4 +110,4 @@ else if (cmd === 'wishes') {
     if (w.reply) console.log(`       reply: ${safe(w.reply).replace(/\n/g, '\n              ')}`);
   }
 }
-else console.log('usage: region | status <colony> | raid <colony> <kind> [n] | rename <colony> pawn|pet <id> "<name>" ["<family>"] | pet <colony> <pawn id> <dog|cat|lizard> ["<name>"] | pace <colony> <msPerDay> | looks [all] | looks approve <id> | looks reject <id> "<reason>" | wishes [new|all|...] | wishes mark <id> <status> ["reply"] | wishes export [file]   [--local | --url <base>]');
+else console.log('usage: region | status <colony> | raid <colony> <kind> [n] | rename <colony> pawn|pet <id> "<name>" ["<family>"] | pet <colony> <pawn id> <dog|cat|lizard> ["<name>"] | owner <colony> <pawn id> <public mark> | pace <colony> <msPerDay> | looks [all] | looks approve <id> | looks reject <id> "<reason>" | wishes [new|all|...] | wishes mark <id> <status> ["reply"] | wishes export [file]   [--local | --url <base>]');

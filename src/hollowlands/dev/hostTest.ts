@@ -121,6 +121,23 @@ const raid = await post<{ ok: boolean; at: number }>(host2, 'admin/raid', { kind
 now += 1000 * (LEAD + 5);
 await follow(host2);
 check('an owner event reaches the browser copy too', raid.status === 200 && mine.log.some((e) => e.k === 'raid' && e.t === raid.body.at) && colonyHash(mine) === colonyHash(deserialize((await get<{ colony: string }>(host2, 'snapshot')).colony)));
+// a player whose browser lost its id is given their colonist back under a new mark
+{
+  const NEW = 'f0123456789abcdef';
+  const owned = mine.pawns.find((p) => p.owner)!;
+  const stranger = mine.pawns.find((p) => !p.owner && !p.gone)!;
+  const was = owned.owner;
+  check('handing over a colonist needs the key', (await post(host2, 'admin/owner', { pawn: owned.id, owner: NEW })).status === 403);
+  check('and a real mark', (await post(host2, 'admin/owner', { pawn: owned.id, owner: 'nope' }, { 'x-admin-key': 'key' })).status === 400);
+  const give = await post<{ ok: boolean; at: number; was: string }>(host2, 'admin/owner', { pawn: owned.id, owner: NEW }, { 'x-admin-key': 'key' });
+  const again = await post(host2, 'admin/owner', { pawn: stranger.id, owner: NEW }, { 'x-admin-key': 'key' });
+  now += 1000 * (LEAD + 20);
+  await follow(host2);
+  check('the owner can hand a colonist to another player', give.status === 200 && give.body.was === was && mine.pawns.find((p) => p.id === owned.id)?.owner === NEW, `${give.status}`);
+  check('but not two in one colony to the same player', again.status === 409);
+  check('and the browser copy still matches', colonyHash(mine) === colonyHash(deserialize((await get<{ colony: string }>(host2, 'snapshot')).colony)));
+}
+
 const before = await get<State>(host2, 'state');
 const pace = await post<State & { ok: boolean }>(host2, 'admin/pace', { msPerDay: 24_000 }, { 'x-admin-key': 'key' });
 check('changing the pace does not move the clock', pace.body.ok && pace.body.tick === before.tick && pace.body.msPerTick === 100);
