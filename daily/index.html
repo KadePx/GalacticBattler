@@ -29,15 +29,13 @@
       #game { position: fixed; inset: 0; touch-action: none; }
       #game canvas { width: 100%; height: 100%; display: block; }
       .hud { position: fixed; z-index: 2; background: var(--panel); border-radius: 8px; padding: 6px 12px; }
-      #home { top: max(8px, env(safe-area-inset-top)); left: 8px; color: var(--dim); text-decoration: none; }
-      #home:hover { color: var(--ink); }
-      @media (max-width: 480px) { #home span { display: none; } }
       #score { top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); color: var(--accent); font-weight: 700; white-space: nowrap; }
     </style>
+    <link rel="stylesheet" href="/src/shared/home-link.css" />
   </head>
   <body>
     <main id="hub"></main>
-    <a id="home" class="hud" href="/" aria-label="itskade.space">‹<span> itskade.space</span></a>
+    <a id="home" class="kade-home" href="/" title="Back to all games on itskade.space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.4l5.8 5.2M3.9 6.3V13.6h3.2V9.8h1.8v3.8h3.2V6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>itskade.space</span></a>
     <script type="module" src="/src/dailyhub/main.ts"></script>
   </body>
 </html>
