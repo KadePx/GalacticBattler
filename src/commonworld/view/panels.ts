@@ -135,7 +135,7 @@ function chart(ctx: Ctx, civ: number): string {
     <path d="${area}" fill="${civColor(hue, 50, 0.18)}"/>
     <path d="${path(ser.pop, yP)}" fill="none" stroke="${civColor(hue, 62)}" stroke-width="2"/>
     <path d="${path(ser.tiles, (v) => H - 14 - (v / maxT) * (H - 26))}" fill="none" stroke="#9aa4b8" stroke-width="1.2" stroke-dasharray="4 3"/>
-    <line x1="${x(vi)}" x2="${x(vi)}" y1="4" y2="${H - 14}" stroke="#7c8cff" stroke-width="1.2"/>
+    <line x1="${x(vi)}" x2="${x(vi)}" y1="4" y2="${H - 14}" stroke="#ff7eb6" stroke-width="1.2"/>
     <text x="4" y="${H - 2}" fill="#636c80" font-size="11">${ser.from} AW</text>
     <text x="${W - 4}" y="${H - 2}" fill="#636c80" font-size="11" text-anchor="end">${ser.from + n - 1} AW</text>
     <text x="4" y="12" fill="#636c80" font-size="11">peak ${fmt(maxP)}</text>

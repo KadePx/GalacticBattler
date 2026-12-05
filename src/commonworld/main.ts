@@ -278,7 +278,7 @@ function updateTop(): void {
 // ---- Timeline ----
 
 const track = $('track');
-const MARK_KINDS: Record<string, string> = { found_civ: '#7c8cff', secede: '#d68fd0', crisis: '#d68fd0', civ_fall: '#ff4a3a', war: '#e8873a', conquest: '#c0392b', plague_start: '#9fcf6a', monument: '#7fb6e8', age: '#ffffff', collapse: '#d68fd0', climate: '#5fd4c4' };
+const MARK_KINDS: Record<string, string> = { found_civ: '#5ee6d0', secede: '#d68fd0', crisis: '#d68fd0', civ_fall: '#ff4a3a', war: '#e8873a', conquest: '#c0392b', plague_start: '#9fcf6a', monument: '#7fb6e8', age: '#ffffff', collapse: '#d68fd0', climate: '#5fd4c4' };
 let marksFor = '';
 
 function updateTimeline(): void {
@@ -1092,7 +1092,7 @@ async function syncLoop(): Promise<void> {
 // ---- Boot ----
 
 async function boot(): Promise<void> {
-  await Promise.race([document.fonts.load('600 14px Inter'), new Promise((r) => setTimeout(r, 2500))]);
+  await Promise.race([Promise.all([document.fonts.load('600 14px Figtree'), document.fonts.load('700 20px Grandstander')]), new Promise((r) => setTimeout(r, 2500))]);
   const loading = $('loading');
   let returning = false; // has been here before (for the what's-new notice)
   try { returning = localStorage.getItem('cw.welcomed') === '1' || !!localStorage.getItem('cw.seen'); } catch { /* private mode */ }

@@ -304,10 +304,10 @@ export class MapView {
     for (const tile of this.markers) {
       const [cx, cy] = tileCenter(this.w.W, tile, HEX);
       const on = tile === this.markSel;
-      g.circle(cx, cy, (on ? 22 : 17) * k).stroke({ width: (on ? 3.5 : 2.2) * k, color: on ? 0x7c8cff : 0xffffff, alpha: on ? 1 : 0.8 });
-      if (on) g.circle(cx, cy, 30 * k).stroke({ width: 1.5 * k, color: 0x7c8cff, alpha: 0.5 });
+      g.circle(cx, cy, (on ? 22 : 17) * k).stroke({ width: (on ? 3.5 : 2.2) * k, color: on ? 0xff7eb6 : 0xffffff, alpha: on ? 1 : 0.8 });
+      if (on) g.circle(cx, cy, 30 * k).stroke({ width: 1.5 * k, color: 0xff7eb6, alpha: 0.5 });
       // Radius of the land they would first work.
-      g.circle(cx, cy, HEX * 3.2).fill({ color: on ? 0x7c8cff : 0xffffff, alpha: on ? 0.14 : 0.06 });
+      g.circle(cx, cy, HEX * 3.2).fill({ color: on ? 0xff7eb6 : 0xffffff, alpha: on ? 0.14 : 0.06 });
     }
   }
 
@@ -412,7 +412,7 @@ export class MapView {
     const [cx, cy] = tileCenter(this.w.W, this.selTile, HEX);
     const pts: number[] = [];
     for (const [x, y] of CORNERS) pts.push(cx + x * HEX, cy + y * HEX);
-    g.poly(pts).stroke({ width: 2.5, color: 0x7c8cff });
+    g.poly(pts).stroke({ width: 2.5, color: 0xff7eb6 });
   }
 
   // ---- Labels ----
@@ -422,13 +422,14 @@ export class MapView {
       text: s,
       resolution: 2,
       style: {
-        fontFamily: 'Inter, system-ui, sans-serif',
+        // Names of peoples are lettered like the board's own print; towns stay plain.
+        fontFamily: size >= 16 ? 'Grandstander, Figtree, system-ui, sans-serif' : 'Figtree, system-ui, sans-serif',
         fontSize: size,
-        fontWeight: '600',
+        fontWeight: size >= 16 ? '700' : '600',
         fontStyle: italic ? 'italic' : 'normal',
         fill: color,
         letterSpacing: spacing,
-        stroke: { color: '#0a0d14', width: Math.max(3, size / 5), join: 'round' },
+        stroke: { color: '#060c1a', width: Math.max(3, size / 5), join: 'round' },
       },
     });
   }
@@ -452,7 +453,7 @@ export class MapView {
       let t = this.civLabels.get(civ);
       const name = (w.civs[civ].founder ? '★ ' : '') + w.civs[civ].name.toUpperCase();
       if (!t) {
-        t = this.makeText(name, 20, civColor(w.civs[civ].hue, 80), 5);
+        t = this.makeText(name, 21, civColor(w.civs[civ].hue, 82), 3);
         t.anchor.set(0.5);
         this.civLabels.set(civ, t);
         this.labelLayer.addChild(t);

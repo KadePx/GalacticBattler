@@ -14,10 +14,10 @@ const fert = (f: number) => `hsl(${60 + f * 14},80%,${22 + f * 6}%)`;
 
 const SYMBOLS = `<div class="lsym">
   <span class="lg"><svg viewBox="0 0 16 16"><path d="M8 1.5l1.9 4.2 4.6.4-3.5 3 1.1 4.5L8 11.2 3.9 13.6 5 9.1 1.5 6.1l4.6-.4z" fill="#fff" stroke="#0a0d14"/></svg>Capital</span>
-  <span class="lg"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="#f6f8fc" stroke="#7c8cff" stroke-width="1.6"/></svg>Town</span>
+  <span class="lg"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="#f6f8fc" stroke="#5ee6d0" stroke-width="1.6"/></svg>Town</span>
   <span class="lg"><svg viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="#ff6a4d" stroke-width="2"/></svg>Battle</span>
   <span class="lg"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="#e5483a" stroke-width="2"/></svg>Siege</span>
-  <span class="lg"><svg viewBox="0 0 16 16"><path d="M8 2 L14 8 L8 14 L2 8 Z" fill="#7c8cff" stroke="#0a0d14" stroke-width="1.2"/></svg>Army</span>
+  <span class="lg"><svg viewBox="0 0 16 16"><path d="M8 2 L14 8 L8 14 L2 8 Z" fill="#ff7eb6" stroke="#0a0d14" stroke-width="1.2"/></svg>Army</span>
   <span class="lg"><svg viewBox="0 0 16 16"><path d="M8 3l5 9H3z" fill="#f5c451" stroke="#0a0d14"/></svg>Great work</span>
   <span class="lg"><svg viewBox="0 0 16 16"><path d="M8 1.5l1.8 4.7 4.7 1.8-4.7 1.8L8 14.5l-1.8-4.7L1.5 8l4.7-1.8z" fill="#ffe08a" stroke="#0a0d14"/></svg>Wonder</span>
   <span class="lg"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="#9aa4b8" stroke-width="1.6"/></svg>Ruin</span>
