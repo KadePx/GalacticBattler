@@ -12,6 +12,7 @@ import { banner, esc, fmt } from './panels';
 import { civColor } from './map';
 import { REFOUND_YEARS, mayFound, passive } from '../sim/orders';
 import { realmHtml } from './realm';
+import { marketHtml } from './market';
 import type { Orders } from '../sim/types';
 
 /** An action sent to the server but not yet applied (it lands when the month turns). */
@@ -116,7 +117,7 @@ function riversOf(w: World, civ: number): number[] {
 }
 
 /** Tabs of the council. More arrive with later systems. */
-export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm']];
+export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm'], ['market', 'Market']];
 
 /** For a visitor with no living people: found a new one, or take up a leaderless one. */
 export function joinHtml(w: World, me: string, msPerTick: number): string {
@@ -176,6 +177,7 @@ export function councilHtml(w: World, civ: number, msPerTick: number, queued: Qu
   const head = `<div class="civhead">${banner(c, 56)}<div><div class="nm">The ${esc(c.name)}</div><div class="sub">Your people · ${yearOf(w.tick) - yearOf(c.born)} years old${c.protectedUntil > w.tick ? ' · under protection' : ''}</div></div></div>
     <div class="tabs">${COUNCIL_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-ctab="${k}">${l}${k === 'council' && omens.length ? '<span class="badge">!</span>' : ''}</button>`).join('')}</div>`;
   if (tab === 'realm') return head + realmHtml(w, c, pendingOrd);
+  if (tab === 'market') return head + marketHtml(w, c);
   return `${head}
     ${fareHtml(w, c)}
     <p class="hint2">Your people follow your <b>standing orders</b> (the Realm tab) day and night. Here are the questions they put to you and the favours you can grant; these spend <b>influence</b>, which refills by itself (about three points a day). Nothing is ever required: unanswered questions are settled by your rulers.</p>

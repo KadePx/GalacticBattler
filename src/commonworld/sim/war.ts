@@ -11,6 +11,7 @@ import { B } from './worldgen';
 import { openOmen } from './player';
 import { wonderFx } from './wonders';
 import { ordinal } from './names';
+import { armsFx } from './goods';
 import { flee, mayAttack, maybeSubjugate } from './realm';
 import { caretaker, passive, ruled, share, stanceOf } from './orders';
 
@@ -24,7 +25,7 @@ export function strength(c: Civ): number {
   let s = c.army * (1 + m.mil);
   if (has(c, 'martial')) s *= 1.15;
   if (generalOf(c)) s *= 1.25;
-  return s * (1 - c.weary / 250);
+  return s * (1 - c.weary / 250) * armsFx(c);
 }
 
 /** True if any of these peoples is a living horde: its wars move fast and end only in conquest. */

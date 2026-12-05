@@ -120,6 +120,10 @@ function main(): void {
   }
   const show = ['found_civ', 'claimed', 'join', 'secede', 'crisis', 'collapse', 'revival', 'civ_fall', 'war', 'conquest', 'peace', 'tribute', 'famine', 'revolt', 'omen'];
   console.log(show.map((k) => `${k} ${kinds.get(k) ?? 0}`).join(', '));
+  const live = w.civs.filter((c) => c.died < 0);
+  const GN = ['grain', 'timber', 'stone', 'metal', 'horses', 'luxuries'];
+  console.log('goods (met %, short peoples, traded, price): ' + GN.map((g, i) => `${g} ${Math.round((100 * live.reduce((a, c) => a + c.sat[i], 0)) / live.length)}% ${live.filter((c) => c.sat[i] < 0.5).length} ${Math.round(live.reduce((a, c) => a + Math.max(0, c.trade[i]), 0))} @${w.price[i]}`).join(' | '));
+  console.log(`routes ${w.routes.length}; wealth median ${Math.round(live.map((c) => c.wealth).sort((x, y) => x - y)[live.length >> 1] ?? 0)}`);
   console.log(`worst month ${worst.toFixed(1)} ms`);
   if (mid) {
     const a = deserialize(mid);

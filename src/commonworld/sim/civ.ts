@@ -351,6 +351,9 @@ export function foundCiv(w: World, o: FoundOpts): Civ {
     eraUntil: -1,
     eraName: '',
     ord: freshOrders(),
+    sat: [1, 1, 1, 1, 1, 1],
+    net: [0, 0, 0, 0, 0, 0],
+    trade: [0, 0, 0, 0, 0, 0],
   };
   if (o.founder) c.seen = w.tick;
   w.civs.push(c);

@@ -5,7 +5,7 @@ import {
   spawnCiv, tally, tendReserves, tierFor, type Mods,
 } from './civ';
 import { rel, relOf, yearlyDiplo } from './diplo';
-import { invest, isCoastal, luxuryCount, settIncome, yearlyEcon } from './econ';
+import { invest, isCoastal, settIncome, yearlyEcon } from './econ';
 import { forWithin, hexDist, neighbors } from './hex';
 import { monumentName, plagueName, townName } from './names';
 import { greatCount, succession, yearlyGreats } from './people';
@@ -24,6 +24,7 @@ import {
 } from './types';
 import { considerPeace, considerWar, monthlyArmy, monthlyWar } from './war';
 import { isLand } from './worldgen';
+import { buildFx, luxFx, yearlyGoods } from './goods';
 import { available } from './techs';
 import { claim, mayFound, passive, ruled, share, taxFx, yearlyIdle } from './orders';
 
@@ -218,6 +219,7 @@ function monthly(w: World, s: Sett): void {
   const labor = Math.min(1, s.pop / cap);
   let matMul = (1 + 0.2 * s.b.workshop + 0.1 * s.b.market) * m.mat * (0.5 + s.stab / 200);
   if (greatCount(c, 'builder')) matMul *= 1.1;
+  matMul *= buildFx(c);
   s.mat += (s.matBase * labor * matMul) / 6;
   if (s.mat > Math.max(600, s.pop)) s.mat = Math.max(600, s.pop); // storehouses only hold so much
   c.wealth += settIncome(w, s, c) * (greatCount(c, 'merchant') ? 1.15 : 1) * (1 + wonderFx(c).wealth);
@@ -269,7 +271,7 @@ export function stabParts(w: World, s: Sett, c: Civ, atWar: boolean): [string, n
   const add = (why: string, v: number) => { if (v) out.push([why, v]); };
   add('Ordinary life', 52);
   add('Laws and learning', m.stab * 0.3);
-  add('Luxuries', luxuryCount(c) * 3);
+  add(c.sat[5] >= 0.4 ? 'Luxuries' : 'No luxuries to be had', luxFx(c, s.tier));
   add('Their values', (has(c, 'stubborn') ? 8 : 0) + (has(c, 'isolationist') ? 4 : 0) + (has(c, 'martial') ? 3 : 0));
   add('Temples', s.b.temple * (has(c, 'devout') ? 5 : 3) + (c.faith >= 0 && s.b.temple > 0 ? 2 : 0));
   add('Walls', s.b.walls * 1.5);
@@ -710,6 +712,7 @@ function yearly(w: World): void {
   const border = borders(w);
   const routes = new Map<number, number>();
   yearlyEcon(w, routes);
+  yearlyGoods(w, routes);
   yearlyDiplo(w, border, routes);
 
   for (const c of w.civs) {

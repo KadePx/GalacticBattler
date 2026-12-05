@@ -3,6 +3,7 @@
 import { ev, has, mods, tally } from './civ';
 import { relOf, atWar } from './diplo';
 import { taxFx } from './orders';
+import { embargo } from './goods';
 import { hexDist, neighbors } from './hex';
 import { Rand, S } from './rng';
 import type { Civ, Sett, World } from './types';
@@ -50,7 +51,7 @@ export function yearlyEcon(w: World, routesPerPair: Map<number, number>): void {
   w.routes = w.routes.filter((r) => {
     const a = w.setts[r.a];
     const b = w.setts[r.b];
-    return a.died < 0 && b.died < 0 && a.civ !== b.civ && !atWar(w, a.civ, b.civ);
+    return a.died < 0 && b.died < 0 && a.civ !== b.civ && !atWar(w, a.civ, b.civ) && !embargo(w.civs[a.civ], w.civs[b.civ]);
   });
 
   // Access = own + what trade partners hold. Trade pays both sides.
@@ -99,7 +100,7 @@ export function yearlyEcon(w: World, routesPerPair: Map<number, number>): void {
         const reach = Math.max(landR, seaR);
         if (Math.abs(ox - sx) > reach + 1 || Math.abs(oy - sy) > reach) continue;
         const rl = relOf(w, c.id, o.civ);
-        if (!rl || rl.st === 'war' || rl.op < -5) continue;
+        if (!rl || rl.st === 'war' || rl.op < -5 || embargo(c, w.civs[o.civ])) continue;
         if (count[o.civ] >= routeCapacity(w, w.civs[o.civ]) && rl.op < 30) continue;
         const d = hexDist(w.W, s.tile, o.tile);
         let sea = false;

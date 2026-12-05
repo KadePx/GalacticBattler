@@ -81,6 +81,9 @@ export interface Civ {
   idle?: number; // tick it became leaderless: passive, and any player without a people may claim it
   seen?: number; // tick its player last visited or gave an order
   ord: Orders; // the player's standing orders
+  sat: number[]; // how well each good's need was met last year, 0..1 (see goods.ts)
+  net: number[]; // made minus needed, per good, before trade
+  trade: number[]; // bought (+) or sold (-) last year, per good
   phon: number; // sound of the language (shared with daughter civs)
   lex: number; // the words themselves
   hue: number; // 0..359
@@ -281,6 +284,7 @@ export interface World {
   wonders: Wonder[];
   eras: Era[];
   climates: Climate[];
+  price: number[]; // this year's price of each good, in coin
   ai?: 1; // peoples without a player run themselves (worlds before version 8, and test worlds)
   fill?: number; // AI peoples arrive over the first years until this many peoples live (worlds that begin empty)
 }

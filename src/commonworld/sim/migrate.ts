@@ -68,8 +68,12 @@ const STEPS: Record<number, (o: Raw) => void> = {
   // v7 -> v8: the players' world. Older worlds keep their self-running peoples (ai).
   7: (o) => {
     o.ai = 1;
+    o.price = [1, 2, 2, 5, 5, 8];
     for (const c of o.civs as Record<string, unknown>[]) {
       c.ord = { tax: 1, pri: [2, 2, 2, 2, 2], settle: 1, dir: -1, queue: [], stance: [], army: 1, bold: 0 };
+      c.sat = [1, 1, 1, 1, 1, 1];
+      c.net = [0, 0, 0, 0, 0, 0];
+      c.trade = [0, 0, 0, 0, 0, 0];
     }
   },
 };
