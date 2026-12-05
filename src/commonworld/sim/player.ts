@@ -12,12 +12,13 @@ import {
   EDICTS, TICKS_PER_YEAR, type ActInput, type Civ, type OfferInput, type Omen, type World,
 } from './types';
 import { endWar } from './war';
+import { setOrders } from './orders';
 
-export const INF_TICKS = 480; // ticks per point of influence (3 a day at a month a minute)
+export const INF_TICKS = 96; // ticks per point of influence (3 a day at a year an hour)
 export const INF_CAP = 9;
-export const COST = { edict: 2, omen: 1, name: 1, gift: 2, propose: 3 } as const;
+export const COST = { edict: 2, omen: 1, name: 1, gift: 2, propose: 3, orders: 0, seen: 0 } as const;
 export const EDICT_YEARS = 40;
-export const OMEN_TICKS = 720; // how long an omen waits for its founder (60 years: 12 hours today)
+export const OMEN_TICKS = 576; // how long an omen waits for its founder (48 years: two real days)
 export const PROTECT_MAX_YEARS = 120; // protection can last this long while a people is small
 export const NAME_YEARS = 30; // how long after a birth or founding its name can still be given
 
@@ -129,6 +130,9 @@ export function resolveOmen(w: World, om: Omen, pick: number): void {
 export function applyAct(w: World, inp: ActInput): void {
   const c = w.civs.find((x) => x.founder === inp.founder && x.died < 0);
   if (!c) return;
+  c.seen = w.tick;
+  if (inp.k === 'seen') return;
+  if (inp.k === 'orders') { setOrders(w, c, inp.ord ?? {}); return; }
   if (inp.k === 'edict') {
     if (!(EDICTS as readonly string[]).includes(inp.edict) || !spend(w, c, COST.edict)) return;
     c.edict = inp.edict;

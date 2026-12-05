@@ -5,12 +5,13 @@
 
 import {
   createWorld, serializeDynamic, serializeStatic, assemble, stateHash, step, SIM_V, TICKS_PER_YEAR, VALUES,
-  EDICTS, type ActInput, type Edict, type FoundInput, type GodInput, type Input, type ValueId, type World,
+  EDICTS, type ActInput, type Edict, type FoundInput, type GodInput, type Input, type Orders, type ValueId, type World,
 } from '../sim/index';
 import { COST, OMEN_CHOICES, influence, nameable } from '../sim/player';
 import { AGES, civAge } from '../sim/techs';
 import { ogImage } from './og';
 import { canFoundAt } from '../sim/civ';
+import { REFOUND_YEARS, mayFound } from '../sim/orders';
 import { hexDist } from '../sim/hex';
 import { cleanBanner, cleanByName, cleanMotto, founderHash, isFounderId, placeName, properName } from '../shared/text';
 import { frameToWire, yearRecord, type YearRecord } from '../history';
@@ -41,13 +42,18 @@ interface Meta { id: string; seed: number; epoch: number; created: number; msPer
  * people on it ahead of time, and once the owner sets startAt the current world is archived and
  * the new one begins at that moment, with every pre-founded people arriving in its first month.
  */
-export interface Next { round: string; phase: 'vote' | 'prep'; seeds: number[]; civs: number; opened: number; seed?: number; startAt?: number | null; simV?: number; fill?: number }
+export interface Next { round: string; phase: 'vote' | 'prep'; seeds: number[]; civs: number; opened: number; seed?: number; startAt?: number | null; simV?: number; fill?: number; size?: [number, number] }
 /** A finished world, kept read-only. */
 export interface Archive { id: string; seed: number; year: number; ended: number; peoples: number; founders: number }
 
 export const BALLOT_SIZE = 6;
 const PER_IP_PER_ROUND = 3; // ballots or pre-foundings from one network in one round
 const PREFOUND_GAP = 6; // hexes between pre-founded homelands, so every one of them can settle
+
+/** A map size from an admin request (hexes wide and high), if one was given and is sane. */
+function sizeOf(b: { w?: number; h?: number }): [number, number] | undefined {
+  return Number.isInteger(b.w) && Number.isInteger(b.h) && b.w! >= 48 && b.w! <= 160 && b.h! >= 36 && b.h! <= 120 ? [b.w!, b.h!] : undefined;
+}
 
 const KEEP_EVENTS = 300; // recent events kept in the live world; older ones live in D1
 const FRAME_EVERY = 2; // years between map frames
@@ -189,9 +195,9 @@ export class WorldHost {
     await this.kv.put('meta', JSON.stringify(this.meta));
   }
 
-  private async create(seed: number, civs: number, epoch = this.o.now(), fill?: number): Promise<World> {
+  private async create(seed: number, civs: number, epoch = this.o.now(), fill?: number, size?: [number, number]): Promise<World> {
     const now = this.o.now();
-    const w = createWorld({ seed, civs, fill });
+    const w = createWorld({ seed, civs, fill, W: size?.[0], H: size?.[1] });
     this.w = w;
     this.meta = { id: `w${seed.toString(36)}${now.toString(36)}`, seed, epoch, created: now, msPerTick: this.o.msPerTick };
     this.pending = [];
@@ -240,8 +246,8 @@ export class WorldHost {
   }
 
   /** The chosen map at year 0, as the new world will begin. */
-  private previewWorld(seed: number, civs: number): World {
-    if (this.preview?.seed !== seed) this.preview = { seed, w: createWorld({ seed, civs }) };
+  private previewWorld(seed: number, civs: number, size?: [number, number]): World {
+    if (this.preview?.seed !== seed) this.preview = { seed, w: createWorld({ seed, civs, W: size?.[0], H: size?.[1] }) };
     return this.preview.w;
   }
 
@@ -262,7 +268,7 @@ export class WorldHost {
     await this.kv.put('archives', JSON.stringify(this.archives));
     const rows = await this.db.prepare('SELECT founder, ip, tile, body, created FROM cw_prefounds WHERE round = ?1 ORDER BY created')
       .bind(n.round).all<{ founder: string; ip: string; tile: number; body: string; created: number }>();
-    await this.create(n.seed, n.civs, n.startAt, n.fill);
+    await this.create(n.seed, n.civs, n.startAt, n.fill, n.size);
     const stmts: D1Stmt[] = [];
     for (const r of rows.results) {
       this.pending.push(JSON.parse(r.body) as FoundInput);
@@ -311,7 +317,7 @@ export class WorldHost {
         const body = JSON.parse(inp.body) as Input;
         if (body.k !== 'found') continue;
         const f = body.founder;
-        const c = w.civs.find((x) => x.founder === f);
+        const c = w.civs.find((x) => x.founder === f && x.died < 0);
         await this.db.prepare('UPDATE cw_foundings SET status = ?1, civ = ?2 WHERE world = ?3 AND founder = ?4')
           .bind(c ? 'founded' : 'failed', c ? c.id : null, this.meta.id, f).run();
       }
@@ -379,6 +385,7 @@ export class WorldHost {
       if (path.startsWith('admin/')) return await this.admin(path.slice(6), req);
       if (path === 'found' && req.method === 'POST') return await this.found(req);
       if (path === 'act' && req.method === 'POST') return await this.act(req);
+      if (path === 'claim' && req.method === 'POST') return await this.claim(req);
       if (path === 'offer' && req.method === 'POST') return await this.offer(req);
       if (path === 'vote' && req.method === 'POST') return await this.vote(req);
       if (path === 'prefound' && req.method === 'POST') return await this.prefound(req);
@@ -400,9 +407,15 @@ export class WorldHost {
         case 'me': {
           // Where a founder's people stand: founded, on the road, failed to settle, or not yet.
           const f = q.get('f') ?? '';
-          const civ = w.civs.find((c) => c.founder === f);
+          const civ = w.civs.find((c) => c.founder === f && c.died < 0);
           if (civ) return json({ status: 'founded', civ: civ.id });
-          if (this.pending.some((p) => p.k === 'found' && p.founder === f)) return json({ status: 'pending', eta: this.nextTickAt(), now: this.o.now() });
+          if (this.pending.some((p) => (p.k === 'found' || p.k === 'claim') && p.founder === f)) return json({ status: 'pending', eta: this.nextTickAt(), now: this.o.now() });
+          // Fallen: when they may found again (claiming a leaderless people needs no wait).
+          const fell = w.civs.filter((c) => c.founder === f).reduce((t, c) => Math.max(t, c.died), -1);
+          if (fell >= 0) {
+            const at = fell + REFOUND_YEARS * TICKS_PER_YEAR;
+            return json({ status: 'fallen', refoundAt: at > w.tick ? this.meta.epoch + at * this.o.msPerTick : null, now: this.o.now() });
+          }
           const offered = await this.db.prepare('SELECT s FROM cw_offers WHERE world = ?1 AND founder = ?2 AND day = ?3').bind(this.meta.id, f, this.day()).first<{ s: number }>();
           const row = await this.db.prepare('SELECT status FROM cw_foundings WHERE world = ?1 AND founder = ?2').bind(this.meta.id, f).first<{ status: string }>();
           return json({ status: row?.status === 'failed' ? 'failed' : 'none', offered: offered?.s ?? null });
@@ -534,9 +547,8 @@ export class WorldHost {
     return this.serial(async () => {
       const w = await this.load();
       if (this.held()) return json({ error: 'this world is ending; found your people in the new one' }, 409);
-      if (w.civs.some((c) => c.founder === f) || this.pending.some((p) => p.k === 'found' && p.founder === f)) return json({ error: 'you have already founded a people' }, 409);
-      const prev = await this.db.prepare('SELECT status FROM cw_foundings WHERE world = ?1 AND founder = ?2').bind(this.meta.id, f).first<{ status: string }>();
-      if (prev && prev.status !== 'failed') return json({ error: 'you have already founded a people' }, 409);
+      if (w.civs.some((c) => c.founder === f && c.died < 0) || this.pending.some((p) => (p.k === 'found' || p.k === 'claim') && p.founder === f)) return json({ error: 'you already have a people' }, 409);
+      if (!mayFound(w, f)) return json({ error: 'your people fell not long ago; you can found a new one soon, or take up a leaderless people now' }, 409);
       const recent = await this.db.prepare('SELECT COUNT(*) AS n FROM cw_foundings WHERE world = ?1 AND ip = ?2 AND created > ?3')
         .bind(this.meta.id, ipKey, this.o.now() - 86_400_000).first<{ n: number }>();
       if ((recent?.n ?? 0) >= FOUNDINGS_PER_IP_PER_DAY) return json({ error: 'too many foundings from this network today' }, 429);
@@ -555,7 +567,7 @@ export class WorldHost {
     const n = this.next;
     const now = this.o.now();
     if (!n) return json({ phase: 'none', now, archives: this.archives });
-    const base = { phase: n.phase, round: n.round, seeds: n.seeds, civs: n.civs, fill: n.fill ?? 0, seed: n.seed ?? null, startAt: n.startAt ?? null, simV: n.simV ?? SIM_V, held: this.held(), now, archives: this.archives };
+    const base = { phase: n.phase, round: n.round, seeds: n.seeds, civs: n.civs, fill: n.fill ?? 0, size: n.size ?? null, seed: n.seed ?? null, startAt: n.startAt ?? null, simV: n.simV ?? SIM_V, held: this.held(), now, archives: this.archives };
     if (n.phase === 'vote') {
       const rows = await this.db.prepare('SELECT founder, first, second FROM cw_votes WHERE round = ?1').bind(n.round).all<{ founder: string; first: number; second: number }>();
       const t = tally(n.seeds.length, rows.results);
@@ -606,7 +618,7 @@ export class WorldHost {
       const n = this.next;
       if (!n || n.phase !== 'prep' || n.seed === undefined) return json({ error: 'the new world is not open for founding' }, 409);
       if (n.startAt && this.o.now() >= n.startAt) return json({ error: 'the new world has begun' }, 409);
-      const pw = this.previewWorld(n.seed, n.civs);
+      const pw = this.previewWorld(n.seed, n.civs, n.size);
       if (!canFoundAt(pw, inp.tile)) return json({ error: 'that land cannot be settled; choose another' }, 409);
       const rows = await this.db.prepare('SELECT founder, ip, tile FROM cw_prefounds WHERE round = ?1').bind(n.round).all<{ founder: string; ip: string; tile: number }>();
       const others = rows.results.filter((r) => r.founder !== inp.founder);
@@ -686,6 +698,13 @@ export class WorldHost {
       case 'propose':
         inp = { k: a.k, founder: f, to: int(a.to) };
         break;
+      case 'seen':
+        inp = { k: 'seen', founder: f };
+        break;
+      case 'orders':
+        if (!a.ord || typeof a.ord !== 'object' || JSON.stringify(a.ord).length > 1500) return json({ error: 'bad orders' }, 400);
+        inp = { k: 'orders', founder: f, ord: a.ord as Partial<Orders> };
+        break;
       default:
         return json({ error: 'unknown action' }, 400);
     }
@@ -694,7 +713,16 @@ export class WorldHost {
       if (this.held()) return json({ error: 'this world is ending and holds still until the new one begins' }, 409);
       const c = w.civs.find((x) => x.founder === f && x.died < 0);
       if (!c) return json({ error: 'you have no living people' }, 403);
-      const queued = this.pending.filter((p) => p.k !== 'found' && p.k !== 'offer' && p.k !== 'god' && p.founder === f) as ActInput[];
+      // Orders and visits are free and merge with any already waiting for the month to turn.
+      if (inp.k === 'seen' || inp.k === 'orders') {
+        const prev = this.pending.find((p) => p.k === inp.k && p.founder === f);
+        if (inp.k === 'seen') { if (prev || w.tick - (c.seen ?? -99) < 12) return json({ ok: true }); }
+        else if (prev && prev.k === 'orders') { Object.assign(prev.ord, inp.ord); await this.kv.put('pending', JSON.stringify(this.pending)); return json({ ok: true, eta: this.nextTickAt(), now: this.o.now() }); }
+        this.pending.push(inp);
+        await this.kv.put('pending', JSON.stringify(this.pending));
+        return json({ ok: true, eta: this.nextTickAt(), now: this.o.now() });
+      }
+      const queued = this.pending.filter((p) => p.k !== 'found' && p.k !== 'offer' && p.k !== 'god' && p.k !== 'claim' && p.k !== 'orders' && p.k !== 'seen' && p.founder === f) as ActInput[];
       if (queued.length >= 4) return json({ error: 'wait for the month to turn' }, 429);
       const owed = queued.reduce((n, p) => n + COST[p.k], 0);
       if (influence(w, c) < owed + COST[inp.k]) return json({ error: 'not enough influence' }, 409);
@@ -712,6 +740,28 @@ export class WorldHost {
       this.pending.push(inp);
       await this.kv.put('pending', JSON.stringify(this.pending));
       return json({ ok: true, eta: this.nextTickAt(), now: this.o.now() });
+    });
+  }
+
+  /** POST /claim: a player without a living people takes up a leaderless one. Applied at the next tick. */
+  private async claim(req: Request): Promise<Response> {
+    const b = await this.body(req);
+    if (!b || !isFounderId(b.id) || !Number.isInteger(b.civ)) return json({ error: 'bad request' }, 400);
+    const f = await founderHash(b.id);
+    const byName = cleanByName(b.byName ?? '');
+    if (byName === null) return json({ error: 'that name is not allowed' }, 400);
+    const ip = req.headers.get('cf-connecting-ip') ?? 'local';
+    if (this.o.verifyHuman && !(await this.o.verifyHuman(String(b.token ?? ''), ip))) return json({ error: 'the human check failed; please try again' }, 403);
+    return this.serial(async () => {
+      const w = await this.load();
+      if (this.held()) return json({ error: 'this world is ending; found your people in the new one' }, 409);
+      if (w.civs.some((c) => c.founder === f && c.died < 0) || this.pending.some((p) => (p.k === 'found' || p.k === 'claim') && p.founder === f)) return json({ error: 'you already have a people' }, 409);
+      const c = w.civs[b.civ as number];
+      if (!c || c.died >= 0 || c.idle === undefined) return json({ error: 'that people already has someone to lead it' }, 409);
+      if (this.pending.some((p) => p.k === 'claim' && p.civ === c.id)) return json({ error: 'someone else is already taking them up' }, 409);
+      this.pending.push({ k: 'claim', founder: f, civ: c.id, byName: byName || undefined });
+      await this.kv.put('pending', JSON.stringify(this.pending));
+      return json({ ok: true, founder: f, eta: this.nextTickAt(), now: this.o.now() });
     });
   }
 
@@ -738,7 +788,7 @@ export class WorldHost {
 
   private async admin(cmd: string, req: Request): Promise<Response> {
     if (!this.o.adminKey || req.headers.get('x-admin-key') !== this.o.adminKey) return json({ error: 'forbidden' }, 403);
-    const body = req.method === 'POST' ? ((await req.json().catch(() => ({}))) as { seed?: number; civs?: number; seeds?: number[]; pick?: number; at?: number; force?: boolean; simV?: number; fill?: number }) : {};
+    const body = req.method === 'POST' ? ((await req.json().catch(() => ({}))) as { seed?: number; civs?: number; seeds?: number[]; pick?: number; at?: number; force?: boolean; simV?: number; fill?: number; w?: number; h?: number }) : {};
     if (cmd.startsWith('next/') && req.method === 'POST') return this.serial(() => this.adminNext(cmd.slice(5), body));
     if (cmd === 'god' && req.method === 'POST') return this.serial(() => this.adminGod(body as Record<string, unknown>));
     if (cmd === 'status') {
@@ -769,7 +819,7 @@ export class WorldHost {
           this.db.prepare('DELETE FROM cw_offers WHERE world = ?1').bind(old),
         ]);
         const seed = Number.isFinite(body.seed) ? Number(body.seed) : this.o.now() % 1_000_000_007;
-        await this.create(seed, Number(body.civs) || this.o.civs);
+        await this.create(seed, Number.isInteger(body.civs) ? body.civs! : this.o.civs, undefined, undefined, sizeOf(body));
         return json({ ok: true, archived: old, world: this.meta.id, seed });
       });
     }
@@ -818,7 +868,7 @@ export class WorldHost {
   }
 
   /** Owner commands for the next world: open (a ballot), close (pick the winner), schedule (the start), cancel. */
-  private async adminNext(cmd: string, body: { seeds?: number[]; civs?: number; pick?: number; at?: number; force?: boolean; simV?: number; fill?: number }): Promise<Response> {
+  private async adminNext(cmd: string, body: { seeds?: number[]; civs?: number; pick?: number; at?: number; force?: boolean; simV?: number; fill?: number; w?: number; h?: number }): Promise<Response> {
     await this.load();
     const now = this.o.now();
     const n = this.next;
@@ -828,7 +878,7 @@ export class WorldHost {
         ? body.seeds.slice(0, 12)
         : Array.from({ length: BALLOT_SIZE }, (_, i) => (Math.floor(now / 1000) * 7919 + i * 104_729 + 17) % 1_000_000_007);
       const civs = Number.isInteger(body.civs) ? Math.max(0, Math.min(40, body.civs!)) : this.o.civs;
-      this.next = { round: `r${now.toString(36)}`, phase: 'vote', seeds, civs, opened: now, simV: Number(body.simV) || SIM_V, fill: Number.isInteger(body.fill) ? body.fill : undefined };
+      this.next = { round: `r${now.toString(36)}`, phase: 'vote', seeds, civs, opened: now, simV: Number(body.simV) || SIM_V, fill: Number.isInteger(body.fill) ? body.fill : undefined, size: sizeOf(body) };
       await this.saveNext();
       return json({ ok: true, next: this.next });
     }
@@ -837,6 +887,7 @@ export class WorldHost {
       // Change how the coming world begins: ancient peoples at the start (civs) and/or AI peoples arriving later (fill).
       if (Number.isInteger(body.civs)) n.civs = Math.max(0, Math.min(40, body.civs!));
       if (Number.isInteger(body.fill)) n.fill = Math.max(0, Math.min(60, body.fill!)) || undefined;
+      if (sizeOf(body)) n.size = sizeOf(body);
       if (Number.isInteger(body.simV)) n.simV = body.simV;
       this.preview = null;
       await this.saveNext();

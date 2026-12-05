@@ -18,6 +18,7 @@ export function createWorld(o: CreateOpts): World {
   const w = generateWorld(o.seed, o.W, o.H);
   const n = o.civs ?? 20;
   if (o.fill) w.fill = o.fill;
+  if (n > 0 || o.fill) w.ai = 1;
   const spots = suggestSpots(w, n, Math.max(8, Math.floor(Math.sqrt((w.W * w.H * 0.4) / n) * 0.9)));
   for (let k = 0; k < spots.length; k++) {
     const r = new Rand(o.seed, S.FOUND, 0xa1, k);

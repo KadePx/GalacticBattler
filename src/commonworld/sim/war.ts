@@ -12,6 +12,7 @@ import { openOmen } from './player';
 import { wonderFx } from './wonders';
 import { ordinal } from './names';
 import { flee, mayAttack, maybeSubjugate } from './realm';
+import { caretaker, passive, ruled, share, stanceOf } from './orders';
 
 export function generalOf(c: Civ): string | null {
   return c.greats.find((g) => g.kind === 'general')?.name ?? null;
@@ -48,6 +49,7 @@ export function monthlyArmy(w: World, c: Civ, atWar: boolean): void {
   if (has(c, 'martial')) want *= 1.4;
   if (c.ruler.trait === 'bold' || c.ruler.trait === 'cruel') want *= 1.15;
   if (c.ruler.trait === 'cautious') want *= 1.1;
+  want *= (c.ord.army === 0 ? 0.6 : c.ord.army === 2 ? 1.6 : 1) * (0.5 + 2.5 * share(c, 'army'));
   const ids = tally.list[c.id] ?? [];
   if (!ids.length) return;
   if (c.army < want) {
@@ -171,6 +173,9 @@ export function considerWar(w: World, border: Map<number, number>, canGrow: Floa
   }
   for (const c of w.civs) {
     if (c.died >= 0 || c.lord >= 0 || c.weary > 30 || c.protectedUntil > w.tick || activeWars(w, c.id).length) continue;
+    // A leaderless people starts nothing; nor does one whose player has long been away.
+    if (passive(c) || caretaker(w, c)) continue;
+    const player = ruled(w, c);
     const rest = (has(c, 'martial') ? 3 : has(c, 'isolationist') ? 8 : 5) + (c.ruler.trait === 'cautious' ? 2 : c.ruler.trait === 'bold' ? -1 : 0) + (c.era === 'dark' ? 6 : 0);
     if (w.tick - (lastEnd.get(c.id) ?? -9999) < rest * TICKS_PER_YEAR) continue;
     const r = new Rand(w.seed, S.AI, w.tick, 0x3a, c.id);
@@ -184,7 +189,13 @@ export function considerWar(w: World, border: Map<number, number>, canGrow: Floa
       const rl = relOf(w, c.id, k);
       if (!rl || rl.st === 'war' || rl.st === 'ally' || rl.truce > w.tick) continue;
       const edge = border.get(c.id < k ? c.id * 65536 + k : k * 65536 + c.id) ?? 0;
-      if (!edge) continue;
+      // A player's people follows its orders: never a friend, a wary neighbour only under a
+      // reckless ruler, a rival when the odds are fair, a marked target as soon as it can.
+      const st = player ? stanceOf(c, k) : 1;
+      const rash = c.ruler.trait === 'bold' || c.ruler.trait === 'cruel';
+      if (player && (st === 0 || (st === 1 && !rash))) continue;
+      if (player && st === 3 && c.ruler.trait === 'cautious' && r.chance(0.5)) continue;
+      if (!edge && st !== 3) continue;
       let theirs = strength(o) + 30;
       for (const al of allies(w, k)) if (al !== c.id) theirs += strength(w.civs[al]) * 0.5;
       // An overlord and its tributaries stand together.
@@ -202,6 +213,7 @@ export function considerWar(w: World, border: Map<number, number>, canGrow: Floa
       const zeal = c.faith >= 0 && o.faith >= 0 && c.faith !== o.faith && has(c, 'devout');
       if (zeal) d += 0.3;
       d -= c.weary / 30;
+      if (player) d += (st === 3 ? 3 : st === 2 ? 1 : -1.5) + (c.ord.bold ? 0.5 : -0.3);
       if (d > bestD) { bestD = d; best = o; }
     }
     if (best) {

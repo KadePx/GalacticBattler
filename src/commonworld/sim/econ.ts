@@ -2,6 +2,7 @@
 
 import { ev, has, mods, tally } from './civ';
 import { relOf, atWar } from './diplo';
+import { taxFx } from './orders';
 import { hexDist, neighbors } from './hex';
 import { Rand, S } from './rng';
 import type { Civ, Sett, World } from './types';
@@ -132,7 +133,7 @@ export function settIncome(w: World, s: Sett, c: Civ): number {
   const m = mods(c);
   let gold = 0;
   if (w.t.res[s.tile] === R.GOLD || w.t.res[s.tile] === R.SPICES) gold = 1;
-  return ((s.pop / 4000) * (1 + 0.3 * s.b.market) + gold * 0.3) * m.wealth * (0.5 + s.stab / 200) * (c.ruler.trait === 'greedy' ? 1.15 : 1);
+  return ((s.pop / 4000) * (1 + 0.3 * s.b.market) + gold * 0.3) * m.wealth * (0.5 + s.stab / 200) * (c.ruler.trait === 'greedy' ? 1.15 : 1) * taxFx(c).coin;
 }
 
 /** Yearly: a rich treasury is spent on its settlements' building stock. */

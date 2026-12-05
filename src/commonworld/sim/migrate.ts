@@ -65,6 +65,13 @@ const STEPS: Record<number, (o: Raw) => void> = {
     o.eras = [];
     o.climates = [];
   },
+  // v7 -> v8: the players' world. Older worlds keep their self-running peoples (ai).
+  7: (o) => {
+    o.ai = 1;
+    for (const c of o.civs as Record<string, unknown>[]) {
+      c.ord = { tax: 1, pri: [2, 2, 2, 2, 2], settle: 1, dir: -1, queue: [], stance: [], army: 1, bold: 0 };
+    }
+  },
 };
 
 export function migrate(o: Raw): Raw {

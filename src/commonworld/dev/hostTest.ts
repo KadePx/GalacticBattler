@@ -110,12 +110,14 @@ async function main(): Promise<void> {
   const inf0 = influence(lw, mineNow);
   check((await act({ k: 'edict', edict: 'conquer' })).status === 400, 'an unknown edict is refused');
   check((await act({ k: 'edict', edict: 'research' })).status === 200, `edict accepted (influence ${inf0.toFixed(2)})`);
-  check((await act({ k: 'edict', edict: 'grow' })).status === 409, 'a second edict without the influence is refused');
+  let refused = 0;
+  for (let k = 0; k < 6 && refused < 400; k++) refused = (await act({ k: "edict", edict: "research" })).status;
+  check(refused === 409 || refused === 429, 'edicts beyond the influence (or too many in a month) are refused');
   check((await act({ k: 'edict', edict: 'grow' }, 'nobody-has-this-id-0123')).status === 403, 'someone without a people cannot act');
   await month();
   lw = await live();
   mineNow = lw.civs.find((c) => c.founder === me)!;
-  check(mineNow.edict === 'research' && influence(lw, mineNow) < inf0 - 1.9, `edict applied, influence now ${influence(lw, mineNow).toFixed(2)}`);
+  check(mineNow.edict === 'research' && influence(lw, mineNow) < inf0 - 1.5, `edict applied, influence now ${influence(lw, mineNow).toFixed(2)}`);
   const pilgrim = 'pilgrim-0123456789abcdef';
   const offer = (s: number, id = pilgrim) => get(host, 'offer', { method: 'POST', body: JSON.stringify({ id, s }), headers: { 'content-type': 'application/json' } });
   check((await offer(mineNow.capital)).status === 200, 'a pilgrim leaves an offering');

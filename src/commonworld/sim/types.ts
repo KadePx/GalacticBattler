@@ -2,7 +2,7 @@
 // Rule for all of src/commonworld/sim: no Math.random, Date, DOM, or Math.sin/exp/pow
 // (those can differ between JS engines); only + - * / sqrt floor on numbers.
 
-export const SIM_V = 7;
+export const SIM_V = 8;
 export const TICKS_PER_YEAR = 12; // one tick = one game month
 
 export const VALUES = [
@@ -78,6 +78,9 @@ export interface Civ {
   id: number;
   name: string; // "Ashkari"
   horde?: number; // a horde's strength multiple (set only by the owner's hand)
+  idle?: number; // tick it became leaderless: passive, and any player without a people may claim it
+  seen?: number; // tick its player last visited or gave an order
+  ord: Orders; // the player's standing orders
   phon: number; // sound of the language (shared with daughter civs)
   lex: number; // the words themselves
   hue: number; // 0..359
@@ -132,6 +135,18 @@ export interface Era { civ: number; k: 'golden' | 'dark'; name: string; start: n
 export type ClimateK = 'cold' | 'warm' | 'dry' | 'wet';
 /** A long swing of the climate. The last entry is the current one while end > tick. */
 export interface Climate { k: ClimateK; name: string; start: number; end: number }
+
+/** Standing orders: a player's lasting instructions. The people carry them out between visits. */
+export interface Orders {
+  tax: number; // 0 light, 1 fair, 2 heavy
+  pri: number[]; // effort, 0..4 each, for [grow, build, learn, army, faith]
+  settle: number; // 0 hold, 1 steady, 2 eager
+  dir: number; // where to settle: -1 anywhere, 0 north, 1 east, 2 south, 3 west
+  queue: number[]; // techs to learn next, in order
+  stance: [number, number][]; // [civ, 0 friend | 2 rival | 3 target]; unlisted = 1 wary
+  army: number; // 0 small, 1 standing, 2 large
+  bold: number; // 0 defend what we hold, 1 press our rivals
+}
 
 export const EDICTS = ['grow', 'expand', 'fortify', 'worship', 'build', 'trade', 'research'] as const;
 export type Edict = (typeof EDICTS)[number];
@@ -266,6 +281,7 @@ export interface World {
   wonders: Wonder[];
   eras: Era[];
   climates: Climate[];
+  ai?: 1; // peoples without a player run themselves (worlds before version 8, and test worlds)
   fill?: number; // AI peoples arrive over the first years until this many peoples live (worlds that begin empty)
 }
 
@@ -326,7 +342,11 @@ export type ActInput =
   | { k: 'omen'; founder: string; id: number; pick: number }
   | { k: 'name'; founder: string; what: 'sett' | 'river' | 'great' | 'wonder'; id: number; name: string }
   | { k: 'gift'; founder: string; to: number }
-  | { k: 'propose'; founder: string; to: number };
+  | { k: 'propose'; founder: string; to: number }
+  | { k: 'orders'; founder: string; ord: Partial<Orders> }
+  | { k: 'seen'; founder: string };
+/** A player without a living people takes up a leaderless one. */
+export interface ClaimInput { k: 'claim'; founder: string; civ: number; byName?: string }
 /** A pilgrim's offering at a settlement (anyone without a living people, once a day; the server checks). */
 export interface OfferInput { k: 'offer'; s: number }
 /** The owner's hand (admin only; the server checks the key). */
@@ -341,4 +361,4 @@ export interface GodInput {
   name?: string;
   power?: number;
 }
-export type Input = FoundInput | ActInput | OfferInput | GodInput;
+export type Input = FoundInput | ActInput | OfferInput | GodInput | ClaimInput;
