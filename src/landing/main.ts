@@ -9,7 +9,19 @@ import { orrery, type Planet } from './orrery';
 sky(document.getElementById('sky') as HTMLCanvasElement);
 
 const planets = JSON.parse(document.getElementById('planets')?.textContent ?? '[]') as Planet[];
-orrery(document.getElementById('orrery') as HTMLCanvasElement, planets, (slug) => location.assign(`/${slug}/`));
+// The daily planet's three moons light up as today's puzzles are played.
+let played: boolean[] = [];
+const readPlayed = () => { const d = trioDone(dayKey()); played = TRIO.map((g) => !!d[g.slug]); };
+readPlayed();
+setInterval(readPlayed, 60_000);
+orrery(document.getElementById('orrery') as HTMLCanvasElement, planets, (slug) => location.assign(`/${slug}/`), {
+  extras: () => ({ moons: played }),
+  sub: (slug) => {
+    if (slug !== 'daily') return null;
+    const n = played.filter(Boolean).length;
+    return n === 3 ? 'All three played today' : `${n} of 3 played today`;
+  },
+});
 
 if (matchMedia('(pointer: coarse)').matches) {
   const hint = document.getElementById('hint');

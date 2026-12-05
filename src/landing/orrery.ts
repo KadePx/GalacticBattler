@@ -2,6 +2,7 @@
 // screenshot. Point at a planet to see its name, click it to play. Click the empty sky to throw a
 // comet that the sun and planets bend around; drag to aim it (a dotted line shows where it goes).
 // With reduced motion the planets hold still; comets still fly, since you throw them yourself.
+import { drawDecor, type Extras, type Spot } from './decor';
 
 export interface Planet { slug: string; name: string; thumb: string; style: string; world: boolean }
 
@@ -26,7 +27,12 @@ interface Body extends Planet {
 interface Comet { x: number; y: number; vx: number; vy: number; age: number; color: string; trail: number[] }
 interface Spark { x: number; y: number; vx: number; vy: number; age: number; color: string }
 
-export function orrery(canvas: HTMLCanvasElement, list: Planet[], onPick: (slug: string) => void) {
+export interface Options {
+  extras?: () => Extras; // read each frame: today's puzzles played, for the daily moons
+  sub?: (slug: string) => string | null; // a second line under a planet's name
+}
+
+export function orrery(canvas: HTMLCanvasElement, list: Planet[], onPick: (slug: string) => void, opts: Options = {}) {
   const g = canvas.getContext('2d');
   if (!g || !list.length) return;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -53,7 +59,7 @@ export function orrery(canvas: HTMLCanvasElement, list: Planet[], onPick: (slug:
     cy = wide ? h * 0.47 : h * 0.37;
     R = wide ? Math.min(w * 0.34, h * 1.1) : Math.min(w * 0.44, h * 0.3);
     sunR = R * 0.13;
-    base = Math.max(14, Math.min(40, R * 0.085));
+    base = Math.max(15, Math.min(46, R * 0.095));
     GM = (R / 2600) ** 2 * R; // a circular orbit at R takes about 16 s
   }
 
@@ -139,9 +145,14 @@ export function orrery(canvas: HTMLCanvasElement, list: Planet[], onPick: (slug:
     g!.globalAlpha = 1;
   }
 
-  function planet(b: Body) {
+  function planet(b: Body, ex: Extras) {
     const look = LOOK[b.style] ?? PLAIN;
     const r = b.size;
+    const d = Math.hypot(cx - b.x, cy - b.y) || 1;
+    const ux = (cx - b.x) / d, uy = (cy - b.y) / d;
+    const spot: Spot = { style: b.style, slug: b.slug, x: b.x, y: b.y, size: r, ux, uy };
+    const dt = still ? 0 : t;
+    drawDecor(g!, 'back', spot, dt, ex);
     if (b.world) ring(b, true);
     g!.save();
     g!.beginPath(); g!.arc(b.x, b.y, r, 0, Math.PI * 2); g!.clip();
@@ -152,13 +163,12 @@ export function orrery(canvas: HTMLCanvasElement, list: Planet[], onPick: (slug:
       g!.fillStyle = look.color; g!.fillRect(b.x - r, b.y - r, r * 2, r * 2);
     }
     // lit from the sun's side, dark on the far side
-    const d = Math.hypot(cx - b.x, cy - b.y) || 1;
-    const ux = (cx - b.x) / d, uy = (cy - b.y) / d;
     const shade = g!.createLinearGradient(b.x + ux * r, b.y + uy * r, b.x - ux * r, b.y - uy * r);
     shade.addColorStop(0, 'rgba(255, 236, 190, 0.28)');
     shade.addColorStop(0.45, 'rgba(10, 12, 40, 0)');
     shade.addColorStop(1, 'rgba(8, 9, 30, 0.82)');
     g!.fillStyle = shade; g!.fillRect(b.x - r, b.y - r, r * 2, r * 2);
+    drawDecor(g!, 'surface', spot, dt, ex);
     g!.restore();
     g!.strokeStyle = look.color;
     g!.globalAlpha = 0.5 + 0.5 * b.grow;
@@ -166,6 +176,7 @@ export function orrery(canvas: HTMLCanvasElement, list: Planet[], onPick: (slug:
     g!.beginPath(); g!.arc(b.x, b.y, r + 1, 0, Math.PI * 2); g!.stroke();
     g!.globalAlpha = 1;
     if (b.world) ring(b, false);
+    drawDecor(g!, 'front', spot, dt, ex);
   }
 
   function label(b: Body) {
@@ -177,11 +188,22 @@ export function orrery(canvas: HTMLCanvasElement, list: Planet[], onPick: (slug:
     g!.textBaseline = 'bottom';
     g!.globalAlpha = b.grow;
     g!.fillStyle = 'rgba(8, 9, 30, 0.7)';
-    const y = b.y - b.size * (b.world ? 1.15 : 1) - 10;
+    const sub = opts.sub?.(b.slug);
+    const sp = Math.round(px * 0.6);
+    const y = b.y - b.size * (b.world ? 1.15 : 1) - 10 - (sub ? sp * 1.9 : 0);
     const tw = g!.measureText(b.name).width;
     g!.beginPath(); g!.roundRect(b.x - tw / 2 - 10, y - px * 1.35, tw + 20, px * 1.6, 6); g!.fill();
     g!.fillStyle = look.color;
     g!.fillText(b.name, b.x, y);
+    if (sub) {
+      g!.font = `600 ${sp}px "Bricolage Grotesque", sans-serif`;
+      const sw = g!.measureText(sub).width;
+      g!.fillStyle = 'rgba(8, 9, 30, 0.7)';
+      g!.beginPath(); g!.roundRect(b.x - sw / 2 - 8, y + 4, sw + 16, sp * 1.6, 5); g!.fill();
+      g!.fillStyle = '#f1eee4';
+      g!.textBaseline = 'top';
+      g!.fillText(sub, b.x, y + 4 + sp * 0.3);
+    }
     g!.globalAlpha = 1;
   }
 
@@ -303,9 +325,10 @@ export function orrery(canvas: HTMLCanvasElement, list: Planet[], onPick: (slug:
 
     const behind = bodies.filter((b) => !b.front).sort((a, b) => a.y - b.y);
     const ahead = bodies.filter((b) => b.front).sort((a, b) => a.y - b.y);
-    behind.forEach(planet);
+    const ex = opts.extras?.() ?? { moons: [false, false, false] };
+    for (const b of behind) planet(b, ex);
     sun(now);
-    ahead.forEach(planet);
+    for (const b of ahead) planet(b, ex);
     comets.forEach(trail);
     for (const s of sparks) {
       g!.globalAlpha = 1 - s.age / 700;
