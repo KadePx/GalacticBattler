@@ -37,7 +37,7 @@ import { DEVOTION, ILL_NAMES, PART_NAMES, STAGE_NAMES, actText, bioText, causeTe
 type Who = Pawn | Dead;
 
 /** What the card remembers between redraws (which rows are open, and so on). */
-export interface CardUi { open: Set<string>; allRel: boolean; following: boolean; mine?: boolean; /** my own colonist's id, when I have one here */ meId?: number; /** how many kinds of item my colonists have ever held */ seen?: number; /** my look prompt, live world only (undefined: not shown) */ look?: LookInfo | null }
+export interface CardUi { open: Set<string>; /** which page of a colonist's card is showing */ tab?: string; allRel: boolean; following: boolean; mine?: boolean; /** my own colonist's id, when I have one here */ meId?: number; /** how many kinds of item my colonists have ever held */ seen?: number; /** my look prompt, live world only (undefined: not shown) */ look?: LookInfo | null }
 
 // Portrait SVG text is cached per person and size; it only changes when their looks do.
 const faces = new Map<string, { key: string; svg: string }>();
@@ -294,7 +294,10 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
   else if (p.drunk > 30) flags += '<span class="tie dim">Tipsy</span>';
   if (p.hp < 60) flags += '<span class="tie bad">Badly hurt</span>';
   if (flags) h += `<div class="flags">${flags}</div>`;
-  h += sheetHtml(c, p);
+  // the card is paged: the head stays, and one of these pages shows under it
+  const top = h;
+  let ask = '';
+  h = sheetHtml(c, p);
   h += packHtml(p);
   // someone else, while my own colonist is here: what mine can do about them
   const mineP = !ui.mine && ui.meId ? c.pawns.find((x) => x.id === ui.meId && !x.gone) : undefined;
@@ -302,6 +305,8 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
 
   const gone = !!awayById(c, p.id);
   if (ui.mine && gone) h += `<div class="note">${esc(p.first)} is away with an expedition. You can lean on them again when they are home.</div>`;
+  const sheet = h;
+  h = '';
   if (ui.mine && !gone) {
     // the player's hand: Resolve, and what they have already leaned on
     if (p.ask && ASKS[p.ask.k]) {
@@ -309,7 +314,7 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
       const def = ASKS[p.ask.k];
       const hours = Math.max(1, Math.round((p.ask.x - c.tick) / 10));
       const who = p.ask.o ? person(c, p.ask.o) : undefined;
-      h += `<div class="askbox"><b>${esc(def.title)}</b><span>${esc(def.text).replace('{o}', who ? whoLink(c, who.id) : 'Someone')}</span><div class="nudges">${def.opts.map(([v, label]) => `<button class="btn sm go" data-act="answer" data-v="${v}">${esc(label)}</button>`).join('')}</div><span class="hint">If you do not choose within ${hours} game ${hours === 1 ? 'hour' : 'hours'}, ${esc(p.first)} decides alone.</span></div>`;
+      ask += `<div class="askbox"><b>${esc(def.title)}</b><span>${esc(def.text).replace('{o}', who ? whoLink(c, who.id) : 'Someone')}</span><div class="nudges">${def.opts.map(([v, label]) => `<button class="btn sm go" data-act="answer" data-v="${v}">${esc(label)}</button>`).join('')}</div><span class="hint">If you do not choose within ${hours} game ${hours === 1 ? 'hour' : 'hours'}, ${esc(p.first)} decides alone.</span></div>`;
     }
     if (st >= 2) h += handHtml(c, p, ui.seen ?? 0, ITEM_TOTAL);
     const res = resolveOf(c, p);
@@ -335,6 +340,8 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
     h += '<div class="nudges">' + SKILL_NAMES.map((n, i) => `<button class="btn sm" data-act="nudge" data-k="focus" data-v="${i}"${res >= 1 ? '' : ' disabled'}>${esc(n)}</button>`).join('') + '</div>';
   }
   if (ui.mine) h += lookBlock(p.first, p.id, ui.look);
+  const hand = h;
+  h = '';
   h += `<h3>Mood <span class="legend">${moodWord(p)}</span></h3>`;
   h += `<div class="moodrow"><b style="color:${moodColor(p)}">${Math.round(p.mood)}</b>${bar(p.mood, moodColor(p), [bl.minor, bl.major, bl.extreme])}</div>`;
   h += `<div class="hint">Heading ${target > p.mood + 0.5 ? 'up' : target < p.mood - 0.5 ? 'down' : 'steady'} towards ${Math.round(target)}. Breaks below ${Math.round(bl.minor)}, worse below ${Math.round(bl.major)} and ${Math.round(bl.extreme)}.</div>`;
@@ -374,7 +381,8 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
   h += `<h3>Thoughts <span class="legend">${th.length}</span></h3>`;
   h += th.length ? th.map(([t, v]) => `<div class="th"><span>${esc(t)}</span><b class="${tone(v)}">${sign(v)}</b></div>`).join('') : '<div class="hint">Nothing much on their mind.</div>';
 
-  h += '<h3>Traits</h3>' + chips(p.traits, ui.open);
+  const now = h;
+  h = '<h3>Traits</h3>' + chips(p.traits, ui.open);
   h += '<h3>Backstory</h3>' + backs(p);
 
   h += `<h3>Skills <span class="legend"><span class="pas">◆</span> interested <span class="pas">◆◆</span> burning passion · <a class="who" data-open="skillhelp">${ui.open.has('skillhelp') ? 'hide what they do' : 'what do they do?'}</a></span></h3>${ui.open.has('skillhelp') ? `<div class="hint">${esc(SKILL_LEVELS)}</div>` : ''}<div class="skills">`;
@@ -390,11 +398,14 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
   h += '</div>';
   if (!any) h += '<div class="hint">No skills to speak of yet.</div>';
 
-  h += '<h3>Relationships</h3>' + relations(c, p, ui);
   h += '<h3>In their own words</h3>' + diary(c, p, th);
-  h += '<h3>Life story</h3>' + story(c, p);
-  h += '<div class="btns"><button class="btn sm" data-act="share">Copy a link to this page</button></div>';
-  return h;
+  const pages: [string, string, string][] = [['sheet', 'Sheet', sheet]];
+  if (ui.mine) pages.push(['hand', 'Hand', hand]);
+  pages.push(['now', 'Now', now], ['self', 'Self', h], ['ties', 'Ties', '<h3>Relationships</h3>' + relations(c, p, ui)]);
+  pages.push(['story', 'Story', '<h3>Life story</h3>' + story(c, p) + '<div class="btns"><button class="btn sm" data-act="share">Copy a link to this page</button></div>']);
+  const on = pages.find((x) => x[0] === ui.tab) ?? pages[0];
+  const tabs = `<div class="ctabs" role="tablist" aria-label="${esc(p.first)}'s card">${pages.map(([k, n]) => `<button role="tab" aria-selected="${k === on[0]}" class="${k === on[0] ? 'on' : ''}" data-ctab="${k}">${n}</button>`).join('')}</div>`;
+  return top + ask + tabs + `<div class="cpage" role="tabpanel">${on[2]}</div>`;
 }
 
 export function deadCard(c: Colony, d: Dead): string {

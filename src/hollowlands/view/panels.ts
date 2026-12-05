@@ -106,6 +106,8 @@ export class Panels {
   private nextTop = 0;
   private nextBody = 0;
   private selKey = '';
+  private tabJump = false;
+  private shownKey = '';
   private feedKey = '';
   private feedHtml = '';
   private side = $('side');
@@ -116,6 +118,14 @@ export class Panels {
   constructor(private hooks: Hooks) {
     this.shut = this.phone(); // on a phone, start with the map in full view
     document.body.addEventListener('click', (e) => this.click(e));
+    // names and fold-open rows are not real buttons: Enter or Space on one is a click
+    document.body.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const t = e.target as HTMLElement;
+      if (!t.matches?.('[data-kb]')) return;
+      e.preventDefault(); e.stopPropagation(); t.click();
+    });
+    this.card.tabIndex = -1;
     // While a finger or the mouse is down on a panel, hold off redrawing it: replacing the
     // element under the pointer would swallow the click.
     for (const el of [this.side, this.card]) el.addEventListener('pointerdown', () => { this.holding = true; });
@@ -172,7 +182,7 @@ export class Panels {
   }
 
   private click(e: MouseEvent): void {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-speed],[data-tab],[data-p],[data-g],[data-b],[data-open],[data-act],[data-tile],[data-filter],[data-sort]');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-speed],[data-tab],[data-p],[data-g],[data-b],[data-open],[data-ctab],[data-act],[data-tile],[data-filter],[data-sort]');
     if (!t) return;
     const d = t.dataset;
     if (d.speed !== undefined) this.hooks.speed(Number(d.speed));
@@ -181,6 +191,7 @@ export class Panels {
     else if (d.g) this.hooks.guest(Number(d.g));
     else if (d.b) this.hooks.building(Number(d.b));
     else if (d.tile) this.hooks.tile(Number(d.tile));
+    else if (d.ctab) { this.ui.tab = d.ctab; this.tabJump = true; }
     else if (d.open) { if (!this.ui.open.delete(d.open)) this.ui.open.add(d.open); }
     else if (d.act === 'follow') this.hooks.follow();
     else if (d.act === 'find') this.hooks.find();
@@ -201,7 +212,20 @@ export class Panels {
   private put(el: HTMLElement, html: string): void {
     if (this.last.get(el) === html) return;
     this.last.set(el, html);
+    // redrawing must not drop the keyboard's place: find the same control again afterwards
+    const at = document.activeElement instanceof HTMLElement && el.contains(document.activeElement) ? document.activeElement : null;
+    const sig = (x: HTMLElement): string => x.tagName + JSON.stringify(x.dataset);
+    const want = at ? sig(at) : '';
+    const nth = at ? Array.from(el.querySelectorAll<HTMLElement>('[data-kb],button')).filter((x) => sig(x) === want).indexOf(at) : -1;
     el.innerHTML = html;
+    for (const x of Array.from(el.querySelectorAll<HTMLElement>('a.who:not([href]), div[data-open], div[data-p], div[data-b], div[data-g], li[data-p]'))) {
+      if (x.closest('a.who') !== x && x.querySelector('a.who')) continue; // a row with its own name link: the link is the stop
+      x.tabIndex = 0; x.dataset.kb = '1'; x.setAttribute('role', x.tagName === 'A' ? 'link' : 'button');
+    }
+    if (at) {
+      const again = Array.from(el.querySelectorAll<HTMLElement>('[data-kb],button')).filter((x) => { const d = { ...x.dataset }; if (!at.dataset.kb) delete d.kb; return x.tagName + JSON.stringify(d) === want; });
+      (again[nth] ?? again[0])?.focus({ preventScroll: true });
+    }
   }
 
   /** What became of my look prompt (shown on my colonist's card); undefined hides the box. */
@@ -498,8 +522,19 @@ export class Panels {
       if (s?.k === 'pawn') { const p = pawnById(c, s.id) ?? awayById(c, s.id); if (p) body = pawnCard(c, p, this.ui); }
       this.cbody.scrollTop = 0;
     }
+    const fresh = key !== this.shownKey;
+    this.shownKey = key;
+    const inUi = document.activeElement instanceof HTMLElement && !!document.activeElement.closest('#side, #card');
     this.put($('ctitle'), esc(title));
     this.put(this.cbody, body);
+    // a card opened from the lists: the keyboard goes with it
+    if (fresh && inUi && !this.cbody.contains(document.activeElement)) this.card.focus({ preventScroll: true });
+    if (this.tabJump) {
+      this.tabJump = false;
+      const bar = this.cbody.querySelector<HTMLElement>('.ctabs');
+      const page = bar?.nextElementSibling;
+      if (bar && page) { const y = page.getBoundingClientRect().top - this.cbody.getBoundingClientRect().top + this.cbody.scrollTop - bar.offsetHeight; if (this.cbody.scrollTop > y) this.cbody.scrollTop = Math.max(0, y); }
+    }
     if (was) this.hooks.layout();
   }
 }

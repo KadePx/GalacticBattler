@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#1b1420" />
     <title>Hollow Lands – Shared Fantasy Colony Sim in Your Browser</title>
     <meta name="description" content="Hollow Lands is a free shared fantasy colony sim that runs on its own, a year every day. Make one colonist, send them into a colony, and come back to see who they loved, who they fought and whether they survived." />
@@ -407,7 +407,7 @@
         --line2: #6b5670;
         --ink: #f1ead6;
         --dim: #c2b3ac;
-        --faint: #8d7d88;
+        --faint: #a898a6;
         --accent: #e9c45a;
         --accent2: #f3d98a;
         --accentInk: #2a1a12;
@@ -494,6 +494,61 @@
       .wlabel { background: #2b2132; border: 2px solid #120c16; padding: 0 5px; font-size: 13px; font-weight: 600; line-height: 1.25; }
       .wlabel.here { background: var(--accent); color: var(--accentInk); }
       @media (max-width: 640px) { .wlabel { font-size: 11px; padding: 0 3px; border-width: 1px; } }
+      /* ---- Card pages: the head stays, one page shows under a bar that sticks while it scrolls ---- */
+      .ctabs { position: sticky; top: -14px; z-index: 2; display: flex; gap: 2px; margin: 12px 0 2px; padding: 3px; background: var(--solid); border: 2px solid var(--line); box-shadow: 0 6px 0 -2px var(--solid); }
+      .ctabs button { flex: 1; min-width: 0; height: 30px; padding: 0 2px; font-size: 12.5px; font-weight: 600; color: var(--dim); white-space: nowrap; }
+      .ctabs button:hover { color: var(--ink); background: var(--raise); }
+      .ctabs button.on { background: var(--raise2); color: var(--ink); box-shadow: inset 0 0 0 2px var(--line2); }
+      .cpage > h3:first-child, .cpage > :first-child { margin-top: 12px; }
+
+      /* ---- Nothing smaller than 12px (11px for the passion marks, which are shapes) ---- */
+      h3, .legend, .tie, .row .v small, .sd small, .xcard .beat small, .feats small, .item small, .boon small, .questbox small, .th .you, .meter span, .sheet .lvl small { font-size: 12px; }
+      .pas { font-size: 11px; }
+      small { font-size: max(12px, 0.85em); }
+
+      /* ---- Keyboard: a ring you can see on the dark panels ---- */
+      button:focus-visible, a:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent2); outline-offset: 2px; }
+      #card:focus, #card:focus-visible { outline: none; }
+
+      /* ---- Notches at the sides (a phone held sideways) ---- */
+      #side { left: max(12px, env(safe-area-inset-left, 0px)); }
+      #card, #mine, #worldbtn, #mapctl { right: max(12px, env(safe-area-inset-right, 0px)); }
+      #top { margin-left: env(safe-area-inset-left, 0px); }
+
+      /* ---- A phone held sideways: slimmer panels, and the card takes the list's place rather than joining it ---- */
+      @media (max-height: 520px) and (min-width: 761px) {
+        #side { width: min(348px, 40vw); }
+        #card { width: min(400px, 46vw); }
+        body:has(#card:not(.hidden)) #side { display: none; }
+        #wishbtn { left: calc(min(348px, 40vw) + 24px + env(safe-area-inset-left, 0px)) !important; }
+        #card .db .head svg.pt, #card .db .head canvas, #card .db .head img { width: 56px; height: 56px; }
+      }
+
+      /* ---- Fingers: every control at least 44px, and nothing floating over an open list ---- */
+      @media (max-width: 760px), (pointer: coarse) {
+        .seg button, .ctabs button, .btn.sm, button.chip, .icon, #mapctl button, #mine, #worldbtn, #wishbtn { min-height: 44px; }
+        .icon, #mapctl button { min-width: 44px; width: 44px; height: 44px; }
+        .btn.sm { padding: 0 14px; }
+        button.chip { padding: 0 14px; }
+        a.who { padding: 10px 2px; margin: -10px -2px; }
+        .relh, .row { min-height: 44px; }
+        .nudges, .btns { gap: 8px; }
+      }
+      @media (max-width: 760px) {
+        .ctabs { top: -14px; margin-left: -4px; margin-right: -4px; }
+        #side, #card { left: 0; right: 0; }
+        #mine, #worldbtn { right: auto; }
+        #worldbtn, #mapctl { right: max(8px, env(safe-area-inset-right, 0px)); }
+        #top { margin-left: 0; }
+        /* the folded bar is taller now its buttons are finger-sized: what floats above it moves up to match */
+        #mine, #worldbtn, #wishbtn { bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important; }
+        #mapctl { bottom: calc(136px + env(safe-area-inset-bottom, 0px)); }
+        #toast, #hello { bottom: calc(138px + env(safe-area-inset-bottom, 0px)); }
+        /* the list is open: lift what floats on the map clear of it */
+        body:has(#side:not(.shut)) #mine, body:has(#side:not(.shut)) #worldbtn, body:has(#side:not(.shut)) #wishbtn { bottom: calc(46vh + 8px) !important; }
+        body:has(#side:not(.shut)) #mapctl { bottom: calc(46vh + 60px) !important; }
+        body:has(#side:not(.shut)) #toast { bottom: calc(46vh + 62px); }
+      }
     </style>
   </head>
   <body>
