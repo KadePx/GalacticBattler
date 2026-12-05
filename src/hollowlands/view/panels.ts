@@ -19,6 +19,7 @@ import { isBeast } from '../sim/visit';
 import type { Colony, Dead, Ev, Id, Pawn } from '../sim/types';
 import { WEIGHT, clockText, dateText, dangerWord, evText, outcomeWord, promiseWord, raceName, roleWord, siteWord, wareName } from '../text';
 import type { LookInfo } from './asks';
+import { NUDGES } from '../sim/player';
 import { bldCard, deadCard, face, guestCard, guestFace, linkNames, pawnCard, shortDate, type CardUi } from './card';
 import { VIS_INFO, guests } from '../sim/visit';
 import { MARKET_POP, WARES, daysToMarket, marketOpen, priceMult, priceOf } from '../sim/market';
@@ -52,7 +53,7 @@ export interface Hooks {
   /** Panels opened, closed or resized: the visible part of the map changed. */
   layout(): void;
   /** Lean on my colonist: a kind of nudge and who or what it is about. */
-  nudge(k: string, v: number, o?: number): void;
+  nudge(k: string, v: number, o?: number): Promise<string | null>;
   /** Show every item there is, and which I have found. */
   collection(): void;
   /** Answer the question my colonist has been asked. */
@@ -107,6 +108,10 @@ export class Panels {
   private nextBody = 0;
   private selKey = '';
   private tabJump = false;
+  /** What I have pressed that the colony has not yet acted on: shown on the button until it has. */
+  private pend: { key: string; k: string; o: number; v: number; cost: number; ack: boolean; seen: boolean; tick: number }[] = [];
+  /** Why the last press was turned down, shown beside its button for a few seconds. */
+  private refused: { key: string; text: string; until: number } | null = null;
   private shownKey = '';
   private feedKey = '';
   private feedHtml = '';
@@ -197,7 +202,7 @@ export class Panels {
     else if (d.act === 'find') this.hooks.find();
     else if (d.act === 'findguest') this.hooks.findGuest();
     else if (d.act === 'allrel') this.ui.allRel = !this.ui.allRel;
-    else if (d.act === 'nudge' && d.k) this.hooks.nudge(d.k, Number(d.v), d.o !== undefined ? Number(d.o) : undefined);
+    else if (d.act === 'nudge' && d.k) this.act(t, d.k, Number(d.v), d.o !== undefined ? Number(d.o) : undefined);
     else if (d.act === 'collection') this.hooks.collection();
     else if (d.act === 'answer' && d.v) this.hooks.answer(d.v);
     else if (d.act === 'share') this.hooks.share();
@@ -206,6 +211,93 @@ export class Panels {
     else if (d.filter === 'all' || d.filter === 'notable' || d.filter === 'mine') { this.filter = d.filter; this.feedKey = ''; try { localStorage.setItem('hl.feed', d.filter); } catch { /* private mode */ } }
     else if (d.sort === 'mood' || d.sort === 'name' || d.sort === 'player' || d.sort === 'renown') this.sort = d.sort;
     this.dirty = true;
+  }
+
+  /** A press on something my colonist can do: it shows at once, where it was pressed. */
+  private act(t: HTMLElement, k: string, v: number, o?: number): void {
+    const key = `${k}:${o ?? ''}:${v}`;
+    if (this.pend.some((x) => x.key === key)) return;
+    const cost = NUDGES[k]?.cost ?? 0;
+    const e = { key, k, o: o ?? v, v, cost, ack: false, seen: false, tick: -1 };
+    this.pend.push(e);
+    this.refused = null;
+    const r = t.getBoundingClientRect();
+    const host = document.getElementById('floats');
+    if (host) {
+      const f = document.createElement('div');
+      f.className = 'float ' + (cost ? 'spend' : 'gold');
+      f.textContent = cost ? `−${cost} Resolve` : 'Sent';
+      f.style.left = `${Math.round(r.left + r.width / 2)}px`;
+      f.style.top = `${Math.round(r.top - 8)}px`;
+      host.appendChild(f);
+      window.setTimeout(() => f.remove(), 2600);
+    }
+    const redraw = (): void => { this.last.delete(this.cbody); this.dirty = true; };
+    void this.hooks.nudge(k, v, o).then((err) => {
+      if (err) {
+        this.pend = this.pend.filter((x) => x !== e);
+        this.refused = { key, text: err, until: performance.now() + 7000 };
+        window.setTimeout(redraw, 7100);
+      } else e.ack = true;
+      redraw();
+    }, () => {
+      this.pend = this.pend.filter((x) => x !== e);
+      this.refused = { key, text: 'It did not go through. Try again in a moment.', until: performance.now() + 7000 };
+      window.setTimeout(redraw, 7100);
+      redraw();
+    });
+    redraw();
+  }
+
+  /** Drop what the colony has now acted on (it was in the queue and has left it, or enough time has gone by). */
+  private settle(c: Colony): void {
+    if (!this.pend.length) return;
+    const n = this.pend.length;
+    this.pend = this.pend.filter((e) => {
+      if (!e.ack) return true;
+      if (e.tick < 0) e.tick = c.tick;
+      const queued = c.inq.some((i) => i.k === 'nudge' && String(i.kind) === e.k && Number(i.o) === e.o && Number(i.v) === e.v);
+      if (queued) { e.seen = true; return true; }
+      // (the server gives every press a dozen ticks' notice; one never seen in the queue is given that long and a little more)
+      return !e.seen && c.tick <= e.tick + 15;
+    });
+    if (this.pend.length !== n) this.last.delete(this.cbody);
+  }
+
+  /** Mark the buttons that are waiting or were turned down, on the card as it now stands. */
+  private mark(): void {
+    const ref = this.refused && this.refused.until > performance.now() ? this.refused : null;
+    if (!this.pend.length && !ref) return;
+    const noteAfter = (b: HTMLElement, cls: string, text: string): void => {
+      const box = b.closest<HTMLElement>('.nudges, .boons, .quests3, .items, .gifts') ?? b;
+      if (box.nextElementSibling?.classList.contains('actnote')) return;
+      const n = document.createElement('div');
+      n.className = 'actnote ' + cls;
+      n.setAttribute('role', 'status');
+      n.textContent = text;
+      box.after(n);
+    };
+    let paid = 0;
+    for (const e of this.pend) paid += e.cost;
+    for (const b of Array.from(this.cbody.querySelectorAll<HTMLButtonElement>('button[data-act="nudge"]'))) {
+      const d = b.dataset;
+      const key = `${d.k}:${d.o ?? ''}:${d.v}`;
+      const e = this.pend.find((x) => x.key === key);
+      if (e) {
+        b.disabled = true;
+        b.classList.add('sent');
+        if (!b.querySelector('.sentl')) b.insertAdjacentHTML('beforeend', `<span class="sentl">${e.ack ? 'Sent' : '…'}</span>`);
+        noteAfter(b, 'wait', e.ack ? 'Sent. They act on it in about a minute; this card will change when they do.' : 'Sending…');
+      } else if (this.pend.some((x) => x.k === d.k && (d.k === 'boon' || d.k === 'quest'))) {
+        b.disabled = true; // one boon, one quest: the others wait on the one chosen
+      } else if (ref && ref.key === key) {
+        b.classList.add('shake');
+        noteAfter(b, 'no', ref.text);
+      }
+    }
+    // Resolve being spent: the last lit pips go hollow until it is
+    const pips = Array.from(this.cbody.querySelectorAll<HTMLElement>('.pips i.on'));
+    for (let i = 0; i < paid && i < pips.length; i++) pips[pips.length - 1 - i].classList.add('going');
   }
 
   /** Write HTML into an element only if it differs from what is there. */
@@ -522,11 +614,13 @@ export class Panels {
       if (s?.k === 'pawn') { const p = pawnById(c, s.id) ?? awayById(c, s.id); if (p) body = pawnCard(c, p, this.ui); }
       this.cbody.scrollTop = 0;
     }
+    this.settle(c);
     const fresh = key !== this.shownKey;
     this.shownKey = key;
     const inUi = document.activeElement instanceof HTMLElement && !!document.activeElement.closest('#side, #card');
     this.put($('ctitle'), esc(title));
     this.put(this.cbody, body);
+    this.mark();
     // a card opened from the lists: the keyboard goes with it
     if (fresh && inUi && !this.cbody.contains(document.activeElement)) this.card.focus({ preventScroll: true });
     if (this.tabJump) {

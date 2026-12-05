@@ -2,7 +2,7 @@
 //
 //   npm run world:admin -- status
 //   npm run world:admin -- wipe --confirm [--seed 123] [--civs 20]
-//   npm run world:admin -- next open [--seeds 11,22,33,44,55,66] [--sim 7]   open the map ballot (6 random maps);
+//   npm run world:admin -- next open [--maps 8] [--seeds 11,22,33] [--sim 8] [--civs 0] [--size 90x68]   open the map ballot (6 random maps unless told);
 //        --sim N: the new world begins only once sim version N is deployed (an older world then holds still)
 //   npm run world:admin -- next close [--pick 3] [--at "2026-11-14 19:00"]   end voting (winner, or map number --pick)
 //   npm run world:admin -- next schedule --at "2026-11-14 19:00"     set or move the start (local time), or --in 2h
@@ -61,7 +61,7 @@ if (cmd === 'next') {
   const sub = args[1];
   let body = {};
   const num = (k) => (opt(k) !== undefined ? Number(opt(k)) : undefined);
-  if (sub === 'open') body = { seeds: opt('seeds') ? opt('seeds').split(',').map(Number) : undefined, civs: num('civs'), simV: num('sim'), fill: num('fill'), ...size() };
+  if (sub === 'open') body = { seeds: opt('seeds') ? opt('seeds').split(',').map(Number) : undefined, civs: num('civs'), simV: num('sim'), fill: num('fill'), count: num('maps'), ...size() };
   else if (sub === 'set') body = { civs: num('civs'), fill: num('fill'), simV: num('sim'), ...size() };
   else if (sub === 'close') body = { pick: opt('pick') ? Number(opt('pick')) - 1 : undefined, at: startTime() };
   else if (sub === 'schedule') {

@@ -549,11 +549,26 @@
         body:has(#side:not(.shut)) #mapctl { bottom: calc(46vh + 60px) !important; }
         body:has(#side:not(.shut)) #toast { bottom: calc(46vh + 62px); }
       }
+      /* ---- A press that shows: sent, on its way, held, or turned down ---- */
+      button.sent { position: relative; opacity: 1 !important; }
+      .sentl { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 4px; background: var(--raise2); color: var(--accent2); font-size: 12px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; animation: sentpulse 1.2s steps(2) infinite; }
+      @keyframes sentpulse { 50% { color: var(--ink); } }
+      .btn.held:disabled, .nudges .btn.held:disabled { opacity: 1; cursor: default; }
+      .actnote { margin: 6px 0 8px; padding: 6px 10px; border: 2px solid var(--line); font-size: 12.5px; line-height: 1.4; }
+      .actnote.wait { background: var(--accentSoft); color: var(--accent2); }
+      .actnote.no { background: rgba(248, 113, 113, 0.14); color: var(--bad); }
+      .shake { animation: shake 0.3s steps(4) 2; border-color: var(--bad) !important; }
+      @keyframes shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+      .pips i.going { background: transparent; border-style: dashed; animation: sentpulse 1.2s steps(2) infinite; }
+      .float.spend { color: var(--bad); }
+      @media (prefers-reduced-motion: reduce) { .sentl, .shake, .pips i.going { animation: none; } }
     </style>
+    <link rel="stylesheet" href="/src/shared/home-link.css" />
   </head>
   <body>
     <div id="map"></div>
     <header id="top" class="panel">
+      <a class="kade-home inline" href="/" title="Back to all games on itskade.space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.4l5.8 5.2M3.9 6.3V13.6h3.2V9.8h1.8v3.8h3.2V6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>itskade.space</span></a>
       <span class="brand">Hollow Lands</span>
       <span id="cname"></span>
       <span id="cdate"></span>

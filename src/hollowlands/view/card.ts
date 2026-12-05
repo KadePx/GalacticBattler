@@ -337,7 +337,7 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
     const offered = PROF_LIST.map((d, i) => [d, i] as const).filter(([d]) => (room[d.k] ?? 0) > 0).sort((x, y) => (p.sk[y[0].skill] + p.pas[y[0].skill] * 3) - (p.sk[x[0].skill] + p.pas[x[0].skill] * 3));
     h += `<div class="hint">Ask for a trade. They get it if there is a place; whoever holds it is found other work. ${p.wantProf ? `Asked for: <b>${esc(PROFS[p.wantProf]?.name ?? p.wantProf)}</b>${p.prof === p.wantProf ? ' (granted)' : ' (it is theirs from tomorrow)'}.` : 'Otherwise trades go to whoever is best, sorted each week, players first.'}</div>`;
     h += '<div class="nudges">' + offered.map(([d, i]) => `<button class="btn sm${p.wantProf === d.k ? ' on' : ''}" data-act="nudge" data-k="trade" data-v="${i}" title="${esc(d.blurb)} Uses ${esc(SKILL_NAMES[d.skill])} (theirs: ${Math.floor(p.sk[d.skill])}). Costs 1 Resolve."${res >= 1 && p.wantProf !== d.k ? '' : ' disabled'}>${esc(d.name)} <small>${Math.floor(p.sk[d.skill])}</small></button>`).join('') + (p.wantProf ? `<button class="btn sm" data-act="nudge" data-k="trade" data-v="-1"${res >= 1 ? '' : ' disabled'} title="Let the colony decide again. Costs 1 Resolve.">Any trade</button>` : '') + '</div>';
-    h += '<div class="nudges">' + SKILL_NAMES.map((n, i) => `<button class="btn sm" data-act="nudge" data-k="focus" data-v="${i}"${res >= 1 ? '' : ' disabled'}>${esc(n)}</button>`).join('') + '</div>';
+    h += '<div class="nudges">' + SKILL_NAMES.map((n, i) => { const held = !!p.focus && p.focus[0] === i && p.focus[1] > c.tick; return `<button class="btn sm${held ? ' on held' : ''}" data-act="nudge" data-k="focus" data-v="${i}"${res >= 1 && !held ? '' : ' disabled'}>${esc(n)}${held ? ` · ${Math.max(1, Math.ceil((p.focus![1] - c.tick) / 240))}d left` : ''}</button>`; }).join('') + '</div>';
   }
   if (ui.mine) h += lookBlock(p.first, p.id, ui.look);
   const hand = h;
@@ -403,6 +403,8 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
   if (ui.mine) pages.push(['hand', 'Hand', hand]);
   pages.push(['now', 'Now', now], ['self', 'Self', h], ['ties', 'Ties', '<h3>Relationships</h3>' + relations(c, p, ui)]);
   pages.push(['story', 'Story', '<h3>Life story</h3>' + story(c, p) + '<div class="btns"><button class="btn sm" data-act="share">Copy a link to this page</button></div>']);
+  // (a baby has no sheet yet: a page with nothing on it is left out)
+  for (let i = pages.length - 1; i >= 0; i--) if (!pages[i][2].trim()) pages.splice(i, 1);
   const on = pages.find((x) => x[0] === ui.tab) ?? pages[0];
   const tabs = `<div class="ctabs" role="tablist" aria-label="${esc(p.first)}'s card">${pages.map(([k, n]) => `<button role="tab" aria-selected="${k === on[0]}" class="${k === on[0] ? 'on' : ''}" data-ctab="${k}">${n}</button>`).join('')}</div>`;
   return top + ask + tabs + `<div class="cpage" role="tabpanel">${on[2]}</div>`;

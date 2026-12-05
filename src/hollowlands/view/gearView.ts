@@ -73,7 +73,8 @@ export function interactHtml(c: Colony, me: Pawn, o: Pawn): string {
   const res = resolveOf(c, me);
   const busy = me.urge && me.urge[2] > c.tick ? me.urge : undefined;
   const teach = canTeach(me, o);
-  const btn = (k: string): string => `<button class="btn sm${busy && busy[0] === k && busy[1] === o.id ? ' on' : ''}" data-act="nudge" data-k="${k}" data-v="${o.id}" title="${esc(k === 'learn' && !teach ? `${o.first} has nothing to teach that ${me.first} does not know.` : NUDGES[k].blurb + ' Costs 1 Resolve.')}"${res >= 1 && (k !== 'learn' || teach) ? '' : ' disabled'}>${esc(NUDGES[k].name)}</button>`;
+  // (what they already mean to do stays lit, with the days it has left, and cannot be paid for twice)
+  const btn = (k: string): string => { const held = !!busy && busy[0] === k && busy[1] === o.id; return `<button class="btn sm${held ? ' on held' : ''}" data-act="nudge" data-k="${k}" data-v="${o.id}" title="${esc(k === 'learn' && !teach ? `${o.first} has nothing to teach that ${me.first} does not know.` : NUDGES[k].blurb + ' Costs 1 Resolve.')}"${res >= 1 && !held && (k !== 'learn' || teach) ? '' : ' disabled'}>${esc(NUDGES[k].name)}${held ? ` · ${Math.max(1, Math.ceil((busy![2] - c.tick) / 240))}d left` : ''}</button>`; };
   let h = `<h3>${esc(me.first)} and ${esc(o.first)} <span class="legend">Resolve ${res} · each costs 1</span></h3>`;
   if (busy && busy[1] === o.id) h += `<div class="note">${esc(me.first)} means to: ${esc((NUDGES[busy[0]]?.name ?? busy[0]).toLowerCase())}. It will happen when they next find each other.</div>`;
   h += `<div class="nudges">${['befriend', 'court', 'spar', 'learn', 'peace', 'confront'].map(btn).join('')}</div>`;

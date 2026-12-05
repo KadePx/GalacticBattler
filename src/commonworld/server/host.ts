@@ -889,7 +889,7 @@ export class WorldHost {
 
   private async admin(cmd: string, req: Request): Promise<Response> {
     if (!this.o.adminKey || req.headers.get('x-admin-key') !== this.o.adminKey) return json({ error: 'forbidden' }, 403);
-    const body = req.method === 'POST' ? ((await req.json().catch(() => ({}))) as { seed?: number; civs?: number; seeds?: number[]; pick?: number; at?: number; force?: boolean; simV?: number; fill?: number; w?: number; h?: number }) : {};
+    const body = req.method === 'POST' ? ((await req.json().catch(() => ({}))) as { seed?: number; civs?: number; seeds?: number[]; pick?: number; at?: number; force?: boolean; simV?: number; fill?: number; w?: number; h?: number; count?: number }) : {};
     if (cmd.startsWith('next/') && req.method === 'POST') return this.serial(() => this.adminNext(cmd.slice(5), body));
     if (cmd === 'god' && req.method === 'POST') return this.serial(() => this.adminGod(body as Record<string, unknown>));
     if (cmd === 'status') {
@@ -969,7 +969,7 @@ export class WorldHost {
   }
 
   /** Owner commands for the next world: open (a ballot), close (pick the winner), schedule (the start), cancel. */
-  private async adminNext(cmd: string, body: { seeds?: number[]; civs?: number; pick?: number; at?: number; force?: boolean; simV?: number; fill?: number; w?: number; h?: number }): Promise<Response> {
+  private async adminNext(cmd: string, body: { seeds?: number[]; civs?: number; pick?: number; at?: number; force?: boolean; simV?: number; fill?: number; w?: number; h?: number; count?: number }): Promise<Response> {
     await this.load();
     const now = this.o.now();
     const n = this.next;
@@ -977,7 +977,7 @@ export class WorldHost {
       if (n && !body.force) return json({ error: `a ${n.phase} round is already open (cancel it first, or pass force)` }, 409);
       const seeds = Array.isArray(body.seeds) && body.seeds.length >= 2 && body.seeds.every((s) => Number.isInteger(s) && s >= 0)
         ? body.seeds.slice(0, 12)
-        : Array.from({ length: BALLOT_SIZE }, (_, i) => (Math.floor(now / 1000) * 7919 + i * 104_729 + 17) % 1_000_000_007);
+        : Array.from({ length: Number.isInteger(body.count) ? Math.max(2, Math.min(12, body.count!)) : BALLOT_SIZE }, (_, i) => (Math.floor(now / 1000) * 7919 + i * 104_729 + 17) % 1_000_000_007);
       const civs = Number.isInteger(body.civs) ? Math.max(0, Math.min(40, body.civs!)) : this.o.civs;
       this.next = { round: `r${now.toString(36)}`, phase: 'vote', seeds, civs, opened: now, simV: Number(body.simV) || SIM_V, fill: Number.isInteger(body.fill) ? body.fill : undefined, size: sizeOf(body) ?? this.o.size };
       await this.saveNext();
