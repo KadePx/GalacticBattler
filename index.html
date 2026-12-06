@@ -23,7 +23,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Pixelify+Sans:wght@700&family=Press+Start+2P&family=Bungee&family=IM+Fell+English&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Pixelify+Sans:wght@700&family=Press+Start+2P&family=Bungee&family=IM+Fell+English&family=Syne:wght@700..800&family=Fredoka:wght@600&family=Grenze+Gotisch:wght@600&display=swap" rel="stylesheet" />
     <style>
       :root {
         --night: #121636;
@@ -88,6 +88,12 @@
       .wide.cw .name { font-size: 36px; }
       .dy { --accent: #8ee3c8; }
       .dy .name { font-weight: 800; letter-spacing: -0.03em; }
+      .og { --accent: #8fdcff; --shotbg: linear-gradient(135deg, #10204a, #0a0c1e); }
+      .og .name { font-family: Syne, sans-serif; font-weight: 800; letter-spacing: 0.01em; }
+      .cp { --accent: #ff8fbf; --shotbg: linear-gradient(135deg, #3a1840, #141634); }
+      .cp .name { font-family: Fredoka, sans-serif; font-weight: 600; }
+      .dd { --accent: #f0b45a; --shotbg: linear-gradient(135deg, #3a2414, #120d09); }
+      .dd .name { font-family: "Grenze Gotisch", serif; font-weight: 600; font-size: 27px; }
       .mm { --accent: #ffb27a; --shotbg: linear-gradient(135deg, #ff7a3d, #40357f); }
       .mm .name, .ms .name, .rw .name { font-family: Bungee, sans-serif; }
       .gb { --accent: #ffd166; --shotbg: linear-gradient(135deg, #0a0f2a, #1a1146); }
@@ -146,7 +152,7 @@
       <div class="copy">
         <h1><span>itskade</span><span>.space</span></h1>
         <p class="tag">Free games and living worlds by Kade.</p>
-        <a class="btn" href="/daily/">Play today’s puzzles</a>
+        <a class="btn" id="play-daily" href="/orbit-golf/">Play today’s puzzles</a>
         <p class="hint" id="hint">Click a planet to play. Click the sky to throw a comet.</p>
       </div>
     </header>

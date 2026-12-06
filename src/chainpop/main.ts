@@ -5,6 +5,7 @@ import { blip, buzz, currentDay, dayNum, link, loadDay, saveDay, share, stats } 
 import { beatPct, boardHtml, histHtml, me, nameFormHtml, wireNameForm } from '../daily/online';
 import { markDone } from '../daily/trio';
 import { closeCard, muteButton, showCard } from '../daily/ui';
+import { iconize } from '../daily/icons';
 import {
   type Board, type Bubble, type Line, type Pop, type State, BLAST, BOMB_R, CHARGE, FUSE, GROW, H, TAPS, TAP_R, W,
   bestLine, makeBoard, newState, poppedCount, reach, replay, tapOut,
@@ -99,6 +100,7 @@ rebuild(save.taps);
 // ---------- canvas and camera ----------
 const host = document.getElementById('game')!;
 const hud = document.getElementById('score')!;
+const ruleEl = document.getElementById('rule')!;
 const bar = document.getElementById('bar')!;
 const cv = document.createElement('canvas');
 host.append(cv);
@@ -109,7 +111,7 @@ function resize() {
   sw = innerWidth; sh = innerHeight;
   cv.width = Math.round(sw * dpr); cv.height = Math.round(sh * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const top = 52, bottom = 70;
+  const top = 90, bottom = 70; // the score and, before the first tap, the rule
   s = Math.min((sw - 16) / W, (sh - top - bottom) / H);
   ox = (sw - W * s) / 2;
   oy = top + (sh - top - bottom - H * s) / 2;
@@ -140,11 +142,15 @@ function medal(sc: number, p: number) {
 const mark = (n: number) => (n >= 30 ? '💥' : n >= 10 ? '🔥' : n > 0 ? '✨' : '💨');
 const marks = (counts: number[]) => counts.map((n) => `${mark(n)}${n}`).join(' ');
 const left = () => TAPS - save.taps.length;
+/** The score, big, with par and what's left under it. */
+function setHud(n: number, line: string) {
+  hud.innerHTML = iconize(`<b>${n}</b><span>${line}</span>`);
+}
 function updateHud() {
-  const p = par ? ` / ${par.score} par` : '';
-  if (mode === 'line') hud.textContent = `Par's line · ${shownScore()}${p} · tap to skip`;
-  else if (finished(save) && !animating) hud.textContent = `#${num} · ${score()}${par ? `${p} ${medal(score(), par.score)}` : ' · working out par…'}`;
-  else hud.textContent = `${shownScore()}${p} · ${left()} tap${left() === 1 ? '' : 's'} left`;
+  const p = par ? `par ${par.score}` : 'working out par…';
+  if (mode === 'line') setHud(shownScore(), `Par's taps · ${p} · tap to skip`);
+  else if (finished(save) && !animating) setHud(score(), `${p}${par ? ` ${medal(score(), par.score)}` : ''}`);
+  else setHud(shownScore(), `${p} · ${left()} tap${left() === 1 ? '' : 's'} left`);
 }
 
 // ---------- the show ----------
@@ -258,6 +264,7 @@ host.addEventListener('pointerup', (e) => {
 });
 
 function doTap(x: number, y: number) {
+  ruleEl.classList.add('gone');
   const c = st.charge;
   const evs = tapOut(board, st, x, y);
   save.taps.push([x, y]);
@@ -271,7 +278,7 @@ function doTap(x: number, y: number) {
 
 function tapDone(c: number) {
   const n = save.counts[c];
-  tally = { text: `${mark(n)} ${n}`, sub: `tap ${c + 1}${c + 1 < TAPS ? ' · everything swells' : ''}`, life: 1.8 };
+  tally = { text: `+${n}`, sub: `tap ${c + 1}${c + 1 < TAPS ? ' · everything swells' : ''}`, life: 1.8 };
   if (n >= 30) buzz([30, 40, 60]);
   updateHud();
   if (finished(save)) setTimeout(() => void finish(), 1100);
@@ -471,7 +478,7 @@ function playLine(p: Line) {
       startShow(evs, x, y, c, i === p.taps.length - 1);
       onSettle = () => {
         const n = st.counts[c];
-        tally = { text: `${mark(n)} ${n}`, sub: `par tap ${c + 1}`, life: 1.6 };
+        tally = { text: `+${n}`, sub: `par tap ${c + 1}`, life: 1.6 };
         updateHud();
         i++;
         lineTimer = window.setTimeout(next, 900);
@@ -515,7 +522,7 @@ function drawBubble(b: Bubble, t: number) {
     ctx.fillStyle = `rgba(255,${180 + spark * 60},80,${spark})`;
     ctx.beginPath(); ctx.arc(x + r * 0.55, y - r * 0.75, 3 + spark * 2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#ffb347';
-    ctx.font = `800 ${Math.round(r * 0.9)}px system-ui, sans-serif`;
+    ctx.font = `800 ${Math.round(r * 0.9)}px Fredoka, system-ui, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('!', x, y + 1);
     ctx.textBaseline = 'alphabetic';
@@ -630,13 +637,13 @@ function frame(now: number) {
     save.taps.forEach(([x, y], i) => {
       ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(X(x), Y(y), TAP_R * s, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff'; ctx.font = '700 13px Fredoka, system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(String(i + 1), X(x), Y(y) + 5);
     });
     if (showLine && par) par.taps.forEach(([x, y], i) => {
       ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
       ctx.beginPath(); ctx.arc(X(x), Y(y), TAP_R * s, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = '#ffe066'; ctx.font = '800 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffe066'; ctx.font = '800 13px Fredoka, system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(`par ${i + 1}`, X(x), Y(y) - TAP_R * s - 6);
     });
   }
@@ -665,7 +672,7 @@ function frame(now: number) {
     ctx.translate(X(chainAt.x), Y(chainAt.y) - TAP_R * s - 18);
     ctx.scale(sc, sc);
     ctx.globalAlpha = a;
-    ctx.font = `900 ${size}px system-ui, sans-serif`;
+    ctx.font = `700 ${size}px Fredoka, system-ui, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(10,8,20,0.8)';
     ctx.strokeText(`×${chain}`, 0, 0);
@@ -683,9 +690,9 @@ function frame(now: number) {
     ctx.fillStyle = 'rgba(11,12,18,0.78)';
     ctx.beginPath(); ctx.roundRect(sw / 2 - 90, yb - 34, 180, 62, 14); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-    ctx.font = '900 28px system-ui, sans-serif';
+    ctx.font = '700 30px Fredoka, system-ui, sans-serif';
     ctx.fillText(tally.text, sw / 2, yb + 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = '600 12px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = '600 12px Fredoka, system-ui, sans-serif';
     ctx.fillText(tally.sub, sw / 2, yb + 20);
     ctx.globalAlpha = 1;
   }
@@ -700,13 +707,13 @@ function frame(now: number) {
       ctx.fillStyle = used ? 'rgba(255,255,255,0.15)' : `hsl(${chargeHue(i)},90%,65%)`;
       ctx.beginPath(); ctx.arc(cx, by, 9, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = used ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.7)';
-      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.font = '700 11px Fredoka, system-ui, sans-serif';
       ctx.fillText(`×${Math.round(Math.pow(CHARGE, i) * 10) / 10}`, cx, by + 24);
     }
   }
   if (mode === 'done' && heat.length && !card?.isConnected) {
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.font = '500 12px system-ui, sans-serif';
+    ctx.font = '500 12px Fredoka, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(`Pink glow: where ${heat.length} players tapped first`, sw / 2, Y(H) - 14);
   }
@@ -717,7 +724,7 @@ function frame(now: number) {
     : mode === 'play' && st.charge === 0 && !animating ? (coarse ? 'Hold to aim, let go to pop' : 'Click to pop') : '';
   if (hint) {
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.font = '500 14px system-ui, sans-serif';
+    ctx.font = '500 14px Fredoka, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(hint, sw / 2, by - 18);
   }
@@ -766,15 +773,9 @@ if (finished(save)) {
   mode = 'done';
   void parReady.then((p) => showResult(p));
 } else {
-  const resuming = save.taps.length > 0;
-  showCard({
-    kicker: `Chain Pop #${num}`,
-    title: resuming ? 'Welcome back' : 'Three taps. Save the big one.',
-    html: resuming
-      ? `<p>You have <b>${left()}</b> tap${left() === 1 ? '' : 's'} left on today's board.</p>`
-      : `<p>Popped bubbles blast their neighbours. After each tap, <b>everything left swells</b> and reaches further.</p>`,
-    button: { label: resuming ? 'Keep popping' : 'Start', onClick: () => { closeCard(); mode = 'play'; blip(440, 0.08); updateHud(); } },
-  });
+  // Straight onto the board. The rule sits under the score until the first tap.
+  mode = 'play';
+  if (!save.taps.length) ruleEl.hidden = false;
 }
 updateHud();
 requestAnimationFrame(loop);

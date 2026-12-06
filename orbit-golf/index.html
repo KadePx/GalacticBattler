@@ -22,22 +22,53 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700..800&display=swap" rel="stylesheet" />
     <style>
-      :root { --ink: #ecebf2; --dim: #9a9cb0; --accent: #6fd3ff; --panel: rgba(11, 12, 18, 0.72); }
+      :root {
+        --ink: #e9f1ff; --dim: #8e9bc0; --accent: #8fdcff; --panel: rgba(11, 12, 18, 0.72);
+        --display: Syne, system-ui, sans-serif; --display-weight: 800;
+        --card: rgba(8, 12, 30, 0.96); --card-edge: rgba(143, 220, 255, 0.2); --card-radius: 22px;
+      }
       * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
       html, body { margin: 0; height: 100%; background: #0b0c12; color: var(--ink); overflow: hidden; font: 14px/1.4 system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
       #game { position: fixed; inset: 0; touch-action: none; }
       #game canvas { width: 100%; height: 100%; display: block; }
       .hud { position: fixed; z-index: 2; background: var(--panel); border-radius: 8px; padding: 6px 12px; }
-      #score { top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); color: var(--accent); font-weight: 700; white-space: nowrap; }
-      @media (max-width: 420px) { #score { font-size: 12px; padding: 6px 9px; } }
+      /* the scorecard: one disc per hole, filled in as you go */
+      #score { position: fixed; z-index: 2; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+      .og-card { display: flex; gap: 6px; }
+      .og-card i {
+        font: 800 13px/1 var(--display); font-style: normal; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+        color: var(--dim); border: 1.5px solid rgba(143, 220, 255, 0.22); background: rgba(8, 12, 30, 0.7);
+      }
+      .og-card i.on { border-color: var(--accent); color: var(--ink); box-shadow: 0 0 0 3px rgba(143, 220, 255, 0.16); }
+      .og-card i.under { background: #3ddc84; color: #04210f; border-color: #3ddc84; }
+      .og-card i.par { background: #e9f1ff; color: #0a1028; border-color: #e9f1ff; }
+      .og-card i.over { background: #ff9f43; color: #2a1200; border-color: #ff9f43; }
+      .og-card i.bad { background: #ff5b5b; color: #2a0505; border-color: #ff5b5b; }
+      .og-card i.ace { background: #ffe27a; color: #2a2000; border-color: #ffe27a; box-shadow: 0 0 12px rgba(255, 226, 122, 0.6); }
+      .og-card i.on:is(.under, .par, .over, .bad, .ace) { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .og-line { font-weight: 600; font-size: 13px; color: var(--dim); text-shadow: 0 1px 3px #000; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      /* today's twist, under the scorecard until the first ball flies */
+      #twist {
+        position: fixed; z-index: 2; top: calc(max(10px, env(safe-area-inset-top)) + 62px); left: 50%; transform: translateX(-50%);
+        width: min(400px, calc(100% - 32px)); text-align: center; font-size: 13px; line-height: 1.4; color: var(--dim); text-shadow: 0 1px 3px #000;
+        pointer-events: none; transition: opacity 0.6s;
+      }
+      #twist b { display: block; font: 800 16px/1.2 var(--display); color: var(--accent); margin-bottom: 2px; }
+      #twist.gone { opacity: 0; }
+      /* wide screens: in the empty space left of the field, clear of play */
+      @media (min-width: 900px) and (min-aspect-ratio: 5/4) { #twist { top: 50%; left: 32px; transform: translateY(-50%); width: min(240px, calc(50vw - 260px)); text-align: left; font-size: 14px; } }
     </style>
     <link rel="stylesheet" href="/src/shared/home-link.css" />
   </head>
   <body>
     <div id="game"></div>
     <a id="home" class="kade-home" href="/" title="Back to all games on itskade.space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.4l5.8 5.2M3.9 6.3V13.6h3.2V9.8h1.8v3.8h3.2V6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>itskade.space</span></a>
-    <div id="score" class="hud"></div>
+    <div id="score"></div>
+    <div id="twist" hidden></div>
     <script type="module" src="/src/orbitgolf/main.ts"></script>
   </body>
 </html>

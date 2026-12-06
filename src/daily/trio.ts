@@ -53,7 +53,7 @@ export function trioHtml(current: TrioSlug, day: string): string {
     const r = done[g.slug];
     return r
       ? `<div class="dtrio-row done"><span>${g.icon} ${g.name}</span><span>✓ ${esc(r.split('\n')[0])}</span></div>`
-      : `<a class="dtrio-row" href="/${g.slug}/${q}"><span>${g.icon} ${g.name}</span><span class="dtrio-go">Play →</span></a>`;
+      : `<a class="dtrio-row" href="/${g.slug}/${q}"><span>${g.icon} ${g.name}</span><span class="dtrio-go">Play</span></a>`;
   });
   return `<div class="dtrio"><div class="dboard-h">Today's other dailies</div>${rows.join('')}</div>`;
 }

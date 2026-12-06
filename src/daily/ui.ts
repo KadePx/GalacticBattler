@@ -3,6 +3,7 @@
 import './daily.css';
 import { isMuted, share, toggleMute, untilNext } from './day';
 import { trioHtml, trioShare, type TrioSlug } from './trio';
+import { iconize } from './icons';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -33,7 +34,7 @@ export function showCard(c: Card): HTMLElement {
   closeCard();
   root = document.createElement('div');
   root.className = 'dcard-wrap';
-  root.innerHTML = `
+  root.innerHTML = iconize(`
     <div class="dcard" role="dialog" aria-modal="true" aria-labelledby="dtitle">
       ${c.kicker ? `<div class="dkick">${esc(c.kicker)}</div>` : ''}
       <h1 id="dtitle">${esc(c.title)}</h1>
@@ -47,7 +48,7 @@ export function showCard(c: Card): HTMLElement {
       ${c.countdown ? `<div class="dfoot">Next puzzle in <b class="dnext">${untilNext()}</b></div>` : ''}
       <div class="dslot"></div>
       ${c.trio ? trioHtml(c.trio.slug, c.trio.day) : ''}
-    </div>`;
+    </div>`);
   document.body.append(root);
   const main = root.querySelector<HTMLButtonElement>('.dmain');
   if (main && c.button) {
@@ -58,7 +59,8 @@ export function showCard(c: Card): HTMLElement {
   if (sb && c.share) {
     sb.onclick = async () => {
       const r = await share(c.share!);
-      sb.textContent = r === 'copied' ? 'Copied!' : r === 'shared' ? 'Shared!' : 'Select the text above to copy';
+      sb.textContent = r === 'copied' ? 'Copied' : r === 'shared' ? 'Shared' : 'Copy the text above';
+      if (r !== 'copied' && r !== 'shared') root?.querySelector('.dshare')?.classList.add('show');
     };
   }
   const all = c.trio ? trioShare(c.trio.day, c.trio.num) : null;
@@ -68,7 +70,7 @@ export function showCard(c: Card): HTMLElement {
     b.textContent = 'Share all three';
     b.onclick = async () => {
       const r = await share(all);
-      b.textContent = r === 'copied' ? 'Copied all three!' : r === 'shared' ? 'Shared!' : all;
+      b.textContent = r === 'copied' ? 'Copied all three' : r === 'shared' ? 'Shared' : all;
     };
     root.querySelector('.dtrio')?.append(b);
   }
@@ -81,11 +83,19 @@ export function showCard(c: Card): HTMLElement {
   return root;
 }
 
-/** A small mute toggle in the top bar. */
+const SPEAKER = '<path d="M2.5 6h2.6L8.6 3v10L5.1 10H2.5z" fill="currentColor"/>';
+const WAVES = '<path d="M11 5.6a3.4 3.4 0 0 1 0 4.8M12.9 3.8a6 6 0 0 1 0 8.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+const CROSS = '<path d="M11 6l3.4 4M14.4 6 11 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+
+/** A small mute toggle, top right, shaped like the home button. */
 export function muteButton() {
   const b = document.createElement('button');
-  b.className = 'hud dmute';
-  const draw = () => { b.textContent = isMuted() ? '🔇' : '🔊'; b.setAttribute('aria-label', isMuted() ? 'Sound off' : 'Sound on'); };
+  b.className = 'dmute';
+  const draw = () => {
+    b.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${SPEAKER}${isMuted() ? CROSS : WAVES}</svg>`;
+    b.setAttribute('aria-label', isMuted() ? 'Sound is off. Turn it on' : 'Sound is on. Turn it off');
+    b.classList.toggle('off', isMuted());
+  };
   b.onclick = () => { toggleMute(); draw(); };
   draw();
   document.body.append(b);
