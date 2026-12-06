@@ -4,16 +4,19 @@
 }
 .dcard {
   width: min(400px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px 22px 18px;
-  background: rgba(16, 18, 26, 0.96); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px;
-  box-shadow: 0 24px 60px -20px var(--accent); text-align: center; animation: dpop 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
+  background: var(--card, rgba(16, 18, 26, 0.96)); border: 1px solid var(--card-edge, rgba(255, 255, 255, 0.1)); border-radius: var(--card-radius, 16px);
+  box-shadow: 0 30px 70px -30px #000; text-align: center; animation: dpop 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
-.dkick { color: var(--accent); font-weight: 700; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; }
-.dcard h1 { margin: 6px 0 10px; font-size: 26px; line-height: 1.15; }
+/* each game sets --display (its title face), --card, --card-edge and --card-radius on :root */
+.dkick { color: var(--accent); font-weight: 600; font-size: 13px; }
+.dcard h1 { margin: 4px 0 10px; font: var(--display-weight, 700) 28px/1.12 var(--display, inherit); letter-spacing: var(--display-track, 0); }
 .dbody { color: var(--dim); font-size: 15px; }
 .dbody b, .dbody strong { color: var(--ink); }
 .dbody p { margin: 0 0 10px; }
-.dbig { font-size: 44px; font-weight: 800; color: var(--ink); line-height: 1.1; margin: 4px 0 8px; }
-.dshare {
+.dbig { font: var(--display-weight, 800) 52px/1.05 var(--display, inherit); color: var(--ink); margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+.dshare { display: none; }
+.dshare.show {
+  display: block;
   margin: 12px 0 0; padding: 10px; background: rgba(255, 255, 255, 0.05); border-radius: 10px;
   font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); white-space: pre-wrap; user-select: text; -webkit-user-select: text;
 }
@@ -24,17 +27,27 @@
 .dmain { background: var(--accent); color: #0b0c12; }
 .dsharebtn { background: rgba(255, 255, 255, 0.1); color: var(--ink); }
 .dbtns button:active { transform: scale(0.97); }
+.dbtns button, .dname button, .dname input, .dtrio-row, .dtrio-all { border-radius: var(--btn-radius, 10px); }
+.dbtns button:focus-visible, .dname button:focus-visible, .dtrio-row:focus-visible, .dtrio-all:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dbtns button:focus:not(:focus-visible) { outline: none; }
 .dfoot { margin-top: 10px; color: var(--dim); font-size: 13px; }
 .dmute {
-  top: max(8px, env(safe-area-inset-top)); right: 8px; border: 0; cursor: pointer; font-size: 15px; line-height: 1; color: inherit;
+  position: fixed; z-index: 1000; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right));
+  width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border-radius: 999px; cursor: pointer;
+  background: rgba(14, 16, 36, 0.84); border: 1px solid rgba(255, 255, 255, 0.24); color: #f6f3ea;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: border-color 0.15s;
 }
+.dmute svg { width: 18px; height: 18px; }
+.dmute.off { color: #9a9cb0; }
+.dmute:hover { border-color: var(--accent); }
+.dmute:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @keyframes dfade { from { opacity: 0; } }
 @keyframes dpop { from { transform: scale(0.92); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .dcard-wrap, .dcard { animation: none; } }
 
 /* leaderboard and name form inside a result card */
 .dboard { margin-top: 14px; text-align: left; }
-.dboard-h { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 6px; text-align: center; }
+.dboard-h { color: var(--accent); font-size: 13px; font-weight: 600; margin-bottom: 6px; text-align: center; }
 .dboard table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .dboard td { padding: 4px 6px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
 .dboard td:first-child { width: 2.5em; color: var(--dim); text-align: right; }
