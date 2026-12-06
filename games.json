@@ -158,6 +158,22 @@
       "changefreq": "weekly"
     },
     {
+      "slug": "pebble-rush",
+      "entry": "pebblerush",
+      "src": ["src/pebblerush"],
+      "name": "Pebble Rush",
+      "display": "PEBBLE RUSH",
+      "section": "games",
+      "status": "live",
+      "style": "pr",
+      "thumb": "/thumbs/pebble-rush.png",
+      "short": "Grow the crowd. Pick the right gate.",
+      "desc": "Steer a crowd of pebble folk through number gates, knock crates open with thrown stones, push through mudling squads and topple the stone Warden.",
+      "tags": ["Crowd runner", "Arcade", "Quick levels"],
+      "note": "Phone or desktop",
+      "changefreq": "weekly"
+    },
+    {
       "slug": "mob-surge",
       "entry": "mobsurge",
       "name": "Mob Surge",

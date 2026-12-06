@@ -111,6 +111,30 @@ const icons = {
       return g;
     },
   },
+  // Pebble Rush: a pebble with a sprout, looking up at you, on a plank road
+  'pebble-rush': {
+    bg: '#2b2140',
+    draw() {
+      const g = grid();
+      for (let y = 22; y < N; y++) for (let x = 0; x < N; x++) g[y][x] = y % 4 === 1 ? '#8a5a34' : '#b77d4b';
+      stamp(g, [
+        '.....GG.GG.....',
+        '......GGG......',
+        '.......S.......',
+        '....PPPPPPP....',
+        '..PPPPPPPPPPP..',
+        '.PPPPPPPPPPPPP.',
+        'PPPWWPPPPPWWPPP',
+        'PPPWKPPPPPWKPPP',
+        'PPPPPPPPPPPPPPP',
+        'PPPPPPPPPPPPDPP',
+        '.PPPPPPPPPPPPP.',
+        '..DPPPPPPPPPD..',
+        '....DDDDDDD....',
+      ], { G: '#5cc24f', S: '#3f8f3a', P: '#e4ddcf', W: '#ffffff', K: '#1d1a24', D: '#b9b09e' }, 2, 0, -2);
+      return g;
+    },
+  },
   // Moto Maze: maze walls with a rider racing through
   'moto-maze': {
     bg: '#2c2836',
