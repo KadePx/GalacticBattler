@@ -1,6 +1,6 @@
 // Pebble Rush levels: a road split in two lanes, then the Warden.
 //  Left lane: mudling hordes to shoot down (and push through), with + gates that grow when hit.
-//  Right lane: barrels to shoot open, holding better slings and more pebbles.
+//  Right lane: barrels to shoot open for better slings, and pebble barrels that grow with every hit.
 // Pure and seeded, so level n is the same road for everyone.
 
 export const ROAD_HALF = 5; // the road runs from x = -5 to 5
@@ -61,13 +61,13 @@ export function makeLevel(n: number): Level {
     if (i > 0 || n > 1) items.push({ kind: 'horde', s: s + 9, n: hn });
 
     // right lane: a barrel beside them
-    const reward: Reward = weaponTurn ? { type: 'weapon' } : r() < 0.3 ? { type: 'rate' } : { type: 'units', v: Math.max(4, Math.round(U * between(0.18, 0.3))) };
+    const reward: Reward = weaponTurn ? { type: 'weapon' } : r() < 0.45 ? { type: 'rate' } : { type: 'units', v: Math.max(2, Math.round(U * between(0.08, 0.15))) };
     const hp = Math.max(6, Math.round(dps() * between(1.6, 2.6) * (1 + hard * 0.02)));
     items.push({ kind: 'barrel', s: s + 4, hp, reward });
 
     if (weaponTurn) tier++;
     else {
-      const grown = gv + Math.min(gv + 4, shotsPerSec(U, rate) * 2.5);
+      const grown = gv + shotsPerSec(U, rate) * 2.5;
       const left = i > 0 || n > 1 ? Math.max(0, hn - dps() * WINDOW) : 0;
       U = Math.max(5, U + grown - left);
     }
@@ -75,7 +75,7 @@ export function makeLevel(n: number): Level {
   }
   const len = s + 16;
   const ease = n === 1 ? 0.6 : n === 2 ? 0.8 : 1; // the first two Wardens go easy
-  const boss = Math.max(20, Math.round((U * 0.85 + dps() * 2.5) * (0.75 + hard * 0.02) * ease));
+  const boss = Math.max(20, Math.round((U * 1.0 + dps() * 3) * (0.75 + hard * 0.02) * ease));
   items.sort((a, b) => a.s - b.s);
   return { n, len, items, boss };
 }

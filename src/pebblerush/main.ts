@@ -281,7 +281,7 @@ const ICON = {
 interface Unit { x: number; z: number; born: number; ph: number }
 interface GateR { it: Gate; v: number; used: boolean; panel: THREE.Mesh; cv: HTMLCanvasElement; tex: THREE.CanvasTexture; fade: number; bump: number }
 interface HordeR { it: Horde; n: number; back: number; ph: Float32Array; tag: HTMLElement; done: boolean }
-interface BarrelR { it: Barrel; hp: number; mesh: THREE.Group; prize: THREE.Mesh | null; tag: HTMLElement; done: boolean; shake: number }
+interface BarrelR { it: Barrel; hp: number; v: number; mesh: THREE.Group; prize: THREE.Mesh | null; tag: HTMLElement; done: boolean; shake: number }
 interface Stone { x: number; y: number; z: number; t: number }
 interface Chip { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; c: THREE.Color }
 
@@ -382,7 +382,7 @@ function startLevel() {
       mesh.add(prize);
       mesh.position.set(LANE_X, 0, -it.s);
       world.add(mesh);
-      barrels.push({ it, hp: it.hp, mesh, prize, tag: makeTag('barrel'), done: false, shake: 0 });
+      barrels.push({ it, hp: it.hp, v: r.type === 'units' ? r.v : 0, mesh, prize, tag: makeTag('barrel'), done: false, shake: 0 });
     } else {
       const ph = new Float32Array(HCAP);
       for (let i = 0; i < HCAP; i++) ph[i] = Math.random() * 6.28;
@@ -487,16 +487,18 @@ function step(dt: number) {
     g.panel.scale.setScalar(1 + g.bump * 0.06);
   }
 
-  // barrels: run into one and it costs you pebbles
+  // barrels: a pebble barrel is yours when you reach it; run into a locked one and it costs you pebbles
   for (const b of barrels) {
     if (b.done) continue;
     b.shake = Math.max(0, b.shake - dt * 6);
     b.mesh.position.x = LANE_X + Math.sin(clock * 60) * 0.06 * b.shake;
-    if (b.prize) b.prize.rotation.y += dt * 1.6;
+    if (b.prize) {
+      b.prize.rotation.y += dt * 1.6;
+      if (b.it.reward.type === 'units') b.prize.scale.setScalar(1.2 + Math.min(1.4, Math.log10(Math.max(1, b.v)) * 0.9) + b.shake * 0.15);
+    }
     if (inLane(LANE_X, rx) && front < -b.it.s + 0.9 && -p + rz > -b.it.s - 0.9 && Math.abs(cx - LANE_X) < rx + 0.8) {
-      setCrowd(N - Math.ceil(b.hp / 3));
-      sfx.bad();
-      breakBarrel(b, false);
+      if (b.it.reward.type === 'units') breakBarrel(b, true);
+      else { setCrowd(N - Math.ceil(b.hp / 3)); sfx.bad(); breakBarrel(b, false); }
     }
   }
 
@@ -519,7 +521,7 @@ function step(dt: number) {
     if (!hit && left) {
       // stones fly through + gates and add one each on the way
       for (const g of gates) {
-        if (!g.used && z0 > -g.it.s && s.z <= -g.it.s && g.v < g.it.v * 2 + 4) { g.v += 1; g.bump = 1; drawGate(g); sfx.ping(); }
+        if (!g.used && z0 > -g.it.s && s.z <= -g.it.s ) { g.v += 1; g.bump = 1; drawGate(g); sfx.ping(); }
       }
       for (const h of hordes) {
         if (!h.done && s.z < hordeFront(h) + 0.2 && s.z > h.back - 0.4) { hit = true; hurtHorde(h, dmg); break; }
@@ -528,8 +530,9 @@ function step(dt: number) {
     if (!hit && right) {
       for (const b of barrels) {
         if (!b.done && Math.abs(s.z + b.it.s) < 0.9 && Math.abs(s.x - LANE_X) < 1.7) {
-          hit = true; b.hp -= dmg; b.shake = 1; burst(s.x, 1.2, s.z, 0xb07a45, 1);
-          if (b.hp <= 0) breakBarrel(b, true);
+          hit = true; b.shake = 1;
+          if (b.it.reward.type === 'units') { b.v += 0.5; sfx.ping(); } // pebble barrels grow with every other hit
+          else { b.hp -= dmg; burst(s.x, 1.2, s.z, 0xb07a45, 1); if (b.hp <= 0) breakBarrel(b, true); }
           break;
         }
       }
@@ -581,7 +584,7 @@ function breakBarrel(b: BarrelR, opened: boolean) {
   burst(LANE_X, 1, -b.it.s, 0xb07a45, 18);
   if (!opened) { sfx.crack(); return; }
   const r = b.it.reward;
-  if (r.type === 'units') { sfx.open(); setCrowd(N + r.v); flash('#e4ddcf', '+' + r.v, 1); }
+  if (r.type === 'units') { sfx.good(); setCrowd(N + Math.floor(b.v)); flash('#e4ddcf', '+' + Math.floor(b.v), 1); }
   else if (r.type === 'rate') { sfx.open(); rate += 0.3; flash('#ffd34d', 'Quicker hands', 1); }
   else if (tier < WEAPONS.length - 1) { sfx.weapon(); tier++; drawWeapon(); flash('#ffd34d', weapon().name + '!', 1); $('weapon').classList.remove('new'); void $('weapon').offsetWidth; $('weapon').classList.add('new'); }
   else { sfx.open(); setCrowd(N + 10); flash('#e4ddcf', '+10', 1); }
@@ -656,8 +659,8 @@ function draw() {
   for (const b of barrels) {
     if (b.done) continue;
     const r = b.it.reward;
-    const what = r.type === 'units' ? `${ICON.pebble}+${r.v}` : r.type === 'rate' ? `${ICON.rate}Faster` : `${ICON.weapon}${tier < WEAPONS.length - 1 ? WEAPONS[tier + 1].name : '+10'}`;
-    const html = `<b>${Math.max(0, Math.ceil(b.hp))}</b><span>${what}</span>`;
+    const html = r.type === 'units' ? `<span>${ICON.pebble}</span><b class="plus">+${Math.floor(b.v)}</b>`
+      : `<b>${Math.max(0, Math.ceil(b.hp))}</b><span>${r.type === 'rate' ? `${ICON.rate}Faster` : `${ICON.weapon}${tier < WEAPONS.length - 1 ? WEAPONS[tier + 1].name : '+10'}`}</span>`;
     if (b.tag.dataset.h !== html) { b.tag.innerHTML = html; b.tag.dataset.h = html; }
     placeTag(b.tag, LANE_X, 3.2, -b.it.s);
   }
