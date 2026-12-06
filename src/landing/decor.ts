@@ -147,6 +147,24 @@ export function drawDecor(g: CanvasRenderingContext2D, phase: Phase, p: Spot, t:
       });
       return;
     }
+    case 'gw': {
+      // letters spiralling down into the planet, like words dropping out of the well
+      if (phase !== 'front') return;
+      const L = 'WELLSTAR';
+      g.save();
+      g.font = `800 ${Math.max(7, r * 0.34)}px Sora, sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      for (let i = 0; i < 5; i++) {
+        const life = ((t * 0.00022 + i * 0.2) % 1 + 1) % 1; // 0..1, repeating
+        const a = i * 1.3 + life * 4;
+        const rr = r * (2.1 - life * 1.15);
+        g.globalAlpha = Math.min(1, (1 - life) * 2.2) * 0.9;
+        g.fillStyle = '#ece6ff';
+        g.fillText(L[i], p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr * 0.55);
+      }
+      g.restore(); g.globalAlpha = 1;
+      return;
+    }
     case 'og': {
       if (phase === 'surface') return;
       const flat = 0.42, rot = -0.35, rr = r * 1.7;
