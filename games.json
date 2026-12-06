@@ -188,6 +188,20 @@
       "tags": ["RTS", "Wave defense", "Zombies"],
       "note": "Best on desktop",
       "changefreq": "weekly"
+    },
+    {
+      "slug": "gravity-well",
+      "entry": "gravitywell",
+      "src": ["src/gravitywell", "src/daily"],
+      "name": "Gravity Well",
+      "section": "games",
+      "status": "draft",
+      "card": false,
+      "thumb": "/thumbs/daily.png",
+      "desc": "A daily word puzzle. Spell words through touching letters, watch the rest fall, and empty the well in as few words as you can.",
+      "tags": ["Word game", "Daily puzzle"],
+      "note": "Phone or desktop",
+      "changefreq": "daily"
     }
   ]
 }
