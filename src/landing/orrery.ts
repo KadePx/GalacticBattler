@@ -18,6 +18,7 @@ const LOOK: Record<string, { color: string; font: (px: number) => string }> = {
   gb: { color: '#ffd166', font: (px) => `${px * 0.62}px "Press Start 2P", monospace` },
   gh: { color: '#ffd166', font: (px) => `700 ${px}px "Pixelify Sans", monospace` },
   ms: { color: '#8fb0ff', font: (px) => `${px}px Bungee, sans-serif` },
+  pr: { color: '#ffc93c', font: (px) => `${px * 1.05}px "Lilita One", sans-serif` },
   rw: { color: '#8fe07a', font: (px) => `${px}px Bungee, sans-serif` },
 };
 const PLAIN = { color: '#f1eee4', font: (px: number) => `700 ${px}px "Bricolage Grotesque", sans-serif` };

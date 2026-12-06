@@ -136,6 +136,20 @@ export function drawDecor(g: CanvasRenderingContext2D, phase: Phase, p: Spot, t:
       }
       return;
     }
+    case 'pr': {
+      // a little crowd of pebbles trotting round the planet, sprouts bobbing
+      if (phase === 'surface') return;
+      for (let i = 0; i < 16; i++) {
+        const a = t * 0.0009 + i * 0.16 + Math.floor(i / 8) * 1.1;
+        const m = around(p, a, r * (1.32 + (i % 3) * 0.1), 0.5, 0.15);
+        if (!want(m.behind)) continue;
+        const br = Math.max(1.6, r * 0.075);
+        const hop = Math.abs(Math.sin(t * 0.012 + i)) * br * 0.6;
+        dot(g, m.x, m.y - hop, br, '#e4ddcf', 0.95);
+        dot(g, m.x, m.y - hop - br * 1.05, br * 0.35, '#5cc24f', 0.95);
+      }
+      return;
+    }
     case 'rw': {
       if (phase === 'surface') { nightLights(g, p, t, 8, '#8fe07a', Math.max(2, r * 0.1), 0.6); return; }
       if (phase !== 'front') return;
