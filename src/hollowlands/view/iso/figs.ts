@@ -20,6 +20,7 @@ export const CUSTOM_LOOKS: Record<string, string> = {
   '2c3:98': 'custom/look-5', // Kayloid Bone of Mirerest: short red hair with bangs, overalls (look request 5)
   '2c8:58': 'custom/look-6', // Kade Steelfist of Ashwater: a royal dwarf in heavy gilded plate with a great axe (look request 6)
   '2c7:110': 'custom/look-7', // Swiggity GnobGobbler of Ravenhaven: a bald one-eyed goblin in a top hat and monocle, red shirt, pointed boots (look request 7)
+  '2c7:111': 'custom/look-8', // Snarky Puppy of Ravenhaven: a green slug in a shirt who slides about (look request 8)
 };
 
 /** The custom figure for a colonist of a town, if they have one. */
