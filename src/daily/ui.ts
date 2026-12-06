@@ -3,6 +3,7 @@
 import './daily.css';
 import { isMuted, share, toggleMute, untilNext } from './day';
 import { trioHtml, trioShare, type TrioSlug } from './trio';
+import { iconize } from './icons';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -33,7 +34,7 @@ export function showCard(c: Card): HTMLElement {
   closeCard();
   root = document.createElement('div');
   root.className = 'dcard-wrap';
-  root.innerHTML = `
+  root.innerHTML = iconize(`
     <div class="dcard" role="dialog" aria-modal="true" aria-labelledby="dtitle">
       ${c.kicker ? `<div class="dkick">${esc(c.kicker)}</div>` : ''}
       <h1 id="dtitle">${esc(c.title)}</h1>
@@ -47,7 +48,7 @@ export function showCard(c: Card): HTMLElement {
       ${c.countdown ? `<div class="dfoot">Next puzzle in <b class="dnext">${untilNext()}</b></div>` : ''}
       <div class="dslot"></div>
       ${c.trio ? trioHtml(c.trio.slug, c.trio.day) : ''}
-    </div>`;
+    </div>`);
   document.body.append(root);
   const main = root.querySelector<HTMLButtonElement>('.dmain');
   if (main && c.button) {

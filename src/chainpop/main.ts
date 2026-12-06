@@ -5,6 +5,7 @@ import { blip, buzz, currentDay, dayNum, link, loadDay, saveDay, share, stats } 
 import { beatPct, boardHtml, histHtml, me, nameFormHtml, wireNameForm } from '../daily/online';
 import { markDone } from '../daily/trio';
 import { closeCard, muteButton, showCard } from '../daily/ui';
+import { iconize } from '../daily/icons';
 import {
   type Board, type Bubble, type Line, type Pop, type State, BLAST, BOMB_R, CHARGE, FUSE, GROW, H, TAPS, TAP_R, W,
   bestLine, makeBoard, newState, poppedCount, reach, replay, tapOut,
@@ -143,7 +144,7 @@ const marks = (counts: number[]) => counts.map((n) => `${mark(n)}${n}`).join(' '
 const left = () => TAPS - save.taps.length;
 /** The score, big, with par and what's left under it. */
 function setHud(n: number, line: string) {
-  hud.innerHTML = `<b>${n}</b><span>${line}</span>`;
+  hud.innerHTML = iconize(`<b>${n}</b><span>${line}</span>`);
 }
 function updateHud() {
   const p = par ? `par ${par.score}` : 'working out par…';
@@ -277,7 +278,7 @@ function doTap(x: number, y: number) {
 
 function tapDone(c: number) {
   const n = save.counts[c];
-  tally = { text: `${mark(n)} ${n}`, sub: `tap ${c + 1}${c + 1 < TAPS ? ' · everything swells' : ''}`, life: 1.8 };
+  tally = { text: `+${n}`, sub: `tap ${c + 1}${c + 1 < TAPS ? ' · everything swells' : ''}`, life: 1.8 };
   if (n >= 30) buzz([30, 40, 60]);
   updateHud();
   if (finished(save)) setTimeout(() => void finish(), 1100);
@@ -477,7 +478,7 @@ function playLine(p: Line) {
       startShow(evs, x, y, c, i === p.taps.length - 1);
       onSettle = () => {
         const n = st.counts[c];
-        tally = { text: `${mark(n)} ${n}`, sub: `par tap ${c + 1}`, life: 1.6 };
+        tally = { text: `+${n}`, sub: `par tap ${c + 1}`, life: 1.6 };
         updateHud();
         i++;
         lineTimer = window.setTimeout(next, 900);

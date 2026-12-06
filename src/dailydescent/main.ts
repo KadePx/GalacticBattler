@@ -11,6 +11,7 @@ import {
   act, blessChance, has, branches, chestTrap, fightAvg, legal, lootOf, makeDungeon, over, replay, roomOf, score, searchChance, sneakChance, worth,
 } from './sim';
 import { KIND_ICON, KIND_NAME, chanceWord, deathWord, describe, itemHere, line, shrineMood, situationText, threatWord, woundWord } from './text';
+import { iconize } from '../daily/icons';
 
 const GAME = 'daily-descent';
 const LAUNCH = '2026-12-04'; // puzzle #1 (UTC day)
@@ -40,7 +41,7 @@ const marks = () => [...run.s.marks].map((m) => MARK[m] ?? '').join('') + (run.s
 function roomAt(ev: Ev): Room { return dg.rooms[ev.depth][ev.door]; }
 
 function wareName(id: string) {
-  if (id === 'potion') return '🧪 Potion';
+  if (id === 'potion') return 'Healing potion';
   if (id === 'item') return `${boss.item} ${cap(boss.itemName)}`;
   return `${RELICS[id].icon} ${RELICS[id].name}`;
 }
@@ -278,9 +279,9 @@ function logHtml(): string {
 
 function updateHud() {
   const s = run.s;
-  hud.innerHTML = over(s)
+  hud.innerHTML = iconize(over(s)
     ? `<b>${score(s)} pts</b><span>${s.phase === 'dead' ? '💀 fell' : s.boss ? '👑 boss slain' : 'climbed out'}</span>`
-    : `<b>Room ${s.depth + 1}</b><span>of ${ROOMS}${s.phase === 'door' ? ' · cleared' : ''} · ${worth(s)} pts</span>`;
+    : `<b>Room ${s.depth + 1}</b><span>of ${ROOMS}${s.phase === 'door' ? ' · cleared' : ''} · ${worth(s)} pts</span>`);
 }
 
 /** Before the first step: who waits at the bottom, and how the run is scored. */
@@ -294,7 +295,7 @@ function briefHtml(): string {
 
 let shownPct = (run.s.hp / run.s.maxHp) * 100;
 function render(fresh = '', cls = '') {
-  host.innerHTML = `<div class="dd">${statsHtml()}<div class="dd-cols"><div>${briefHtml()}${roomHtml(fresh, cls)}${logHtml()}</div>${mapHtml()}</div></div>`;
+  host.innerHTML = iconize(`<div class="dd">${statsHtml()}<div class="dd-cols"><div>${briefHtml()}${roomHtml(fresh, cls)}${logHtml()}</div>${mapHtml()}</div></div>`);
   // the health bar drains from where it was
   const bar = host.querySelector<HTMLElement>('.dd-hp i');
   const pct = Math.max(0, Math.min(100, (run.s.hp / run.s.maxHp) * 100));
@@ -310,7 +311,7 @@ function render(fresh = '', cls = '') {
 function floater(text: string, kind: string) {
   const el = document.createElement('div');
   el.className = 'dd-float ' + kind;
-  el.textContent = text;
+  el.innerHTML = iconize(esc(text));
   host.querySelector('.dd-top')?.append(el);
   setTimeout(() => el.remove(), 1300);
 }

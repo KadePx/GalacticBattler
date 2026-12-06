@@ -1,0 +1,35 @@
+/* The daily games' drawn icons (./icons.ts): 1em square, sitting on the text's baseline. */
+.ic { display: inline-block; width: 1.05em; height: 1.05em; vertical-align: -0.17em; flex: none; overflow: visible; }
+.ic-heart { color: #ff5468; }
+.ic-coin { color: #f5c542; }
+.ic-sword { color: #d9dde8; }
+.ic-shield { color: #8fb3ff; }
+.ic-flask { color: #6fe39a; }
+.ic-skull { color: #efe6d6; }
+.ic-crown { color: #ffd34d; }
+.ic-exit { color: #9ee6ff; }
+.ic-sun { color: #ffcf6e; }
+.ic-check { color: #7ee0a0; }
+.ic-flame { color: #ff8a3d; }
+.ic-star { color: #ffe27a; }
+.ic-spark { color: #8fdcff; }
+.ic-burst { color: #ff5fa2; }
+.ic-puff { color: #a99db8; }
+.ic-planet, .ic-og { color: #8fdcff; }
+.ic-door, .ic-dd { color: #f0b45a; }
+.ic-boomerang { color: #ffb27a; }
+.ic-target { color: #ff7a7a; }
+.ic-swirl { color: #b89bff; }
+.ic-chest { color: #e0a35a; }
+.ic-trap { color: #c9c2b4; }
+.ic-drop { color: #6cc6ff; }
+.ic-shrine { color: #ecd9a4; }
+.ic-bag { color: #c99bff; }
+.ic-dot, .ic-square { width: 0.85em; height: 0.85em; vertical-align: -0.08em; }
+.ic-gold { color: #ffd34d; }
+.ic-silver { color: #cfd6e6; }
+.ic-bronze { color: #d9925a; }
+.ic-under { color: #3ddc84; }
+.ic-par { color: #e9f1ff; }
+.ic-over { color: #ff9f43; }
+.ic-bad { color: #ff5b5b; }
