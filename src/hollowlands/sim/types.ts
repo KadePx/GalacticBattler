@@ -262,6 +262,12 @@ export interface Pawn {
   boonT?: number;
   /** the quest their player set them on: [which, where the count stood at the start, the tick it lapses] */
   quest?: [string, number, number];
+  /**
+   * a player's colonist on the thief's path (sim/thief.ts): clean jobs, heat 0..100, the day of their last job (-1: none),
+   * lying low until this day (-1: not), times convicted while on the path. Every field is always set, so the order
+   * of the keys never changes and two copies of a colony fingerprint the same.
+   */
+  thf?: { ok: number; h: number; at: number; lo: number; n: number };
   /** skills they have mastered (level 12+), in the order earned */
   mastered?: number[];
   /** the trade the player asked for (a profession key) */

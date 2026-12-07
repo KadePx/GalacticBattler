@@ -190,7 +190,7 @@ export const WEIGHT: Record<string, number> = {
   brawl: 2, break: 2, tantrum: 2, friends: 2, rivals: 2, reconciled: 2, masterwork: 2, inspired: 2, convert: 2, adult: 2, left: 3, funeral: 2,
   built: 1, stonework: 2, plan: 0, trade: 1, harvest: 1, hunt: 1, frost: 1, mock: 2, defend: 2, refused: 2, wedding_set: 1, wedding_off: 2, feast: 2,
   ruler: 3, election: 3, usurped: 3, regent: 2, regency_ends: 2, house_ends: 3, house_founded: 3, duel: 3, challenge: 3, coup: 3, plot_failed: 3, title: 2, raised: 2, law: 2,
-  theft: 2, theft_hushed: 1, accused: 2, trial_set: 1, trial: 3, murder: 3, attack: 3, sermon: 1, saint: 3,
+  theft: 2, theft_hushed: 1, lifted: 2, accused: 2, trial_set: 1, trial: 3, murder: 3, attack: 3, sermon: 1, saint: 3,
   raid: 3, allclear: 1, alarm: 2, rout: 2, slew: 2, looted: 3, seized: 3, rescued: 3, hero: 3, maimed: 3, sick: 2, recovered: 1, outbreak: 3, drunkard: 2,
   settlers: 3, founded: 3, news: 2,
   odd_goat: 3, odd_ring: 3, odd_raven: 3, odd_ogre: 3, odd_ghost: 3, odd_mushroom: 3, odd_coat: 3, odd_oath: 3, odd_bones: 2, odd_cat: 2, odd_weep: 2,
@@ -379,8 +379,9 @@ export function evText(c: Colony, e: Ev): string {
     case 'title': return `${b} has named ${a} ${e.s}.`;
     case 'raised': return `${a} is now counted among the colony's ${e.n === 4 ? 'notables' : 'betters'}.`;
     case 'law': return e.s === 'ration_on' ? 'The stores are low: food is rationed from today.' : 'Rationing has ended.';
-    case 'theft': return `${b} caught ${a} stealing ${e.s === 'food' ? 'food' : e.s === 'ale' ? 'ale' : 'from the stores'}.`;
+    case 'theft': return e.s === 'purse' ? `${b} caught ${a} with a hand in someone's purse.` : `${b} caught ${a} stealing ${e.s === 'food' ? 'food' : e.s === 'ale' ? 'ale' : 'from the stores'}.`;
     case 'theft_hushed': return `${b} saw ${a} stealing and said nothing.`;
+    case 'lifted': return `Someone lifted ${a}'s purse: ${e.n ?? 'a few'} silver gone, and nobody saw who.`;
     case 'accused': return `${a} has accused ${b} of ${CRIME[e.s ?? ''] ?? 'a crime'}.`;
     case 'trial_set': return `${a} will stand trial for ${CRIME[e.s ?? ''] ?? 'a crime'} at noon.`;
     case 'trial': return `${full(c, e.a)} was tried for ${CRIME[e.s ?? ''] ?? 'a crime'} and ${SENTENCE[e.n ?? 0] ?? 'judged'}.`;

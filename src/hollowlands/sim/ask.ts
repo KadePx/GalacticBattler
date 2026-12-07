@@ -17,7 +17,7 @@ export interface AskDef { k: string; title: string; text: string; opts: [string,
 /** {o} in the text is the other person's name. */
 export const ASKS: Record<string, AskDef> = {
   propose: { k: 'propose', title: 'A proposal', text: '{o} has asked for their hand in marriage.', opts: [['yes', 'Say yes'], ['no', 'Refuse']] },
-  report: { k: 'report', title: 'Caught in the act', text: 'They saw {o} stealing from the stores. Nobody else did.', opts: [['report', 'Turn them in'], ['hush', 'Say nothing'], ['blackmail', 'Make them pay for silence']] },
+  report: { k: 'report', title: 'Caught in the act', text: 'They caught {o} stealing. Nobody else saw.', opts: [['report', 'Turn them in'], ['hush', 'Say nothing'], ['blackmail', 'Make them pay for silence']] },
   plot: { k: 'plot', title: 'A quiet word', text: '{o} says the ruler has to go, and asks if they are in.', opts: [['join', 'Join the plot'], ['no', 'Want no part of it'], ['warn', 'Warn the ruler']] },
   cult: { k: 'cult', title: 'After dark', text: '{o} speaks of the Hollow Mother, who fills what is empty, and asks them to come and see.', opts: [['join', 'Go with them'], ['no', 'Refuse'], ['report', 'Tell the ruler']] },
   venture: { k: 'venture', title: 'Talk of an expedition', text: 'A party is to be sent out beyond the colony\'s land to search an old place for what it holds. It is days away and not safe, though they would be brought home alive.', opts: [['go', 'Step forward'], ['no', 'Stay home']] },

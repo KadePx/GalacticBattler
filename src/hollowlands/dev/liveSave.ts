@@ -13,7 +13,7 @@ declare const process: { argv: string[]; exit(code: number): never };
 declare const Buffer: { from(b: ArrayBuffer): { toString(enc: string): string } };
 const DAYS = Number(process.argv[2]) || 30;
 const BASE = 'https://itskade.space/api/hl/';
-const NEW_ON_DAY_ONE = new Set(['petask', 'petgot', 'petnamed', 'petplay', 'petdied', 'petsaved', 'pettaken', 'catcame']);
+const NEW_ON_DAY_ONE = new Set(['petask', 'petgot', 'petnamed', 'petplay', 'petdied', 'petsaved', 'pettaken', 'catcame', 'lifted']);
 
 async function snap(id: string): Promise<Colony> {
   const r = await fetch(`${BASE}c/${id}/snapshot`, { headers: { 'user-agent': 'hl-live-save-probe' } });

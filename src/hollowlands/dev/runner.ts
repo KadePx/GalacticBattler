@@ -276,7 +276,7 @@ function many(): void {
 async function golden(update: boolean): Promise<void> {
   const fs = await fsMod();
   const path = 'src/hollowlands/dev/golden.json';
-  const run = (): { hash: string; mid: string; exp: string; nb: string; pet: string } => {
+  const run = (): { hash: string; mid: string; exp: string; nb: string; pet: string; thf: string } => {
     const c = createColony({ seed: 7, pop: 16 });
     for (let k = 0; k < TICKS_PER_DAY * 45; k++) step(c);
     // save and load half way: a restored colony must carry on exactly the same
@@ -290,7 +290,7 @@ async function golden(update: boolean): Promise<void> {
     }
     const a = colonyHash(c);
     copies.forEach((x, n) => { const b = colonyHash(x); if (a !== b) { console.error(`FAIL: reloaded copy ${n} drifted (${a} vs ${b})`); process.exit(1); } });
-    return { hash: a, mid, exp: expCase(), nb: neighCase(), pet: petCase() };
+    return { hash: a, mid, exp: expCase(), nb: neighCase(), pet: petCase(), thf: thiefCase() };
   };
   // a second case that reaches an expedition: a town of 50, a party called on day 21, and reload
   // copies taken while it musters, while it is away and as it comes home
@@ -390,6 +390,45 @@ async function golden(update: boolean): Promise<void> {
     copies.forEach((x, n) => { const b = colonyHash(x); if (a !== b) { console.error(`FAIL: pets case, reloaded copy ${n} drifted (${a} vs ${b})`); process.exit(1); } });
     return a;
   }
+  // a fifth case for the thief's path: two players' colonists take to the shadows, one lifts a purse most days
+  // (from whoever looks well-off, and now and then from someone in particular), lies low, is seen and, with luck,
+  // tried; the other goes straight. Reload copies all the way.
+  function thiefCase(): string {
+    const c = createColony({ seed: 23, pop: 50 });
+    for (let k = 0; k < TICKS_PER_DAY * 12; k++) step(c);
+    while (c.tick % TICKS_PER_DAY !== 30) step(c);
+    const fail = (why: string): never => { console.error('FAIL: the golden thief case: ' + why); return process.exit(1); };
+    const grown = c.pawns.filter((p) => stage(c, p) === STAGE.ADULT && !p.thrall && p.prof !== 'guard');
+    const [one, two, three, four, five, six] = grown;
+    const copies: Colony[] = [];
+    const all = (f: (x: Colony) => void): void => { for (const x of [c, ...copies]) f(x); };
+    const by = (x: Colony, id: number): (typeof c.pawns)[number] | undefined => x.pawns.find((p) => p.id === id);
+    // six players here, so two may walk the path at once and a third may not
+    all((x) => { for (const [id, who] of [[one.id, 'ta'], [two.id, 'tb'], [three.id, 'tc'], [four.id, 'td'], [five.id, 'te'], [six.id, 'tf']] as const) { const p = by(x, id)!; p.owner = who; fillPaint(p.look, p.id); grantResolve(x, p); } });
+    const send = (owner: string, kind: string, o = 0): void => all((x) => { x.inq.push({ t: x.tick + 1, k: 'nudge', owner, kind, o, v: 0 }); });
+    send('ta', 'shadow'); send('tb', 'shadow'); send('tc', 'shadow');
+    const marks = new Set([3, 300, 900, 1700, 2600, 3900]);
+    let seenOn = false;
+    for (let k = 0; k < TICKS_PER_DAY * 22; k++) {
+      step(c);
+      for (const x of copies) step(x);
+      if (marks.has(k)) copies.push(deserialize(serialize(c)));
+      const day = Math.floor(k / TICKS_PER_DAY);
+      if (k % TICKS_PER_DAY === 90 + (day % 5) * 30) send('ta', 'lift', day % 4 === 3 ? five.id : 0);
+      if (k === TICKS_PER_DAY * 9 + 10) send('ta', 'lowlie');
+      if (k === TICKS_PER_DAY * 4) send('tb', 'straight');
+      if (by(c, one.id)?.know.some((f) => c.facts.find((x) => x.id === f && x.k === 'theft' && x.s === 'purse' && c.pawns.some((o) => o !== by(c, one.id) && o.know.includes(f))))) seenOn = true;
+    }
+    const me = by(c, one.id);
+    if (!me?.thf && !c.log.some((e) => e.k === 'trial' && e.a === one.id)) fail('the thief left the path without being tried');
+    if (by(c, two.id)?.thf) fail('going straight did not take');
+    if (by(c, three.id)?.thf) fail('a third thief got in past the cap');
+    if (!c.log.some((e) => e.k === 'lifted')) fail('no purse was ever lifted');
+    if (!seenOn) fail('in about twenty jobs nobody ever saw the thief');
+    const a = colonyHash(c);
+    copies.forEach((x, n) => { const b = colonyHash(x); if (a !== b) { console.error(`FAIL: thief case, reloaded copy ${n} drifted (${a} vs ${b})`); process.exit(1); } });
+    return a;
+  }
   // the sim's table of pictured footprints must match art.json, and a change to it is a sim change
   const fitPath = 'src/hollowlands/sim/data/artfit.ts';
   if (fs.existsSync('art/hollow-lands/art.json') && !sameText(fs.readFileSync(fitPath, 'utf8'), artFitSource(fs.readFileSync('art/hollow-lands/art.json', 'utf8')))) {
@@ -399,19 +438,20 @@ async function golden(update: boolean): Promise<void> {
   const art = artFitHash(ART_FIT);
   const one = run();
   const two = run();
-  if (one.hash !== two.hash || one.exp !== two.exp || one.nb !== two.nb || one.pet !== two.pet) { console.error(`FAIL: two identical runs differ (${one.hash}/${one.exp}/${one.nb}/${one.pet} vs ${two.hash}/${two.exp}/${two.nb}/${two.pet})`); process.exit(1); }
+  if (one.hash !== two.hash || one.exp !== two.exp || one.nb !== two.nb || one.pet !== two.pet || one.thf !== two.thf) { console.error(`FAIL: two identical runs differ (${one.hash}/${one.exp}/${one.nb}/${one.pet}/${one.thf} vs ${two.hash}/${two.exp}/${two.nb}/${two.pet}/${two.thf})`); process.exit(1); }
   if (update || !fs.existsSync(path)) {
     fs.writeFileSync(path, JSON.stringify({ ...one, art }, null, 2) + '\n');
-    console.log(`golden updated: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb}, pets case ${one.pet}, picture table ${art})`);
+    console.log(`golden updated: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb}, pets case ${one.pet}, thief case ${one.thf}, picture table ${art})`);
     return;
   }
-  const want = JSON.parse(fs.readFileSync(path, 'utf8')) as { hash: string; exp?: string; nb?: string; pet?: string; art?: string };
+  const want = JSON.parse(fs.readFileSync(path, 'utf8')) as { hash: string; exp?: string; nb?: string; pet?: string; thf?: string; art?: string };
   if (want.art !== art) { console.error(`FAIL: the sim's picture table (artfit.ts) changed (${want.art} -> ${art}). That moves new buildings: bump SIM_V and, if intended, run with --update.`); process.exit(1); }
+  if (want.thf !== one.thf) { console.error(`FAIL: golden thief hash changed (${want.thf} -> ${one.thf}). If the sim change is intended, run with --update.`); process.exit(1); }
   if (want.pet !== one.pet) { console.error(`FAIL: golden pets hash changed (${want.pet} -> ${one.pet}). If the sim change is intended, run with --update.`); process.exit(1); }
   if (want.nb !== one.nb) { console.error(`FAIL: golden neighbours hash changed (${want.nb} -> ${one.nb}). If the sim change is intended, run with --update.`); process.exit(1); }
   if (want.exp !== one.exp) { console.error(`FAIL: golden expedition hash changed (${want.exp} -> ${one.exp}). If the sim change is intended, run with --update.`); process.exit(1); }
   if (want.hash !== one.hash) { console.error(`FAIL: golden hash changed (${want.hash} -> ${one.hash}). If the sim change is intended, run with --update.`); process.exit(1); }
-  console.log(`golden ok: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb}, pets case ${one.pet}, picture table ${art})`);
+  console.log(`golden ok: ${one.hash} (expedition case ${one.exp}, neighbours case ${one.nb}, pets case ${one.pet}, thief case ${one.thf}, picture table ${art})`);
 }
 
 async function size(): Promise<void> {

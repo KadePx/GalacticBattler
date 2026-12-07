@@ -485,6 +485,10 @@ export const TH_LIST: ThDef[] = [
   h('d_unhorsed', 'Unhorsed in front of everyone', -3, DAY * 4),
   h('d_royalwed', 'Feasted at a wedding of two houses', 6, DAY * 6),
   h('d_kinwed', '{o} has married well, far from home', 4, DAY * 10),
+  // the thief's path (sim/thief.ts)
+  h('gotaway', 'Got away with it', 4, DAY),
+  h('nearlycaught', 'A hand on my arm', -4, DAY * 2),
+  h('pickpocketed', 'Had my purse lifted', -5, DAY * 3),
 ];
 
 export const TH: Record<string, ThDef> = Object.fromEntries(TH_LIST.map((x) => [x.k, x]));
