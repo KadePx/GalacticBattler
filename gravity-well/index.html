@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0a0a1c" />
+    <title>Gravity Well – A Daily Word Puzzle, Free in Your Browser</title>
+    <meta name="description" content="Gravity Well is a free daily word puzzle. Spell words through touching letters, watch the rest fall, and empty the well in as few words as you can." />
+    <link rel="canonical" href="https://itskade.space/gravity-well/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="itskade.space" />
+    <meta property="og:url" content="https://itskade.space/gravity-well/" />
+    <meta property="og:title" content="Gravity Well – A Daily Word Puzzle" />
+    <meta property="og:description" content="Spell words through touching letters, watch the rest fall, and empty the well in as few words as you can." />
+    <meta property="og:image" content="https://itskade.space/thumbs/gravity-well.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700;800&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --void: #0a0a1c; --wall: #18163a; --stone: #ece6ff; --stone-ink: #1d1446;
+        --ink: #f1eefc; --dim: #9d98c4; --accent: #7df9ff; --pull: #9b6bff; --good: #ffcf6e; --bad: #ff7d8a;
+        --display: Sora, system-ui, sans-serif; --display-weight: 800; --display-track: -0.02em;
+        --card: rgba(20, 17, 46, 0.97); --card-edge: rgba(155, 107, 255, 0.35); --card-radius: 22px; --btn-radius: 999px;
+      }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; height: 100%; overflow: hidden; color: var(--ink); font: 15px/1.4 system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+      body {
+        background: radial-gradient(ellipse 70% 55% at 50% 100%, rgba(155, 107, 255, 0.28), transparent 70%), var(--void);
+        display: grid; grid-template-rows: auto 1fr auto; height: 100dvh;
+        padding: max(10px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+      }
+
+      /* top: the name and the running score, between the home and sound buttons */
+      header { text-align: center; padding: 0 52px; }
+      h1 { margin: 2px 0 0; font: 800 20px/1.1 var(--display); letter-spacing: -0.02em; }
+      h1 small { color: var(--dim); font-weight: 500; font-size: 14px; letter-spacing: 0; }
+      #tally { display: flex; justify-content: center; gap: 18px; margin-top: 8px; color: var(--dim); font-size: 13px; }
+      #tally b { display: block; color: var(--ink); font: 700 22px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+      #tally .par b { color: var(--good); }
+
+      /* the well: a tall shaft that narrows into the pull at the bottom */
+      main { display: grid; place-items: center; min-height: 0; padding: 10px 0; }
+      #well {
+        --s: 56px; position: relative; width: calc(var(--s) * 5 + 16px); height: calc(var(--s) * 8 + 16px);
+        padding: 8px; border-radius: 18px 18px 40px 40px; touch-action: none;
+        background: linear-gradient(180deg, rgba(24, 22, 58, 0.35), var(--wall) 70%, #241a52);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 -40px 60px -30px rgba(155, 107, 255, 0.55), 0 30px 80px -40px #000;
+      }
+      .t {
+        position: absolute; left: 8px; bottom: 8px; width: var(--s); height: var(--s); padding: 3px;
+        transition: transform 0.38s cubic-bezier(0.5, 0, 0.6, 1.35), opacity 0.3s;
+      }
+      .t i {
+        display: grid; place-items: center; width: 100%; height: 100%; border-radius: 12px; font-style: normal;
+        background: linear-gradient(160deg, #fff, var(--stone) 55%, #cfc4f5); color: var(--stone-ink);
+        font: 800 calc(var(--s) * 0.46) / 1 var(--display); text-transform: uppercase;
+        box-shadow: inset 0 -3px 0 rgba(29, 20, 70, 0.18), 0 2px 0 rgba(0, 0, 0, 0.35);
+        transition: background 0.12s, transform 0.12s, box-shadow 0.12s;
+      }
+      .t.on i { background: var(--accent); box-shadow: 0 0 18px rgba(125, 249, 255, 0.7); transform: scale(1.06); }
+      .t.on.ok i { background: var(--good); box-shadow: 0 0 18px rgba(255, 207, 110, 0.7); }
+      .t.gone { opacity: 0; transition: transform 0.45s cubic-bezier(0.6, 0, 1, 0.6), opacity 0.45s; }
+      .t.gone i { transform: scale(0.2) rotate(140deg); transition: transform 0.45s ease-in; }
+      #well.shake { animation: shake 0.3s; }
+      @keyframes shake { 25% { translate: -6px 0; } 75% { translate: 6px 0; } }
+      #trail { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+      #trail polyline { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; opacity: 0.5; }
+
+      /* bottom: the word being traced and what you can do */
+      footer { display: grid; justify-items: center; gap: 10px; }
+      #word { height: 34px; font: 800 28px/34px var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+      #word.ok { color: var(--good); }
+      #word.bad { color: var(--bad); font: 600 15px/34px system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+      #word.hint { font: 500 14px/34px system-ui, sans-serif; letter-spacing: 0; text-transform: none; color: var(--dim); }
+      #bar { display: flex; gap: 8px; }
+      #bar button {
+        font: 700 15px var(--display); padding: 11px 20px; border-radius: 999px; border: 0; cursor: pointer;
+        background: rgba(255, 255, 255, 0.1); color: var(--ink);
+      }
+      #bar button.main { background: var(--accent); color: var(--void); }
+      #bar button { white-space: nowrap; }
+      @media (max-width: 400px) { #bar button { padding: 11px 15px; font-size: 14px; } }
+      #bar button:disabled { opacity: 0.35; cursor: default; }
+      #bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .dcard .rules { text-align: left; margin: 4px 0 0; padding-left: 1.2em; }
+      .dcard .rules li { margin-bottom: 6px; }
+
+      @media (prefers-reduced-motion: reduce) { .t, .t i, .t.gone, .t.gone i { transition: none; } #well.shake { animation: none; } }
+    </style>
+    <link rel="stylesheet" href="/src/shared/home-link.css" />
+  </head>
+  <body>
+    <a class="kade-home" href="/" title="Back to all games on itskade.space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.4l5.8 5.2M3.9 6.3V13.6h3.2V9.8h1.8v3.8h3.2V6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>itskade.space</span></a>
+    <header>
+      <h1>Gravity Well <small id="num"></small></h1>
+      <div id="tally">
+        <div>Words<b id="nwords">0</b></div>
+        <div>Letters left<b id="nleft">40</b></div>
+        <div class="par">Par<b id="npar">…</b></div>
+      </div>
+    </header>
+    <main><div id="well" role="application" aria-label="The well of letters"><svg id="trail"><polyline points="" /></svg></div></main>
+    <footer>
+      <div id="word" class="hint" aria-live="polite">Filling the well…</div>
+      <div id="bar">
+        <button id="undo" disabled>Undo</button>
+        <button id="quit" disabled>End here</button>
+        <button id="drop" class="main" disabled>Drop word</button>
+      </div>
+    </footer>
+    <script type="module" src="/src/gravitywell/main.ts"></script>
+  </body>
+</html>

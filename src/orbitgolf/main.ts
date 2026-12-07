@@ -104,6 +104,7 @@ async function loadTrails() {
 // ---------- canvas and camera ----------
 const host = document.getElementById('game')!;
 const hud = document.getElementById('score')!;
+const twistEl = document.getElementById('twist')!;
 const cv = document.createElement('canvas');
 host.append(cv);
 const ctx = cv.getContext('2d')!;
@@ -119,7 +120,7 @@ function resize() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // Room for the HUD above the field and a strip of hint text below it, so the tee ball never sits on the
   // bottom edge under the hints.
-  const top = 52, bottom = 40;
+  const top = 66, bottom = 40;
   s = Math.min((sw - 16) / W, (sh - top - bottom) / H);
   ox = (sw - W * s) / 2;
   oy = top + (sh - top - bottom - H * s) / 2;
@@ -192,23 +193,35 @@ const isAce = (i: number) => save.shots[i]?.length === 1 && save.holes[i] === 1;
 const holeMark = (n: number, par: number, ace: boolean) => (ace ? '🌟' : n < par ? '🟢' : n === par ? '⚪' : n === par + 1 ? '🟠' : '🔴');
 const roundTotal = () => save.holes.reduce((a, b) => a + b, 0);
 
+/** The scorecard across the top: one disc per hole, coloured by how it went, the one you're on ringed. */
+const markClass = (n: number, par: number, ace: boolean) => (ace ? 'ace' : n < par ? 'under' : n === par ? 'par' : n === par + 1 ? 'over' : 'bad');
+function cardHtml(on: number) {
+  return holes.map((h, i) => {
+    const n = save.holes[i];
+    if (n !== undefined) return `<i class="${markClass(n, h.par, isAce(i))}${i === on ? ' on' : ''}" title="Hole ${i + 1}: ${holeName(n, h.par, isAce(i))}">${n}</i>`;
+    return `<i class="${i === on ? 'on' : ''}" title="Hole ${i + 1}, par ${h.par}">${i + 1}</i>`;
+  }).join('');
+}
+function setHud(on: number, line: string) {
+  hud.innerHTML = `<div class="og-card" aria-label="Scorecard">${cardHtml(on)}</div><div class="og-line">${line}</div>`;
+}
 function updateHud() {
   if ((phase === 'swarm' || phase === 'view') && swarm) {
     const them = others.filter((t) => t.holes[swarm!.hole]);
     const avg = them.length ? them.reduce((a, t) => a + t.holes[swarm!.hole].strokes, 0) / them.length : 0;
-    hud.textContent = them.length
-      ? `Hole ${swarm.hole + 1} · ${them.length} other${them.length === 1 ? '' : 's'} · avg ${avg.toFixed(1)}`
-      : `Hole ${swarm.hole + 1} · your shots`;
+    setHud(swarm.hole, them.length
+      ? `Hole ${swarm.hole + 1} · ${them.length} other${them.length === 1 ? '' : 's'} · average ${avg.toFixed(1)}`
+      : `Hole ${swarm.hole + 1} · your shots`);
     return;
   }
-  if (phase === 'done' || (phase === 'intro' && finished(save))) {
+  if (phase === 'done' || finished(save)) {
     const t = roundTotal();
-    hud.textContent = `#${num} · ${t} (${vsPar(t - totalPar)})`;
+    setHud(-1, `${t} strokes · ${vsPar(t - totalPar)}`);
     return;
   }
   const i = Math.min(save.holes.length, HOLES - 1);
   const so = save.holes.length ? ` · ${vsPar(roundTotal() - holes.slice(0, save.holes.length).reduce((a, h) => a + h.par, 0))}` : '';
-  hud.textContent = `Hole ${i + 1}/${HOLES} · Par ${holes[i].par} · Shot ${strokes + 1}${hs.star ? ' · ★' : ''}${so}`;
+  setHud(i, `Par ${holes[i].par} · shot ${strokes + 1}${hs.star ? ' · ★' : ''}${so}`);
 }
 
 // ---------- sounds and sparks ----------
@@ -296,6 +309,7 @@ function shoot(dx: number, dy: number) {
   (save.shots[hi] ??= []).push([dx, dy]); // already quantized: exactly what the server will replay
   saveDay(GAME, day, save);
   phase = 'fly';
+  twistEl.classList.add('gone');
   sfx.shoot(Math.min(1, Math.hypot(dx, dy) / MAX_DRAG));
   updateHud();
 }
@@ -852,7 +866,7 @@ function frame(now: number, dt: number) {
       ctx.fillStyle = c.color;
       ctx.shadowColor = c.big ? c.color : 'transparent';
       ctx.shadowBlur = c.big ? 18 : 0;
-      ctx.font = `800 ${c.big ? Math.min(46, sw / 9) : 32}px system-ui, sans-serif`;
+      ctx.font = `800 ${c.big ? Math.min(46, sw / 9) : 32}px Syne, system-ui, sans-serif`;
       ctx.fillText(c.text, 0, 0);
       ctx.shadowBlur = 0;
       if (c.sub) {
@@ -944,18 +958,15 @@ if (finished(save)) {
   ball.x = hole.cup.x; ball.y = hole.cup.y;
   finish();
 } else {
+  // Straight into play: today's twist sits under the scorecard until the first ball flies.
   placeBall();
   const resuming = save.holes.length > 0 || strokes > 0;
   touched = resuming;
-  const twistLine = `<p><b>${twist.name}:</b> ${twist.blurb}</p>`;
-  showCard({
-    kicker: `Orbit Golf #${num}`,
-    title: resuming ? 'Welcome back' : 'Bend it into the wormhole',
-    html: resuming
-      ? `<p>You are on hole <b>${save.holes.length + 1}</b> of ${HOLES}.</p>${twistLine}`
-      : `<p>Drag back, let go. Par <b>${totalPar}</b> today.</p>${twistLine}`,
-    button: { label: resuming ? 'Keep playing' : 'Tee off', onClick: () => { closeCard(); phase = 'aim'; updateHud(); blip(440, 0.08); } },
-  });
+  phase = 'aim';
+  twistEl.innerHTML = `<b>${twist.name}</b> ${twist.blurb}`;
+  twistEl.hidden = false;
+  if (resuming) twistEl.classList.add('gone');
+  say(`Hole ${save.holes.length + 1}`, `Par ${hole.par}`);
 }
 updateHud();
 requestAnimationFrame(loop);

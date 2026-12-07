@@ -1,6 +1,7 @@
 <!doctype html>
-<!-- Dev-only thumbnail stage (npm run thumbs): today's game(s) in iframes started past the intro card,
-     plus a title strip. Headless Chrome screenshots this page at 1280x720. -->
+<!-- Dev-only thumbnail stage (npm run thumbs): today's game(s) in iframes, with the game's own HUD hidden.
+     One game: the bare game, like every other homepage tile (the tile has the name and the live chip).
+     Several (the daily hub): a title strip too. Headless Chrome screenshots this page at 1280x720. -->
 <html><head><meta charset="utf-8" />
 <style>
   html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: #0b0c12; font-family: system-ui, "Segoe UI", sans-serif; }
@@ -27,6 +28,7 @@
   document.body.style.setProperty('--accent', q.get('accent') || '#7cc4ff');
   const row = document.getElementById('row');
   if (games.length > 1) row.classList.add('three');
+  else document.querySelectorAll('.title, .site').forEach((e) => e.remove());
   // Play a moment so the picture has action: a shot in flight, a chain going off.
   function act(f, a) {
     const c = f.contentDocument.querySelector('#game canvas') || f.contentDocument.querySelector('canvas');
@@ -47,7 +49,7 @@
       // start each game and hide its top bar so the game itself shows
       // start the game (Tee off / Start / Descend), then hide the top bar
       setTimeout(() => f.contentDocument?.querySelector('.dcard .dmain')?.click(), 300);
-      const hide = () => f.contentDocument?.querySelectorAll('.hud').forEach((e) => (e.style.display = 'none'));
+      const hide = () => f.contentDocument?.querySelectorAll('.hud, #score, #twist, #rule, .kade-home, .dmute').forEach((e) => (e.style.display = 'none'));
       hide(); setInterval(hide, 200);
       if (q.has('act')) q.get('act').split(';').forEach((a, i) => setTimeout(() => act(f, a), 1200 + i * 2500));
     };

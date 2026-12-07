@@ -17,7 +17,7 @@ html, body { overflow: auto !important; user-select: auto !important; -webkit-us
 #hub .text { flex: 1; min-width: 0; }
 #hub h2 { margin: 0 0 2px; font-size: 18px; }
 #hub .text p { margin: 0; color: var(--dim); font-size: 14px; }
-#hub pre { margin: 2px 0 0; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--dim); white-space: pre-wrap; }
+#hub .res { margin: 2px 0 0; font-size: 14px; line-height: 1.45; color: var(--dim); white-space: pre-line; }
 #hub .go { color: var(--accent); font-weight: 700; white-space: nowrap; }
 #hub .shareall { display: block; width: 100%; margin-top: 14px; font: inherit; font-weight: 700; font-size: 15px; padding: 12px; border: 0; border-radius: 12px; background: var(--accent); color: #0b0c12; cursor: pointer; }
 #hub .pasts { margin-top: 28px; }

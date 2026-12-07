@@ -2,6 +2,7 @@
 import './hub.css';
 import { currentDay, dayKey, dayNum, share, untilNext } from '../daily/day';
 import { DAILY_LAUNCH, TRIO, trioDone, trioShare, trioStreak } from '../daily/trio';
+import { iconize } from '../daily/icons';
 
 const BLURB: Record<string, string> = {
   'orbit-golf': 'Five holes. Bend the ball around planets into the wormhole.',
@@ -28,7 +29,7 @@ function render() {
     const dd = trioDone(d);
     past.push(`<a class="past" href="/daily/?day=${d}"><span>#${dayNum(d, DAILY_LAUNCH)}</span><span>${TRIO.map((g) => (dd[g.slug] ? g.icon : '·')).join(' ')}</span></a>`);
   }
-  hub.innerHTML = `
+  hub.innerHTML = iconize(`
     <header>
       <div class="kick">Daily #${num}${day === today ? '' : ` · ${day}`}</div>
       <h1>Today's three</h1>
@@ -40,13 +41,13 @@ function render() {
         const r = done[g.slug];
         return `<a class="card ${r ? 'done' : ''}" href="/${g.slug}/${q}">
           <div class="icon">${g.icon}</div>
-          <div class="text"><h2>${g.name}</h2>${r ? `<pre>${esc(r)}</pre>` : `<p>${BLURB[g.slug]}</p>`}</div>
-          <div class="go">${r ? '✓' : 'Play →'}</div>
+          <div class="text"><h2>${g.name}</h2>${r ? `<p class="res">${esc(r)}</p>` : `<p>${BLURB[g.slug]}</p>`}</div>
+          <div class="go">${r ? '✓' : 'Play'}</div>
         </a>`;
       }).join('')}
     </section>
     ${all ? '<button class="shareall">Share all three</button>' : ''}
-    ${past.length ? `<section class="pasts"><h3>Past puzzles</h3>${past.join('')}</section>` : ''}`;
+    ${past.length ? `<section class="pasts"><h3>Past puzzles</h3>${past.join('')}</section>` : ''}`);
   const b = hub.querySelector<HTMLButtonElement>('.shareall');
   if (b && all) b.onclick = async () => { const r = await share(all); b.textContent = r === 'failed' ? all : r === 'copied' ? 'Copied!' : 'Shared!'; };
 }
