@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { merge, paint, place } from '../rotwave/models';
 import {
   CELL, HALF_W, LAUNCH, TRAIL_HALF, type Theme, type Track,
@@ -12,8 +13,8 @@ import {
 import { type Bike, type Ev, type Input, DT, SAMPLE_EVERY, newBike, noInput, speedOf, step, wrap } from './sim';
 import { type Sample, MAX_SAMPLES, SAMPLE_MS, decode, encode, stepsToMs } from './path';
 import {
-  type Look, FLAME_POS, FORK_PIVOT, FRONT_AXLE, HAIRS, HAIR_COLORS, HATS, REAR_AXLE, SKINS,
-  forkParts, frameParts, packLook, unpackLook, wheelGeo,
+  type Look, FLAME_POS, FORK_PIVOT, FRONT_AXLE, HAIRS, HAIR_COLORS, HATS, HIPS, REAR_AXLE, SKINS,
+  bodyParts, forkParts, frameParts, packLook, unpackLook, upperParts, wheelGeo,
 } from './rider';
 
 // ---------------------------------------------------------------- basics
@@ -160,7 +161,17 @@ GRASS_MAT.onBeforeCompile = (sh) => {
   sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n  float gp = uTime * 2.2 + instanceMatrix[3].x * 0.4 + instanceMatrix[3].z * 0.33;\n  transformed.x += sin(gp) * 0.22 * position.y;\n  transformed.z += cos(gp * 0.7) * 0.14 * position.y;');
 };
-const GHOST_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.8, transparent: true, opacity: 0.45, depthWrite: false });
+// Bikes and riders: smooth-shaded and a little glossy, with a soft studio reflection so metal and plastic catch the light.
+const RIG_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.18 });
+const GHOST_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, transparent: true, opacity: 0.45, depthWrite: false });
+function studio(r: THREE.WebGLRenderer) {
+  const pm = new THREE.PMREMGenerator(r);
+  const tex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  pm.dispose();
+  return tex;
+}
+RIG_MAT.envMap = studio(renderer);
+RIG_MAT.envMapIntensity = 0.55;
 
 // Desktop gets a finishing pass: glow round anything brighter than white, then a soft dark edge to the frame.
 // Phones skip it and draw straight to the screen: the frame rate matters more there.
@@ -214,13 +225,13 @@ const WHEEL_GEO = merge(wheelGeo());
 const FLAME_GEO = new THREE.ConeGeometry(0.13, 0.9, 6).rotateX(-HALF).translate(0, 0, -0.45);
 const FLAME_MAT = new THREE.MeshBasicMaterial({ color: 0x7ff6ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
 
-interface Rig { root: THREE.Group; pitch: THREE.Group; roll: THREE.Group; fork?: THREE.Group; wf?: THREE.Mesh; wr?: THREE.Mesh; flame: THREE.Mesh; label?: THREE.Sprite; body: THREE.Mesh }
+interface Rig { upper?: THREE.Group; root: THREE.Group; pitch: THREE.Group; roll: THREE.Group; fork?: THREE.Group; wf?: THREE.Mesh; wr?: THREE.Mesh; flame: THREE.Mesh; label?: THREE.Sprite; body: THREE.Mesh }
 
-function makeRig(color: number, look: Look, ghost: boolean, name?: string): Rig {
+function makeRig(color: number, look: Look, ghost: boolean, name?: string, mat: THREE.Material = RIG_MAT): Rig {
   const root = new THREE.Group(), pitch = new THREE.Group(), roll = new THREE.Group();
   root.add(pitch);
   pitch.add(roll);
-  let body: THREE.Mesh, fork: THREE.Group | undefined, wf: THREE.Mesh | undefined, wr: THREE.Mesh | undefined;
+  let body: THREE.Mesh, fork: THREE.Group | undefined, wf: THREE.Mesh | undefined, wr: THREE.Mesh | undefined, upper: THREE.Group | undefined;
   if (ghost) {
     // One draw call per ghost: everything merged.
     const fp = forkParts(color).map((g) => g.translate(...FORK_PIVOT));
@@ -228,17 +239,22 @@ function makeRig(color: number, look: Look, ghost: boolean, name?: string): Rig 
     body = new THREE.Mesh(merge([...frameParts(color, look), ...fp, wa, wb]), GHOST_MAT);
     roll.add(body);
   } else {
-    body = new THREE.Mesh(merge(frameParts(color, look)), MAT);
+    body = new THREE.Mesh(merge(bodyParts(color)), mat);
+    // the rider's top half hangs on a pivot at the hips, so it can lean and tuck
+    upper = new THREE.Group();
+    upper.position.set(...HIPS);
+    const top = new THREE.Mesh(merge(upperParts(color, look)).translate(-HIPS[0], -HIPS[1], -HIPS[2]), mat);
+    upper.add(top);
     fork = new THREE.Group();
     fork.position.set(...FORK_PIVOT);
-    fork.add(new THREE.Mesh(merge(forkParts(color)), MAT));
-    wf = new THREE.Mesh(WHEEL_GEO, MAT);
+    fork.add(new THREE.Mesh(merge(forkParts(color)), mat));
+    wf = new THREE.Mesh(WHEEL_GEO, mat);
     wf.position.set(...FRONT_AXLE);
     fork.add(wf);
-    wr = new THREE.Mesh(WHEEL_GEO, MAT);
+    wr = new THREE.Mesh(WHEEL_GEO, mat);
     wr.position.set(...REAR_AXLE);
-    roll.add(body, fork, wr);
-    for (const o of [body, wf, wr, fork.children[0] as THREE.Mesh]) { o.castShadow = true; }
+    roll.add(body, upper, fork, wr);
+    for (const o of [body, top, wf, wr, fork.children[0] as THREE.Mesh]) { o.castShadow = true; }
   }
   body.castShadow = true;
   const flame = new THREE.Mesh(FLAME_GEO, FLAME_MAT);
@@ -251,7 +267,7 @@ function makeRig(color: number, look: Look, ghost: boolean, name?: string): Rig 
     label = makeLabel(name, color);
     root.add(label);
   }
-  return { root, pitch, roll, fork, wf, wr, flame, label, body };
+  return { upper, root, pitch, roll, fork, wf, wr, flame, label, body };
 }
 
 function makeLabel(text: string, color: number) {
@@ -281,14 +297,15 @@ function makeLabel(text: string, color: number) {
 
 function disposeRig(r: Rig) {
   r.root.removeFromParent();
-  if (r.body.material === GHOST_MAT || r.body.material === MAT) r.body.geometry.dispose();
+  r.body.geometry.dispose();
+  if (r.upper) (r.upper.children[0] as THREE.Mesh).geometry.dispose();
   if (r.fork) ((r.fork.children[0] as THREE.Mesh).geometry).dispose();
   if (r.label) { (r.label.material as THREE.SpriteMaterial).map?.dispose(); r.label.material.dispose(); }
 }
 
 /** Pose a rig from a state. tumble > 0 spins it like a wipeout. */
 function poseRig(r: Rig, x: number, y: number, z: number, h: number, pitch: number, lean: number, crashed: boolean, tumble: number) {
-  r.root.position.set(x, y + (crashed ? 0.45 : 0), z);
+  r.root.position.set(x, y + (crashed ? 0.45 : 0) + 0.07, z); // tyres sit on the road surface, which is drawn a little proud of the ground
   r.root.rotation.y = h;
   r.pitch.rotation.x = -pitch - (crashed ? tumble * 0.7 : 0);
   r.roll.rotation.z = lean + (crashed ? tumble : 0);
@@ -629,7 +646,7 @@ function buildWorld(m: Track) {
         else if (line) c.copy(edge);
         else c.copy(road).multiplyScalar(shade[k] * (0.97 + r() * 0.06));
         // right of travel is -x of the bike, so offsets run right to left: wind the quad to face up
-        const a = pt(i, offs[k], 0.1), b = pt(i, offs[k + 1], 0.1), d = pt(j, offs[k], 0.1), e = pt(j, offs[k + 1], 0.1);
+        const a = pt(i, offs[k], 0.06), b = pt(i, offs[k + 1], 0.06), d = pt(j, offs[k], 0.06), e = pt(j, offs[k + 1], 0.06);
         pos.push(...a, ...b, ...d, ...b, ...e, ...d);
         for (let q = 0; q < 6; q++) col.push(c.r, c.g, c.b);
       }
@@ -1168,7 +1185,7 @@ function addGhost(run: { name: string; color: number; ms: number; path: string; 
   if (!s || s.length < 2) return null;
   const color = PALETTE[run.color % PALETTE.length] ?? 0xffffff;
   const r = makeRig(color, lookOf(run.color), true, run.name);
-  r.body.material = solid ? MAT : GHOST_MAT;
+  r.body.material = solid ? RIG_MAT : GHOST_MAT;
   if (r.label) r.label.material.opacity = solid ? 1 : 0.7;
   scene.add(r.root);
   const g: Ghost = { prog: Float32Array.from(s, (p) => guess(maze, p.x, p.z)), name: run.name, color, ms: run.ms, s, me: run.me, rig: r, done: false, x: s[0].x, z: s[0].z, y: s[0].y, vx: 0, vz: 0 };
@@ -1378,6 +1395,15 @@ function poseBike() {
   poseRig(rig, b.x, b.y, b.z, b.h, b.pitch, b.lean, b.crashT > 0, b.tumble);
   if (rig.wf && rig.wr) { rig.wf.rotation.x = b.wheel; rig.wr.rotation.x = b.wheel; }
   if (rig.fork) rig.fork.rotation.y = -b.steer * 0.35;
+  if (rig.upper) {
+    // body english: lean into the bend, tuck down at speed, stand up off the seat in the air
+    const sp = Math.min(1, speedOf(b) / 31), crashed = b.crashT > 0;
+    const wantZ = crashed ? 0 : b.lean * 0.3 - b.steer * 0.05;
+    const wantX = crashed ? -0.25 : b.grounded ? sp * 0.1 : -0.12;
+    const u = rig.upper.rotation;
+    u.z += (wantZ - u.z) * 0.18; u.x += (wantX - u.x) * 0.18;
+    rig.upper.position.y = HIPS[1] + (b.grounded || crashed ? 0 : 0.05);
+  }
   rig.flame.visible = b.boostT > 0;
   if (rig.flame.visible) rig.flame.scale.set(1, 1, 0.7 + Math.random() * 0.6);
 }
@@ -1732,6 +1758,7 @@ prevCam.position.set(0, 1.55, 5.9);
 prevCam.lookAt(0, 1.02, -0.05);
 let prevR: THREE.WebGLRenderer | null = null;
 let prevRig: Rig | null = null;
+let prevMat: THREE.MeshStandardMaterial | null = null;
 let prevSpin = -0.9;
 
 function rebuildRiders() {
@@ -1749,11 +1776,16 @@ function drawPreview(dt: number) {
   if (!w) return;
   if (!prevR) {
     try { prevR = new THREE.WebGLRenderer({ canvas: prevCanvas, antialias: true, alpha: true }); } catch { return; }
+    // its own copy of the bike material: reflections can't be shared between two WebGL canvases
+    prevR.toneMapping = THREE.ACESFilmicToneMapping;
+    prevR.toneMappingExposure = 0.95;
+    prevMat = RIG_MAT.clone();
+    prevMat.envMap = studio(prevR);
   }
   const px = Math.round(w * Math.min(2, devicePixelRatio));
   if (prevCanvas.width !== px) { prevR.setPixelRatio(Math.min(2, devicePixelRatio)); prevR.setSize(w, w, false); }
   if (!prevRig) {
-    prevRig = makeRig(PALETTE[save.color], lookOf(colorCode()), false);
+    prevRig = makeRig(PALETTE[save.color], lookOf(colorCode()), false, undefined, prevMat ?? RIG_MAT);
     prevRig.root.position.z = 0.1;
     prevScene.add(prevRig.root);
   }
