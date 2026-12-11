@@ -1,5 +1,6 @@
 // Who you are on the daily leaderboards, and the board as it shows in the result card.
 // One id and name for every daily game; a Moto Maze rider's id and name carry over.
+import { iconize } from './icons';
 
 const KEY = 'daily:me';
 const ID_RE = /^[a-z0-9]{8,40}$/;
@@ -41,6 +42,9 @@ export interface BoardRow { rank: number; name: string; score: string; me?: bool
 
 /** A compact leaderboard table. `extra` is your own row when you're below the top rows. */
 export function boardHtml(title: string, rows: BoardRow[], extra?: BoardRow | null): string {
+  return iconize(boardHtml0(title, rows, extra));
+}
+function boardHtml0(title: string, rows: BoardRow[], extra?: BoardRow | null): string {
   const row = (r: BoardRow) => `<tr class="${r.me ? 'me' : ''}"><td>${r.rank}</td><td>${esc(r.name)}</td><td>${esc(r.score)}</td></tr>`;
   const mineShown = rows.some((r) => r.me);
   return `<div class="dboard"><div class="dboard-h">${esc(title)}</div><table>${rows.map(row).join('')}${
@@ -70,6 +74,9 @@ export function wireNameForm(root: HTMLElement, onName: (name: string) => void) 
 
 /** A small bar chart of how everyone did, with your bar lit. `counts` left to right; `left`/`right` label the ends. */
 export function histHtml(title: string, counts: number[], mine: number | null, left: string, right: string, note = '', classes: string[] = []): string {
+  return iconize(histHtml0(title, counts, mine, left, right, note, classes));
+}
+function histHtml0(title: string, counts: number[], mine: number | null, left: string, right: string, note = '', classes: string[] = []): string {
   const max = Math.max(1, ...counts);
   const bars = counts.map((n, i) => `<div class="${classes[i] ?? ''} ${i === mine ? 'me' : ''}" style="height:${Math.round((n / max) * 100)}%" title="${n}"></div>`).join('');
   return `<div class="dhist"><div class="dboard-h">${esc(title)}</div><div class="dhist-bars">${bars}</div>

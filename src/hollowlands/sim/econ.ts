@@ -204,8 +204,13 @@ export function dailyLand(c: Colony): void {
   const cold = c.temp < 3;
   const granary = c.blds.some((b) => b.k === 'granary' && b.built);
   const kept: ResK[] = ['grain', 'veg', 'hops', 'mushrooms', 'berries'];
+  // a cat in the house keeps the mice out of the grain: each well-fed cat with a person of its own saves a
+  // little of the town's grain, flour and bread (there is one store for all, so the saving is the town's), five cats at most
+  let cats = 0;
+  if (c.herd) for (const a of c.herd) if (a.k === 'cat' && a.owner && a.fed >= 40) cats++;
+  const mice = 1 - Math.min(5, cats) * 0.03;
   const rot = (k: ResK, warm: number, chill: number): void => {
-    const lost = c.stock[k] * (cold ? chill : warm) * (granary && kept.includes(k) ? 0.45 : 1);
+    const lost = c.stock[k] * (cold ? chill : warm) * (granary && kept.includes(k) ? 0.45 : 1) * (k === 'grain' || k === 'flour' || k === 'bread' ? mice : 1);
     if (lost > 0.01) { c.stock[k] -= lost; bump(c, 'rotted', lost); }
   };
   rot('meat', 0.1, 0.01);

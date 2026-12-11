@@ -10,10 +10,11 @@
 
 import { founderHash, isClean, isFounderId } from '../../commonworld/shared/text';
 import type { D1 } from '../../net/db';
-import { DEFAULT_MS_PER_DAY, HARD_CAP, SIM_V, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_YEAR } from '../config';
+import { DEFAULT_MS_PER_DAY, HARD_CAP, MAX_OWNED, SIM_V, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_YEAR } from '../config';
 import { checkSpec, type PawnSpec } from '../sim/create';
 import { NUDGES, heirsOf, nudgeOk, resolveOf } from '../sim/player';
 import { ownedPawn } from '../sim/pawn';
+import { grantWhy, isPet, renameWhy } from '../sim/herd';
 import { awayPawns } from '../sim/exped';
 import { roadPawns, siteStat } from '../sim/neigh';
 import type { SiteStat } from '../sim/routes';
@@ -308,7 +309,8 @@ export class ColonyHost {
     if (internal && req.method === 'POST' && path === 'mine') {
       // the region asks which colonist a player has here (for a wish's context)
       const b = (await req.json()) as { owner?: string };
-      return json({ id: (b.owner && ownedPawn(this.c, b.owner)?.id) || 0 });
+      const p = b.owner ? ownedPawn(this.c, b.owner) : undefined;
+      return json({ id: p?.id || 0, name: p ? fullName(p) : '' });
     }
     const c = this.c;
     const m = this.meta!;
@@ -380,9 +382,12 @@ export class ColonyHost {
           if (resolveOf(c, p) - waiting < def.cost) return json({ error: 'Not enough Resolve yet.' }, 409);
           // nothing is queued (or saved) for a nudge that would do nothing, and one free nudge of a kind at a time
           if (def.cost === 0 && mine.some((i) => i.kind === def.k)) return json({ error: 'Already on its way.' }, 409);
-          const why = nudgeOk(c, p, def.k, Number(body.o) || 0, Number(body.v) || 0);
+          // a pet's name is the player's own words, shown to everyone: the same filter as a colonist's name
+          const s = def.needs === 'pet' && typeof body.s === 'string' ? body.s.trim().slice(0, 32) : '';
+          if (s && !isClean(s)) return json({ error: 'Please choose different words.' }, 400);
+          const why = nudgeOk(c, p, def.k, Number(body.o) || 0, Number(body.v) || 0, s);
           if (why) return json({ error: why }, 409);
-          const e = await this.queue({ t: 0, k: 'nudge', owner: h, kind: def.k, o: Number(body.o) || 0, v: Number(body.v) || 0 });
+          const e = await this.queue({ t: 0, k: 'nudge', owner: h, kind: def.k, o: Number(body.o) || 0, v: Number(body.v) || 0, ...(def.needs === 'pet' && { s }) });
           return json({ ok: true, at: e.t });
         }
         if (path.startsWith('admin/')) {
@@ -404,6 +409,42 @@ export class ColonyHost {
             this.retime(ms / TICKS_PER_DAY);
             await this.save();
             return json({ ok: true, ...this.state() });
+          }
+          if (path === 'admin/rename') {
+            // a name put right: an input like any other, so every copy of the colony changes it at the same tick
+            const what = String(body.what ?? '');
+            const id = Number(body.id) || 0;
+            const first = String(body.first ?? '').trim();
+            const fam = String(body.fam ?? '').trim();
+            const why = renameWhy(c, what, id, first, fam);
+            if (why) return json({ error: why }, 400);
+            const e = await this.queue({ t: 0, k: 'rename', what, id, first, fam });
+            return json({ ok: true, at: e.t });
+          }
+          if (path === 'admin/pet') {
+            const id = Number(body.id) || 0;
+            const kind = String(body.kind ?? '');
+            const name = String(body.name ?? '').trim();
+            const why = !isPet(kind) ? 'The kind must be dog, cat or lizard.' : grantWhy(c, id, kind, name);
+            if (why) return json({ error: why }, 400);
+            if (c.inq.some((i) => i.k === 'petgrant' && Number(i.id) === id)) return json({ error: 'One is already on its way to them.' }, 409);
+            const e = await this.queue({ t: 0, k: 'petgrant', id, kind, name });
+            return json({ ok: true, at: e.t });
+          }
+          if (path === 'admin/owner') {
+            // hand a living colonist to a player by their public mark: for someone whose browser lost its id
+            const to = String(body.owner ?? '');
+            if (!/^f[0-9a-f]{16}$/.test(to)) return json({ error: 'owner must be a public mark: f and 16 hex digits' }, 400);
+            const p = c.pawns.find((x) => x.id === Number(body.pawn) && !x.gone);
+            if (!p) return json({ error: 'no such living colonist here' }, 404);
+            if (p.owner === to) return json({ error: 'that player has them already' }, 409);
+            if (ownedPawn(c, to) || c.inq.some((i) => (i.k === 'join' || i.k === 'owner') && i.owner === to)) return json({ error: 'that player already has a colonist here' }, 409);
+            if (this.o.claim) {
+              const where = await this.o.claim(to, c.id).catch(() => '');
+              if (where) return json({ error: `that player already has ${MAX_OWNED} colonists, in ${where}` }, 409);
+            }
+            const e = await this.queue({ t: 0, k: 'owner', id: p.id, owner: to });
+            return json({ ok: true, at: e.t, name: fullName(p), was: p.owner ?? null });
           }
           if (path === 'admin/raid') {
             const e = await this.queue({ t: 0, k: 'raid', kind: String(body.kind ?? 'bandit'), n: Math.max(1, Math.min(12, Number(body.n) || 3)) });
@@ -472,7 +513,7 @@ export class ColonyHost {
     if (this.o.verifyHuman && !(typeof body.token === 'string' && (await this.o.verifyHuman(body.token, ip0)))) return json({ error: 'Please complete the check that you are a person.' }, 403);
     if (this.o.claim) {
       const where = await this.o.claim(h, c.id).catch(() => '');
-      if (where) return json({ error: `You already have a colonist in ${where}.` }, 409);
+      if (where) return json({ error: `You can have ${MAX_OWNED} colonists in the land, and yours live in ${where}.` }, 409);
     }
     const queued = c.inq.filter((i) => i.k === 'join').length;
     if (c.pawns.length + queued >= HARD_CAP) return json({ error: 'This colony is full.' }, 409);

@@ -21,8 +21,10 @@ export interface RegionPacts { ties: Record<string, { trade?: number; ally?: num
 export let regionPacts: RegionPacts = { ties: {}, trips: [] };
 /** The world's seed, from the last region fetch (the world map is drawn from it). */
 export let regionSeed = 1;
-/** The colony my colonist lives in, from the last region fetch ('' if none or unknown). */
-export let regionMine = '';
+/** The colonies my colonists live in, from the last region fetch (empty if none or unknown). */
+export let regionMines: string[] = [];
+/** What my colonist in each of those colonies is called ('' if the colony did not say). */
+export let regionNames: Record<string, string> = {};
 
 /** The colonies of the live world, or null when there is no live world (a static preview, or the server is down). */
 export async function fetchRegion(): Promise<RegionSite[] | null> {
@@ -30,9 +32,10 @@ export async function fetchRegion(): Promise<RegionSite[] | null> {
     const me = await myHash().catch(() => '');
     const r = await fetch(ROOT + 'region' + (me ? '?me=' + me : ''), { cache: 'no-store' });
     if (!r.ok) return null;
-    const body = (await r.json()) as { sites?: RegionSite[]; seed?: number; mine?: string; ties?: RegionPacts['ties']; trips?: RegionPacts['trips']; tourney?: RegionPacts['tourney'] };
+    const body = (await r.json()) as { sites?: RegionSite[]; seed?: number; mine?: string; mines?: string[]; names?: Record<string, string>; ties?: RegionPacts['ties']; trips?: RegionPacts['trips']; tourney?: RegionPacts['tourney'] };
     regionPacts = { ties: body.ties ?? {}, trips: Array.isArray(body.trips) ? body.trips : [], tourney: body.tourney };
-    regionMine = body.mine ?? '';
+    regionMines = Array.isArray(body.mines) ? body.mines.filter((x) => typeof x === 'string') : body.mine ? [body.mine] : [];
+    regionNames = body.names && typeof body.names === 'object' ? body.names : {};
     if (typeof body.seed === 'number') regionSeed = body.seed;
     return Array.isArray(body.sites) ? body.sites : null;
   } catch {

@@ -5,6 +5,7 @@ import { TICKS_PER_DAY, dayOf } from '../config';
 import { EARNED, FOUND, ITEMS, ITEM_AT, ITEM_CAP, ITEM_LIST, LUCKY, type ItemDef } from './data/items';
 import { bump, log, note } from './events';
 import { think } from './mood';
+import { PET_ASK, givePet, petWhy } from './herd';
 import { Rand, S } from './rng';
 import { SKILL_NAMES, type Colony, type Pawn } from './types';
 
@@ -55,6 +56,8 @@ export const BOONS: BoonDef[] = [
   { k: 'clear', name: 'A clear head', blurb: 'One Resolve, to spend as you like.' },
   { k: 'find', name: 'Something in the grass', blurb: 'A small thing to keep, picked up by chance.' },
 ];
+/** A seventh, offered now and then in place of one of the three (SIM_V 22). */
+export const BOON_STRAY: BoonDef = { k: 'stray', name: 'A stray follows you home', blurb: 'A dog or a cat with nobody of its own decides on them. Theirs to name.' };
 
 export const boonReady = (c: Colony, p: Pawn): boolean => !!p.owner && (p.boonT === undefined || c.tick - p.boonT >= BOON_TICKS);
 
@@ -64,6 +67,12 @@ export function boonOffers(c: Colony, p: Pawn): BoonDef[] {
   const pool = BOONS.slice();
   const out: BoonDef[] = [];
   while (out.length < 3) out.push(pool.splice(r.int(pool.length), 1)[0]);
+  // (only among offers made since pets' new ways began: nobody's waiting offer changes under them)
+  const seen = c.stats.petSeen;
+  if (seen > 0 && p.boonT !== undefined && dayOf(p.boonT) >= seen) {
+    const r2 = new Rand(c.seed, S.PAWN, p.id, p.boonT, 83);
+    if (r2.chance(0.4)) out[r2.int(3)] = BOON_STRAY;
+  }
   return out;
 }
 
@@ -72,8 +81,15 @@ export function takeBoon(c: Colony, p: Pawn, at: number, addResolve: (n: number)
   if (!boonReady(c, p)) return;
   const b = boonOffers(c, p)[at];
   if (!b) return;
+  // (a stray cannot follow home someone who has a pet, or into a town with no room for one: the offer waits)
+  if (b.k === 'stray' && petWhy(c, p)) return;
   p.boonT = c.tick;
   switch (b.k) {
+    case 'stray': {
+      const r = new Rand(c.seed, S.PAWN, p.id, c.tick, 84);
+      givePet(c, p, PET_ASK[r.int(PET_ASK.length)], '', 'boon');
+      break;
+    }
     case 'drill': {
       let s = 0;
       for (let i = 1; i < p.sk.length; i++) if (p.sk[i] + p.pas[i] * 2 > p.sk[s] + p.pas[s] * 2) s = i;

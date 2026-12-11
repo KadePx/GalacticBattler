@@ -9,7 +9,7 @@ import { orrery, type Planet } from './orrery';
 sky(document.getElementById('sky') as HTMLCanvasElement);
 
 const planets = JSON.parse(document.getElementById('planets')?.textContent ?? '[]') as Planet[];
-// The daily planet's three moons light up as today's puzzles are played.
+// Which of today's puzzles you have played, for the line under each daily planet.
 let played: boolean[] = [];
 const readPlayed = () => { const d = trioDone(dayKey()); played = TRIO.map((g) => !!d[g.slug]); };
 readPlayed();
@@ -17,9 +17,9 @@ setInterval(readPlayed, 60_000);
 orrery(document.getElementById('orrery') as HTMLCanvasElement, planets, (slug) => location.assign(`/${slug}/`), {
   extras: () => ({ moons: played }),
   sub: (slug) => {
-    if (slug !== 'daily') return null;
-    const n = played.filter(Boolean).length;
-    return n === 3 ? 'All three played today' : `${n} of 3 played today`;
+    const i = TRIO.findIndex((g) => g.slug === slug);
+    if (i < 0) return null;
+    return played[i] ? 'Played today' : 'New puzzle today';
   },
 });
 
@@ -47,10 +47,16 @@ function chip(slug: string, text: string | null) {
   el.hidden = false;
 }
 
+// Each daily's chip says when it changes; the hero button goes straight into the next one you haven't played.
 function daily() {
   const done = trioDone(dayKey());
-  const all = TRIO.every((g) => done[g.slug]);
-  chip('daily', all ? `Done today. New in ${untilNext()}` : `New in ${untilNext()}`);
+  for (const g of TRIO) chip(g.slug, done[g.slug] ? `Played. New in ${untilNext()}` : `New in ${untilNext()}`);
+  const btn = document.getElementById('play-daily') as HTMLAnchorElement | null;
+  const next = TRIO.find((g) => !done[g.slug]);
+  if (btn) {
+    btn.href = `/${(next ?? TRIO[0]).slug}/`;
+    btn.textContent = !next ? 'See today’s results' : next === TRIO[0] ? 'Play today’s puzzles' : `Next: ${next.name}`;
+  }
 }
 daily();
 setInterval(daily, 60_000);

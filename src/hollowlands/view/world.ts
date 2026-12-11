@@ -448,7 +448,7 @@ export class WorldView {
   }
 
   /** `pacts` is how the colonies stand and who is on the road; `tick` gives the hour of the world now, so travellers can be put where they have got to. */
-  open(sites: WorldSite[], here: string, mine: string, seed = 1, pacts?: WorldPacts, tick?: () => number): void {
+  open(sites: WorldSite[], here: string, mine: Record<string, string>, seed = 1, pacts?: WorldPacts, tick?: () => number): void {
     const by = new Map(sites.map((s) => [s.id, s]));
     if (this.timer) { clearInterval(this.timer); this.timer = 0; }
     const ties = Object.entries(pacts?.ties ?? {}).map(([key, t]) => { const [x, y] = key.split('|'); return { a: by.get(x), b: by.get(y), t }; }).filter((x): x is { a: WorldSite; b: WorldSite; t: WorldPacts['ties'][string] } => !!x.a && !!x.b && !x.a.dead && !x.b.dead);
@@ -469,17 +469,17 @@ export class WorldView {
       return out.length ? ` · <span class="up">${out.join(' · ')}</span>` : '';
     };
     const year = (t: number): number => Math.floor(t / (TICKS_PER_DAY * 60)) + 1;
-    const rows = sites.slice().sort((a, b) => (a.dead ? 1 : 0) - (b.dead ? 1 : 0) || b.pop - a.pop).map((s) => {
+    const rows = sites.slice().sort((a, b) => (a.dead ? 1 : 0) - (b.dead ? 1 : 0) || (b.id in mine ? 1 : 0) - (a.id in mine ? 1 : 0) || b.pop - a.pop).map((s) => {
       const p = s.from ? by.get(s.from) : undefined;
       const foes = (s.wars ?? []).map((id) => by.get(id)?.name).filter(Boolean);
       const sub = s.dead ? 'Abandoned' : `${s.pop} people${s.ruler ? ' · ruled by ' + esc(s.ruler) : ''}${foes.length ? ` · <span class="down">at war with ${foes.map((n) => esc(n!)).join(' and ')}</span>` : ''}${bonds(s)}`;
       const origin = p ? `Founded from ${esc(p.name)} in year ${year(s.founded)}${s.ruins ? `, on the ruins of ${esc(s.ruins)}` : ''}` : 'One of the first colonies';
-      return `<button class="wrow${s.id === here ? ' here' : ''}" data-c="${s.id}"><b>${esc(s.name)}${s.id === mine ? ' <span class="tie kin">Yours</span>' : ''}${s.id === here ? ' <span class="tie dim">Viewing</span>' : ''}</b><span>${sub}</span><span>${origin}</span></button>`;
+      return `<button class="wrow${s.id === here ? ' here' : ''}" data-c="${s.id}"><b>${esc(s.name)}${s.id in mine ? ` <span class="tie kin"><i class="pm">◆</i> ${mine[s.id] ? esc(mine[s.id]) + ' lives here' : 'Your colonist lives here'}</span>` : ''}${s.id === here ? ' <span class="tie dim">Viewing</span>' : ''}</b><span>${sub}</span><span>${origin}</span></button>`;
     }).join('');
     // names over the map, as links, placed where the canvas puts the colonies
     // a colony founded on a ruin stands on the same spot: only the living one is named
     const named = sites.filter((s) => !s.dead || !sites.some((o) => !o.dead && o.x === s.x && o.y === s.y));
-    const labels = named.map((s) => `<button class="wlabel${s.id === here ? ' here' : ''}${s.dead ? ' dead' : ''}" data-c="${s.id}" style="left:${(((s.x + 0.5) / W) * 100).toFixed(2)}%;top:${((((s.y + 0.5) * CELL + 12) / (H * CELL)) * 100).toFixed(2)}%">${esc(s.name)}</button>`).join('');
+    const labels = named.map((s) => `<button class="wlabel${s.id === here ? ' here' : ''}${s.id in mine ? ' mine' : ''}${s.dead ? ' dead' : ''}" data-c="${s.id}" style="left:${(((s.x + 0.5) / W) * 100).toFixed(2)}%;top:${((((s.y + 0.5) * CELL + 12) / (H * CELL)) * 100).toFixed(2)}%">${s.id in mine ? '◆ ' : ''}${esc(s.name)}</button>`).join('');
     this.el.innerHTML = `<div class="wbox panel"><div class="whead"><b>The Hollow Lands</b><span>${sites.filter((s) => !s.dead).length} colonies</span><button class="icon" data-x title="Close" aria-label="Close">&times;</button></div><div class="wmapbox"><canvas class="wmap" width="${W * CELL}" height="${H * CELL}"></canvas><canvas class="wtrips" width="${W * CELL}" height="${H * CELL}" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none"></canvas>${labels}</div>${ties.length || pacts?.trips.length ? '<div class="hint wkey" style="margin:8px 2px 0">On the roads: a coin for a trade agreement, a shield for an alliance, rings for a marriage between houses, a chest for tribute (the arrow points to the town that is paid). Carts and riders are caravans, envoys and knights on their way. <span class="wnow"></span></div>' : ''}<div class="wlist">${rows}</div></div>`;
     const canvas = this.el.querySelector('canvas') as HTMLCanvasElement;
     const ctx = canvas.getContext('2d');
@@ -504,7 +504,7 @@ export class WorldView {
       for (const x of ties) link(x.a, x.b);
       for (const s of sites) for (const id of s.wars ?? []) { const o = by.get(id); if (o && !o.dead && !s.dead && (s.id < o.id || !(o.wars ?? []).includes(s.id))) warLine(ctx, s, o); }
       for (const x of ties) tieSeals(ctx, seed, x.a, x.b, x.t);
-      for (const s of sites) settlement(ctx, s, s.id === here, s.id === mine);
+      for (const s of sites) settlement(ctx, s, s.id === here, s.id in mine);
       // a tournament called: crossed lances over the town that holds it
       const th = pacts?.tourney ? by.get(pacts.tourney.host) : undefined;
       if (th && !th.dead) {

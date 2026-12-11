@@ -121,6 +121,23 @@ const raid = await post<{ ok: boolean; at: number }>(host2, 'admin/raid', { kind
 now += 1000 * (LEAD + 5);
 await follow(host2);
 check('an owner event reaches the browser copy too', raid.status === 200 && mine.log.some((e) => e.k === 'raid' && e.t === raid.body.at) && colonyHash(mine) === colonyHash(deserialize((await get<{ colony: string }>(host2, 'snapshot')).colony)));
+// a player whose browser lost its id is given their colonist back under a new mark
+{
+  const NEW = 'f0123456789abcdef';
+  const owned = mine.pawns.find((p) => p.owner)!;
+  const stranger = mine.pawns.find((p) => !p.owner && !p.gone)!;
+  const was = owned.owner;
+  check('handing over a colonist needs the key', (await post(host2, 'admin/owner', { pawn: owned.id, owner: NEW })).status === 403);
+  check('and a real mark', (await post(host2, 'admin/owner', { pawn: owned.id, owner: 'nope' }, { 'x-admin-key': 'key' })).status === 400);
+  const give = await post<{ ok: boolean; at: number; was: string }>(host2, 'admin/owner', { pawn: owned.id, owner: NEW }, { 'x-admin-key': 'key' });
+  const again = await post(host2, 'admin/owner', { pawn: stranger.id, owner: NEW }, { 'x-admin-key': 'key' });
+  now += 1000 * (LEAD + 20);
+  await follow(host2);
+  check('the owner can hand a colonist to another player', give.status === 200 && give.body.was === was && mine.pawns.find((p) => p.id === owned.id)?.owner === NEW, `${give.status}`);
+  check('but not two in one colony to the same player', again.status === 409);
+  check('and the browser copy still matches', colonyHash(mine) === colonyHash(deserialize((await get<{ colony: string }>(host2, 'snapshot')).colony)));
+}
+
 const before = await get<State>(host2, 'state');
 const pace = await post<State & { ok: boolean }>(host2, 'admin/pace', { msPerDay: 24_000 }, { 'x-admin-key': 'key' });
 check('changing the pace does not move the clock', pace.body.ok && pace.body.tick === before.tick && pace.body.msPerTick === 100);
@@ -130,6 +147,39 @@ check('and the new pace applies from then on', after.tick === before.tick + 10, 
 const wipe = await post<State & { ok: boolean }>(host2, 'admin/wipe', { confirm: 'wipe', seed: 5 }, { 'x-admin-key': 'key' });
 check('wiping starts a new colony', wipe.body.ok && wipe.body.id !== before.id);
 mine = deserialize((await get<{ colony: string }>(host2, 'snapshot')).colony);
+
+// ---------- Two colonists to a player, and the region knows where they live ----------
+{
+  const stores = new Map<string, Map<string, string>>();
+  const kvFor = (name: string): KV => {
+    let m = stores.get(name);
+    if (!m) { m = new Map(); stores.set(name, m); }
+    const mm = m;
+    return { get: async (k) => mm.get(k), put: async (k, v) => void mm.set(k, v) };
+  };
+  const world = new LocalWorld(kvFor, null, {
+    host: { msPerDay: 240, maxStep: 4000, pop: 20, preDays: 1, adminKey: 'key', now: () => now },
+    region: { seed: 21, colonies: 3, pop: 20, preDays: 1, now: () => now },
+  });
+  const call = async <T>(path: string, body?: unknown): Promise<{ status: number; body: T }> => {
+    await world.advance();
+    const r = await world.handle(new Request('http://x/api/hl/' + path, body ? { method: 'POST', body: JSON.stringify(body) } : undefined));
+    return { status: r.status, body: (await r.json()) as T };
+  };
+  interface Region { sites: { id: string; name: string }[]; mine?: string; mines?: string[]; names?: Record<string, string> }
+  const sites = (await call<Region>('region')).body.sites;
+  const j1 = await call<{ ok: boolean; hash: string }>(`c/${sites[0].id}/join`, { f: ME, spec });
+  const j2 = await call<{ ok: boolean }>(`c/${sites[1].id}/join`, { f: ME, spec: { ...spec, first: 'Second' } });
+  check('a player may send a colonist to two colonies', j1.status === 200 && j2.status === 200, `${j1.status} ${j2.status}`);
+  const j3 = await call<{ error: string }>(`c/${sites[2].id}/join`, { f: ME, spec });
+  check('but not to a third', j3.status === 409 && j3.body.error.includes(sites[0].name) && j3.body.error.includes(sites[1].name), j3.body.error);
+  now += 1000 * (LEAD + 60);
+  await call(`c/${sites[0].id}/state`);
+  await call(`c/${sites[1].id}/state`);
+  const r = (await call<Region>('region?me=' + j1.body.hash)).body;
+  check('the region says where both live and what they are called', r.mines?.length === 2 && r.mine === sites[0].id && !!r.names?.[sites[0].id]?.includes(spec.first) && !!r.names?.[sites[1].id]?.startsWith('Second'), JSON.stringify([r.mines, r.names]));
+  check('and tells a stranger nothing', !(await call<Region>('region')).body.mines?.length);
+}
 
 // ---------- Several colonies and the region between them ----------
 {
@@ -162,7 +212,7 @@ mine = deserialize((await get<{ colony: string }>(host2, 'snapshot')).colony);
 
   const j1 = await call<{ ok?: boolean; error?: string }>(`c/${r0.body.sites[0].id}/join`, { method: 'POST', body: JSON.stringify({ f: ME, spec }) });
   const j2 = await call<{ ok?: boolean; error?: string }>(`c/${r0.body.sites[1].id}/join`, { method: 'POST', body: JSON.stringify({ f: ME, spec }) });
-  check('one colonist per player in the whole land', j1.status === 200 && j2.status === 409, j2.body.error);
+  check('a second colony takes a second colonist from the same player', j1.status === 200 && j2.status === 200, j2.body.error);
 
   // let the years pass until someone leads a party out
   let sites = r0.body.sites;

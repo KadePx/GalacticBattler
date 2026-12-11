@@ -89,6 +89,14 @@ export const TH_LIST: ThDef[] = [
   h('proudmentor', 'Proud of {o}, who learned well', 4, DAY * 3, { op: 10 }),
   h('gotdog', 'A dog has taken to me', 5, DAY * 4),
   h('dogdied', 'My dog died', -8, DAY * 4),
+  h('gotpet', 'A pet of my own', 5, DAY * 4),
+  h('petdied', 'My pet died', -8, DAY * 4),
+  h('haspet', 'Has a pet for company', 1, 0),
+  h('petbond', 'Never alone: my pet is always near', 3, 0),
+  h('petsun', 'Out in the sun with my lizard', 1, 0),
+  h('petplay', 'Played with my pet', 3, DAY),
+  h('pettook', "Took in {o}'s pet", 2, DAY * 3),
+  h('petsaved', 'My dog took a blow meant for me', 4, DAY * 3),
   h('losttrade', 'Lost my trade to someone better at it', -3, DAY * 2),
   h('wardread', 'We are at war', -4, DAY * 4),
   h('warjoy', 'At war at last', 3, DAY * 4),
@@ -477,6 +485,10 @@ export const TH_LIST: ThDef[] = [
   h('d_unhorsed', 'Unhorsed in front of everyone', -3, DAY * 4),
   h('d_royalwed', 'Feasted at a wedding of two houses', 6, DAY * 6),
   h('d_kinwed', '{o} has married well, far from home', 4, DAY * 10),
+  // the thief's path (sim/thief.ts)
+  h('gotaway', 'Got away with it', 4, DAY),
+  h('nearlycaught', 'A hand on my arm', -4, DAY * 2),
+  h('pickpocketed', 'Had my purse lifted', -5, DAY * 3),
 ];
 
 export const TH: Record<string, ThDef> = Object.fromEntries(TH_LIST.map((x) => [x.k, x]));

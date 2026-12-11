@@ -13,6 +13,7 @@ import { findPath } from './path';
 import { STAGE, has, idleAct, pawnById, per, posAt, stage } from './pawn';
 import { relicCount } from './exped';
 import { Rand, S } from './rng';
+import { petGuard, petsRest } from './herd';
 import { addFact, learn } from './social';
 import { campIdle, endSiege } from './siege';
 import { insideWall } from './town';
@@ -337,6 +338,8 @@ export function combatTick(c: Colony): void {
       continue;
     }
     if (r.chance(0.6 + (def.atk - defense(c, target)) * 0.035)) {
+      // (their dog, if it is truly theirs and at their side, takes this one)
+      if (c.herd && c.herd.length && petGuard(c, target)) continue;
       wound(c, target, def.wound, def.dmg * (0.6 + r.float() * 0.8), r);
       if (f.k === 'ghoul' && target.inj.length) target.inj[target.inj.length - 1].inf += 30;
       if (target.hp <= 0 && !target.gone) {
@@ -397,6 +400,7 @@ function assault(c: Colony, f: Foe, r: Rand): boolean {
 export function aftermath(c: Colony): void {
   const began = c.alarm;
   c.alarm = 0;
+  petsRest(c);
   for (const k of Object.keys(c.stats)) if (k.startsWith('band') || k.startsWith('ladder')) delete c.stats[k];
   if (c.siege) endSiege(c);
   if (c.raidFrom) {

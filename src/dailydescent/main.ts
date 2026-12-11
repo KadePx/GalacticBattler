@@ -11,6 +11,7 @@ import {
   act, blessChance, has, branches, chestTrap, fightAvg, legal, lootOf, makeDungeon, over, replay, roomOf, score, searchChance, sneakChance, worth,
 } from './sim';
 import { KIND_ICON, KIND_NAME, chanceWord, deathWord, describe, itemHere, line, shrineMood, situationText, threatWord, woundWord } from './text';
+import { iconize } from '../daily/icons';
 
 const GAME = 'daily-descent';
 const LAUNCH = '2026-12-04'; // puzzle #1 (UTC day)
@@ -40,7 +41,7 @@ const marks = () => [...run.s.marks].map((m) => MARK[m] ?? '').join('') + (run.s
 function roomAt(ev: Ev): Room { return dg.rooms[ev.depth][ev.door]; }
 
 function wareName(id: string) {
-  if (id === 'potion') return '🧪 Potion';
+  if (id === 'potion') return 'Healing potion';
   if (id === 'item') return `${boss.item} ${cap(boss.itemName)}`;
   return `${RELICS[id].icon} ${RELICS[id].name}`;
 }
@@ -260,7 +261,7 @@ function roomHtml(fresh: string, cls: string): string {
   const isBoss = room.kind === 'boss';
   const sit = [situationText(room.kind, s.sa, s.sb), room.item && !s.item ? itemHere(room.kind, boss.item, boss.itemName) : ''].filter(Boolean).join(' ');
   return `<div class="dd-room k-${room.kind}">
-    <div class="dd-kick">Room ${s.depth + 1}${isBoss ? ' · the last' : ''}${room.item ? ` · holds the ${boss.item}` : ''}</div>
+    ${isBoss || room.item ? `<div class="dd-kick">${isBoss ? 'The last room' : `Holds the ${esc(boss.itemName)} ${boss.item}`}</div>` : ''}
     <div class="dd-icon">${roomIcon(room)}</div>
     <h2>${esc(roomName(room))}${room.kind === 'monster' ? ` <span class="dd-pow">⚔ ${room.power}</span>` : ''}</h2>
     <p class="dd-desc">${esc(describe(room.kind, room.name, room.v))}${sit ? ` <b>${esc(sit)}</b>` : ''}${room.kind === 'shrine' ? ` <b>${esc(shrineMood(room.bless))}</b>` : ''}${isBoss && s.bossRound ? ' <b>It is hurt. So are you.</b>' : ''}</p>
@@ -278,12 +279,23 @@ function logHtml(): string {
 
 function updateHud() {
   const s = run.s;
-  hud.textContent = over(s) ? `#${num} · ${score(s)} pts${s.phase === 'dead' ? ' · 💀' : s.boss ? ' · 👑' : ''}` : `${s.phase === 'door' ? `Room ${s.depth + 1} ✓` : `Room ${s.depth + 1}/${ROOMS}`} · ${worth(s)} pts`;
+  hud.innerHTML = iconize(over(s)
+    ? `<b>${score(s)} pts</b><span>${s.phase === 'dead' ? '💀 fell' : s.boss ? '👑 boss slain' : 'climbed out'}</span>`
+    : `<b>Room ${s.depth + 1}</b><span>of ${ROOMS}${s.phase === 'door' ? ' · cleared' : ''} · ${worth(s)} pts</span>`);
+}
+
+/** Before the first step: who waits at the bottom, and how the run is scored. */
+function briefHtml(): string {
+  if (run.actions.length || over(run.s)) return '';
+  return `<div class="dd-brief">
+    <div class="dd-bosschip">${boss.icon} <b>${esc(boss.name)}</b> waits in room ${ROOMS}. It fears the ${esc(boss.itemName)} ${boss.item}.</div>
+    <p>You keep your gold, plus ${HP_POINTS} for every ❤️ left and ${BOSS_BONUS} for the kill. Die, and you score nothing.</p>
+  </div>`;
 }
 
 let shownPct = (run.s.hp / run.s.maxHp) * 100;
 function render(fresh = '', cls = '') {
-  host.innerHTML = `<div class="dd">${statsHtml()}<div class="dd-cols"><div>${roomHtml(fresh, cls)}${logHtml()}</div>${mapHtml()}</div></div>`;
+  host.innerHTML = iconize(`<div class="dd">${statsHtml()}<div class="dd-cols"><div>${briefHtml()}${roomHtml(fresh, cls)}${logHtml()}</div>${mapHtml()}</div></div>`);
   // the health bar drains from where it was
   const bar = host.querySelector<HTMLElement>('.dd-hp i');
   const pct = Math.max(0, Math.min(100, (run.s.hp / run.s.maxHp) * 100));
@@ -299,7 +311,7 @@ function render(fresh = '', cls = '') {
 function floater(text: string, kind: string) {
   const el = document.createElement('div');
   el.className = 'dd-float ' + kind;
-  el.textContent = text;
+  el.innerHTML = iconize(esc(text));
   host.querySelector('.dd-top')?.append(el);
   setTimeout(() => el.remove(), 1300);
 }
@@ -448,12 +460,4 @@ muteButton();
 const lastEv = run.events[run.events.length - 1];
 render(lastEv && lastEv.kind !== 'door' ? eventLine(lastEv) : '');
 if (over(run.s)) finish();
-else if (!run.actions.length) {
-  showCard({
-    kicker: `Daily Descent #${num}`,
-    title: 'How deep dare you go?',
-    html: `<p>Pick your doors, find what the boss fears, and climb out alive. You score your gold, plus ${HP_POINTS} for every ❤️ you keep, plus ${BOSS_BONUS} if you kill the boss. Die, and you score nothing.</p>
-      <div class="dd-bosschip">${boss.icon} <b>${esc(boss.name)}</b> waits in room ${ROOMS} · fears ${boss.item}</div>`,
-    button: { label: 'Descend', onClick: () => { closeCard(); [220, 165, 110].forEach((f, i) => setTimeout(() => blip(f, 0.2, 'sine', 0.1, -40), i * 140)); } },
-  });
-}
+// No intro card: room 1 is already open, with the boss and the scoring above it until the first step.

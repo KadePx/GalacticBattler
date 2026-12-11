@@ -151,7 +151,12 @@ export interface Foe {
 export interface War { name: string; since: number; sent: number; came: number; lost: number; slain: number; ours: boolean }
 
 /** An animal the colony keeps: livestock in the pen, or a dog with its person. */
-export interface Animal { id: number; k: string; x: number; y: number; px: number; py: number; born: number; /** eggs, milk or wool waiting to be collected */ prod: number; /** 0 starving .. 100 well fed */ fed: number; owner?: Id; name?: string }
+export interface Animal { id: number; k: string; x: number; y: number; px: number; py: number; born: number; /** eggs, milk or wool waiting to be collected */ prod: number; /** 0 starving .. 100 well fed */ fed: number; owner?: Id; name?: string;
+  /** (SIM_V 22, all optional) came by a player's asking, buying, boon or the owner's grant: not counted as a stray */ pet?: 1;
+  /** 0..100, how close it is to its person; filled on the first daily pass */ bond?: number;
+  /** day it was last played with, and last given a treat */ pt?: number; tt?: number;
+  /** tick its name was last chosen by a player (or set by the owner of the world) */ nt?: number;
+  /** took a blow for its person in the fight going on */ sv?: 1 }
 
 /** A wild animal wandering the map. */
 export interface Beast { id: number; k: string; x: number; y: number; px: number; py: number }
@@ -257,6 +262,12 @@ export interface Pawn {
   boonT?: number;
   /** the quest their player set them on: [which, where the count stood at the start, the tick it lapses] */
   quest?: [string, number, number];
+  /**
+   * a player's colonist on the thief's path (sim/thief.ts): clean jobs, heat 0..100, the day of their last job (-1: none),
+   * lying low until this day (-1: not), times convicted while on the path. Every field is always set, so the order
+   * of the keys never changes and two copies of a colony fingerprint the same.
+   */
+  thf?: { ok: number; h: number; at: number; lo: number; n: number };
   /** skills they have mastered (level 12+), in the order earned */
   mastered?: number[];
   /** the trade the player asked for (a profession key) */
@@ -585,6 +596,8 @@ export interface Colony {
   nextBeast?: number;
   /** the colony's own animals */
   herd?: Animal[];
+  /** (SIM_V 22) colonists waiting for a stray, oldest first: who, the kind wanted, the name chosen ('' for one from the list), the tick asked */
+  petq?: [Id, string, string, number][];
   nextAnimal?: number;
   /** crop kind -> tick it was last brought in, for the variety of the colony's table */
   fresh?: Record<string, number>;

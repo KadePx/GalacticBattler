@@ -91,6 +91,27 @@ ok('a trophy cannot be given away', me.urge?.[0] !== 'gift' && owns(me, 'foetoot
 ok('the host would refuse it too', nudgeOk(c, me, 'gift', friend.id, ITEM_AT.foetooth) !== null && nudgeOk(c, me, 'boon', 0, 0) !== null);
 me.items = me.items!.filter((i) => i[0] !== 'foetooth');
 
+// the thief's path: in, a purse lifted (or tried for), once a day, lying low, and out again
+ok('cannot lift a purse off the path', nudgeOk(c, me, 'lift', friend.id, 0) !== null);
+me.res = 6; me.resT = c.tick;
+send(c, 'shadow'); step(c); step(c);
+ok('took to the shadows for 1 Resolve', !!me.thf && me.thf.ok === 0 && resolveOf(c, me) === 5);
+friend.coin = 20;
+const coinF = friend.coin; const coinM = me.coin;
+send(c, 'lift', 0, friend.id); step(c); step(c);
+const took = coinF - friend.coin;
+ok('a lift either took a few silver or was seen', me.thf!.at >= 0 && ((took >= 1 && took <= 5 && Math.abs(me.coin - coinM - took) < 0.01 && me.thf!.ok === 1) || (took === 0 && me.thf!.h >= 15)), `took ${took}, heat ${me.thf!.h}`);
+ok('one job a day', nudgeOk(c, me, 'lift', 0, 0) !== null);
+const kid = c.pawns.find((p) => stage(c, p) < STAGE.TEEN);
+if (kid) ok('not from a child', nudgeOk(c, me, 'lift', kid.id, 0) !== null);
+friend.coin = 2;
+runDays(c, 1);
+ok('not from a purse that is nearly empty', nudgeOk(c, me, 'lift', friend.id, 0) !== null);
+send(c, 'lowlie'); step(c); step(c);
+ok('lying low', me.thf!.lo > 0 && nudgeOk(c, me, 'lowlie', 0, 0) !== null);
+send(c, 'straight'); step(c); step(c);
+ok('went straight', !me.thf);
+
 // quests pay out, items are earned by deeds, nothing breaks over a long run, and a save comes back the same
 runDays(c, 60);
 const withItems = c.pawns.filter((p) => p.items?.length).length;

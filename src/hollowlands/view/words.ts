@@ -218,6 +218,9 @@ export function bioText(c: Colony, b: Bio): string {
     case 'contest': return `Won the ${b.s ?? 'contest'} at the festival.`;
     case 'dream': return `Their dream came true: they ${b.s ?? 'got what they wanted'}.`;
     case 'bought': return `Bought from the pedlar: ${(b.s ?? 'something').toLowerCase()}.`;
+    case 'gotpet': { const [k, name] = (b.s ?? '').split('|'); return `Came by a ${k || 'pet'} of their own, ${name}.`; }
+    case 'petdied': { const [k, name] = (b.s ?? '').split('|'); return `Lost ${name}, their ${k || 'pet'}.`; }
+    case 'petsaved': return `Was saved from a blow by ${b.s ?? 'their dog'}, their dog.`;
     case 'gave': return `Gave ${o} a gift: ${(b.s ?? 'something').toLowerCase()}.`;
     case 'given': return `Was given a gift by ${o}: ${(b.s ?? 'something').toLowerCase()}.`;
     case 'sparred': return `Spent an afternoon practising ${b.s ?? 'their craft'} with ${o}.`;

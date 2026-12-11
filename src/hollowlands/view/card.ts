@@ -32,6 +32,8 @@ import { clockText, evText } from '../text';
 import { lookBlock, type LookInfo } from './asks';
 import { sheetHtml } from './sheet';
 import { ITEM_TOTAL, handHtml, interactHtml, packHtml } from './gearView';
+import { petHtml, petLine } from './petView';
+import { liftButton, thiefHtml } from './thiefView';
 import { DEVOTION, ILL_NAMES, PART_NAMES, STAGE_NAMES, actText, bioText, causeText, esc, faithName, moodColor, moodWord, pretty, qualityWord } from './words';
 
 type Who = Pawn | Dead;
@@ -273,8 +275,7 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
   if (pupil) h += `<div class="sub">Teaching ${whoLink(c, pupil.id)} as their apprentice</div>`;
   const champ = championOf(c);
   if (champ && champ.id === p.id) h += `<div class="sub"><span class="tie good">Champion of ${esc(champ.name.replace(/^the /, ''))}</span></div>`;
-  const dog = c.herd?.find((a) => a.k === 'dog' && a.owner === p.id);
-  if (dog) h += `<div class="sub">Has a dog, ${esc(dog.name ?? 'unnamed')}, who follows them everywhere</div>`;
+  h += petLine(c, p);
   if (p.tool) {
     const fit = p.act.k === 'work' && p.act.w && TOOL_FOR[p.act.w] ? (TOOL_FOR[p.act.w] === p.tool[0] ? '' : ' (not the right tool for this work)') : '';
     h += `<div class="sub" title="The right tool makes work go faster; without one it goes slower. Tools wear out with use.">Carries ${esc(TOOL_NAMES[p.tool[0]] ?? p.tool[0])}, ${p.tool[1] > 66 ? 'in good shape' : p.tool[1] > 33 ? 'well used' : 'nearly worn out'}${fit}</div>`;
@@ -301,7 +302,7 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
   h += packHtml(p);
   // someone else, while my own colonist is here: what mine can do about them
   const mineP = !ui.mine && ui.meId ? c.pawns.find((x) => x.id === ui.meId && !x.gone) : undefined;
-  if (mineP && stage(c, p) >= 2) h += interactHtml(c, mineP, p);
+  if (mineP && stage(c, p) >= 2) h += interactHtml(c, mineP, p) + liftButton(c, mineP, p);
 
   const gone = !!awayById(c, p.id);
   if (ui.mine && gone) h += `<div class="note">${esc(p.first)} is away with an expedition. You can lean on them again when they are home.</div>`;
@@ -339,6 +340,7 @@ export function pawnCard(c: Colony, p: Pawn, ui: CardUi): string {
     h += '<div class="nudges">' + offered.map(([d, i]) => `<button class="btn sm${p.wantProf === d.k ? ' on' : ''}" data-act="nudge" data-k="trade" data-v="${i}" title="${esc(d.blurb)} Uses ${esc(SKILL_NAMES[d.skill])} (theirs: ${Math.floor(p.sk[d.skill])}). Costs 1 Resolve."${res >= 1 && p.wantProf !== d.k ? '' : ' disabled'}>${esc(d.name)} <small>${Math.floor(p.sk[d.skill])}</small></button>`).join('') + (p.wantProf ? `<button class="btn sm" data-act="nudge" data-k="trade" data-v="-1"${res >= 1 ? '' : ' disabled'} title="Let the colony decide again. Costs 1 Resolve.">Any trade</button>` : '') + '</div>';
     h += '<div class="nudges">' + SKILL_NAMES.map((n, i) => { const held = !!p.focus && p.focus[0] === i && p.focus[1] > c.tick; return `<button class="btn sm${held ? ' on held' : ''}" data-act="nudge" data-k="focus" data-v="${i}"${res >= 1 && !held ? '' : ' disabled'}>${esc(n)}${held ? ` · ${Math.max(1, Math.ceil((p.focus![1] - c.tick) / 240))}d left` : ''}</button>`; }).join('') + '</div>';
   }
+  if (ui.mine && !gone && st >= 2) h += petHtml(c, p, resolveOf(c, p)) + thiefHtml(c, p, resolveOf(c, p));
   if (ui.mine) h += lookBlock(p.first, p.id, ui.look);
   const hand = h;
   h = '';

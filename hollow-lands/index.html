@@ -224,6 +224,9 @@
       #memorial { position: fixed; top: var(--top, 68px); left: 50%; transform: translateX(-50%); z-index: 3; padding: 10px 10px 10px 16px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; width: max-content; max-width: min(560px, calc(100vw - 24px)); }
       #memorial .t { flex: 1 1 220px; font-size: 13.5px; color: var(--dim); }
       #memorial .t b { color: var(--ink); font-weight: 600; }
+      #memorial .t.mine { color: var(--ink); } #memorial .pm, .tie .pm { font-style: normal; color: var(--accent2); margin-right: 3px; }
+      #memorial .brk { flex-basis: 100%; height: 0; } #memorial .brk:last-child { display: none; }
+      .wlabel.mine:not(.here) { color: var(--accent2); }
       .btn.go { background: var(--accent); color: var(--accentInk); border-color: transparent; font-weight: 600; }
       .btn.go:hover { background: var(--accent2); }
       .btn.big { height: 42px; padding: 0 22px; font-size: 15px; }
@@ -562,6 +565,13 @@
       .pips i.going { background: transparent; border-style: dashed; animation: sentpulse 1.2s steps(2) infinite; }
       .float.spend { color: var(--bad); }
       @media (prefers-reduced-motion: reduce) { .sentl, .shake, .pips i.going { animation: none; } }
+      /* a pet: its box on the Hand page, and the dialog that asks for its name */
+      #petdlg { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(5, 7, 12, 0.6); padding: 12px; }
+      #petdlg .wbox { display: grid; gap: 10px; padding: 14px 16px; }
+      #petdlg .petin { width: 100%; height: 40px; padding: 0 10px; font: inherit; font-size: 15px; color: var(--ink); background: var(--raise); border: 2px solid var(--line); border-radius: 6px; }
+      #petdlg .petin:focus { outline: none; border-color: var(--accent); }
+      #petdlg .petbad { color: #e88; margin: 0; }
+      .petbox { display: grid; gap: 6px; margin: 4px 0 8px; } .petbox .bar i { background: var(--accent2); }
     </style>
     <link rel="stylesheet" href="/src/shared/home-link.css" />
   </head>

@@ -11,6 +11,7 @@ import { think } from './mood';
 import { STAGE, has, pawnById, per, stage, stat } from './pawn';
 import { Rand, S } from './rng';
 import { addFact, learn, opinion } from './social';
+import { thiefConvicted, thiefDaily } from './thief';
 import { AX, type Colony, type Fact, type Pawn } from './types';
 
 const isClose = (a: Pawn, b: Pawn): boolean => a.sp === b.id || a.mo === b.id || a.fa === b.id || b.mo === a.id || b.fa === a.id || (!!a.mo && a.mo === b.mo) || a.rel[b.id]?.f === 1;
@@ -54,6 +55,11 @@ function steal(c: Colony, p: Pawn, what: string, r: Rand): void {
   const others = c.pawns.filter((o) => o !== p && !o.gone && stage(c, o) >= STAGE.TEEN);
   if (!others.length) return;
   const witness = guard && r.chance(0.5) ? guard : r.pick(others);
+  caught(c, p, witness, f, what);
+}
+
+/** Someone saw a theft: a player's colonist chooses, family and friends hush it, anyone else speaks up. */
+export function caught(c: Colony, p: Pawn, witness: Pawn, f: Fact, what: string): void {
   learn(c, witness, f);
   // a player's colonist decides for themselves what to do about it
   if (witness.owner && ask(c, witness, 'report', p.id, f.id, 1)) return;
@@ -72,6 +78,7 @@ function steal(c: Colony, p: Pawn, what: string, r: Rand): void {
 export function dailyCrime(c: Colony): void {
   const day = dayOf(c.tick);
   const r = new Rand(c.seed, S.CRIME, day);
+  thiefDaily(c);
   const adults = c.pawns.filter((p) => !p.gone && stage(c, p) >= STAGE.ADULT);
   for (const p of adults) {
     if (p.brk || p.id === c.gov.ruler) continue;
@@ -151,6 +158,7 @@ export function verdict(c: Colony, there: Pawn[]): void {
   else s = harsh === 0 ? SENTENCE.FINE : harsh === 1 ? (prior ? SENTENCE.FLOGGED : SENTENCE.STOCKS) : prior ? SENTENCE.MAIMED : SENTENCE.BRANDED;
   bump(c, 'convictions');
   if (!real) bump(c, 'wrongful');
+  if (tr.k === 'theft') thiefConvicted(accused);
   log(c, 'trial', accused.id, judge?.id, tr.k, s);
   note(c, accused, 'punished', undefined, String(s));
 

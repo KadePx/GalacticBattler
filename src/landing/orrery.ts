@@ -11,10 +11,14 @@ const LOOK: Record<string, { color: string; font: (px: number) => string }> = {
   hl: { color: '#f2b36b', font: (px) => `700 ${px}px "Pixelify Sans", monospace` },
   cw: { color: '#b9c4ff', font: (px) => `${px * 1.1}px "IM Fell English", Georgia, serif` },
   dy: { color: '#8ee3c8', font: (px) => `800 ${px}px "Bricolage Grotesque", sans-serif` },
+  og: { color: '#8fdcff', font: (px) => `800 ${px}px Syne, sans-serif` },
+  cp: { color: '#ff8fbf', font: (px) => `600 ${px * 1.05}px Fredoka, sans-serif` },
+  dd: { color: '#f0b45a', font: (px) => `600 ${px * 1.15}px "Grenze Gotisch", serif` },
   mm: { color: '#ffb27a', font: (px) => `${px}px Bungee, sans-serif` },
   gb: { color: '#ffd166', font: (px) => `${px * 0.62}px "Press Start 2P", monospace` },
   gh: { color: '#ffd166', font: (px) => `700 ${px}px "Pixelify Sans", monospace` },
   ms: { color: '#8fb0ff', font: (px) => `${px}px Bungee, sans-serif` },
+  pr: { color: '#ffc93c', font: (px) => `${px * 1.05}px "Lilita One", sans-serif` },
   rw: { color: '#8fe07a', font: (px) => `${px}px Bungee, sans-serif` },
 };
 const PLAIN = { color: '#f1eee4', font: (px: number) => `700 ${px}px "Bricolage Grotesque", sans-serif` };

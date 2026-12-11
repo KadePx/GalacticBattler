@@ -1,5 +1,8 @@
 // One detail per planet, taken from its game, so each reads as its own place:
 //   Daily Games: three moons, one per puzzle, lit once you have played it today
+//   Orbit Golf: a ball looping round on a dotted line, through a little wormhole
+//   Chain Pop: bubbles swelling round the planet and popping
+//   Daily Descent: torches on the night side, embers rising
 //   Galactic Battler: a little fleet circling, now and then trading a shot
 //   Moto Maze: a dashed track round the planet with a bike racing along it
 //   Mob Surge: two crowds, blue and red, swarming round in opposite directions
@@ -133,6 +136,20 @@ export function drawDecor(g: CanvasRenderingContext2D, phase: Phase, p: Spot, t:
       }
       return;
     }
+    case 'pr': {
+      // a little crowd of pebbles trotting round the planet, sprouts bobbing
+      if (phase === 'surface') return;
+      for (let i = 0; i < 16; i++) {
+        const a = t * 0.0009 + i * 0.16 + Math.floor(i / 8) * 1.1;
+        const m = around(p, a, r * (1.32 + (i % 3) * 0.1), 0.5, 0.15);
+        if (!want(m.behind)) continue;
+        const br = Math.max(1.6, r * 0.075);
+        const hop = Math.abs(Math.sin(t * 0.012 + i)) * br * 0.6;
+        dot(g, m.x, m.y - hop, br, '#e4ddcf', 0.95);
+        dot(g, m.x, m.y - hop - br * 1.05, br * 0.35, '#5cc24f', 0.95);
+      }
+      return;
+    }
     case 'rw': {
       if (phase === 'surface') { nightLights(g, p, t, 8, '#8fe07a', Math.max(2, r * 0.1), 0.6); return; }
       if (phase !== 'front') return;
@@ -141,6 +158,71 @@ export function drawDecor(g: CanvasRenderingContext2D, phase: Phase, p: Spot, t:
         const d = Math.hypot(lx, ly) || 1;
         const reach = 0.95 + life * 0.9;
         dot(g, p.x + (lx / d) * r * reach, p.y + (ly / d) * r * reach - life * r * 0.4, Math.max(1.2, r * 0.07) * (1 - life * 0.5), '#9cf07f', (1 - life) * 0.85);
+      });
+      return;
+    }
+    case 'gw': {
+      // letters spiralling down into the planet, like words dropping out of the well
+      if (phase !== 'front') return;
+      const L = 'WELLSTAR';
+      g.save();
+      g.font = `800 ${Math.max(7, r * 0.34)}px Sora, sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      for (let i = 0; i < 5; i++) {
+        const life = ((t * 0.00022 + i * 0.2) % 1 + 1) % 1; // 0..1, repeating
+        const a = i * 1.3 + life * 4;
+        const rr = r * (2.1 - life * 1.15);
+        g.globalAlpha = Math.min(1, (1 - life) * 2.2) * 0.9;
+        g.fillStyle = '#ece6ff';
+        g.fillText(L[i], p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr * 0.55);
+      }
+      g.restore(); g.globalAlpha = 1;
+      return;
+    }
+    case 'og': {
+      if (phase === 'surface') return;
+      const flat = 0.42, rot = -0.35, rr = r * 1.7;
+      const w = around(p, 0.5, rr, flat, rot);
+      if (want(w.behind)) {
+        g.save(); g.translate(w.x, w.y); g.rotate(t * 0.003);
+        g.strokeStyle = '#b89bff'; g.lineWidth = Math.max(1.2, r * 0.05);
+        for (let k = 0; k < 3; k++) { g.globalAlpha = 0.85 - k * 0.25; g.beginPath(); g.arc(0, 0, Math.max(3, r * 0.2) * (1 - k * 0.28), k * 2, k * 2 + 4.2); g.stroke(); }
+        g.restore(); g.globalAlpha = 1;
+      }
+      const a = t * 0.0026;
+      for (let k = 12; k >= 0; k--) {
+        const m = around(p, a - k * 0.14, rr, flat, rot);
+        if (!want(m.behind)) continue;
+        if (k === 0) { dot(g, m.x, m.y, Math.max(3.2, r * 0.13), '#8fdcff', 0.25); dot(g, m.x, m.y, Math.max(1.8, r * 0.075), '#ffffff'); }
+        else dot(g, m.x, m.y, Math.max(0.9, r * 0.035), '#cfeeff', 0.75 - k / 17);
+      }
+      return;
+    }
+    case 'cp': {
+      if (phase === 'surface') return;
+      const cols = ['#5fd0ff', '#8f7bff', '#ff5fa2'];
+      for (let i = 0; i < 10; i++) {
+        const life = ((t * 0.00042 + i * 0.317) % 1 + 1) % 1; // swell, then pop
+        const m = around(p, i * 0.63 + t * 0.00035, r * (1.3 + (i % 3) * 0.2), 0.55, 0.1);
+        if (!want(m.behind)) continue;
+        const br = Math.max(1.8, r * 0.12);
+        if (life < 0.82) dot(g, m.x, m.y, br * (0.35 + life * 0.8), cols[i % 3], 0.9);
+        else {
+          const k = (life - 0.82) / 0.18;
+          g.strokeStyle = cols[i % 3]; g.globalAlpha = 1 - k; g.lineWidth = 1.3;
+          g.beginPath(); g.arc(m.x, m.y, br * (1 + k * 1.4), 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
+        }
+      }
+      return;
+    }
+    case 'dd': {
+      if (phase === 'surface') { nightLights(g, p, t, 7, '#ff8a3d', Math.max(2.4, r * 0.11), 0.8); return; }
+      if (phase !== 'front') return;
+      scatter(p.slug + 'embers', 10).forEach(([lx], i) => {
+        const life = ((t * 0.0003 + i * 0.173) % 1 + 1) % 1;
+        const x = p.x + lx * r * 0.8 + Math.sin(t * 0.002 + i) * r * 0.08;
+        const y = p.y - r * (0.75 + life * 1.1);
+        dot(g, x, y, Math.max(1, r * 0.05) * (1 - life * 0.6), i % 3 ? '#ffb057' : '#ff6a2a', (1 - life) * 0.8);
       });
       return;
     }

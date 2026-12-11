@@ -10,7 +10,7 @@ import { DAYS_PER_YEAR, HARD_CAP, SOFT_CAP, TICKS_PER_DAY, TICKS_PER_HOUR, dayOf
 import { checkSpec, pawnFromSpec, type PawnSpec } from './create';
 import { addFact, learn } from './social';
 import { accuse } from './crime';
-import { nudge, takeHeir } from './player';
+import { giveTo, nudge, takeHeir } from './player';
 import { answer } from './ask';
 import { abroadInput } from './abroad';
 import { neighInput } from './neigh';
@@ -19,7 +19,7 @@ import { importPawns } from './settle';
 import { cells } from './data/buildings';
 import { PLAYABLE } from './data/races';
 import { canFight, spawnRaid } from './combat';
-import { buyBeasts } from './herd';
+import { buyBeasts, grantPet, rename } from './herd';
 import { foodUnits } from './econ';
 import { bump, log, note } from './events';
 import { infect, tend, wound } from './health';
@@ -118,6 +118,9 @@ export function applyInputs(c: Colony): void {
       }
     }
     else if (e.k === 'nudge') nudge(c, e);
+    // the owner of the world: a name put right, a pet given
+    else if (e.k === 'rename') rename(c, String(e.what), Number(e.id), String(e.first ?? ''), String(e.fam ?? ''));
+    else if (e.k === 'petgrant') grantPet(c, Number(e.id), String(e.kind), String(e.name ?? ''));
     else if (e.k === 'news') {
       log(c, 'news', undefined, undefined, String(e.what) + ':' + String(e.name) + ':' + String(e.who ?? ''));
       // something a neighbour has worked out: our own people start puzzling over it too
@@ -156,6 +159,7 @@ export function applyInputs(c: Colony): void {
       }
     }
     else if (e.k === 'heir') takeHeir(c, e);
+    else if (e.k === 'owner') giveTo(c, e);
     else if (e.k === 'join') {
       // a player's colonist walks in off the road
       const spec = e.spec as PawnSpec;
