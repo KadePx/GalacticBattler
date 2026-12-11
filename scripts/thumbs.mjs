@@ -14,6 +14,7 @@ const SHOTS = {
   'orbit-golf': { g: 'orbit-golf', title: 'Orbit Golf', sub: 'Bend it around the planets. Five new holes every day.', accent: '#6fd3ff', act: '0.5:0.4:0.46:0.56', wait: 2900 },
   'chain-pop': { g: 'chain-pop', title: 'Chain Pop', sub: 'Three taps. Everything swells. Save the big one.', accent: '#ff5ea8', act: '0.4:0.34;0.62:0.34;0.5:0.45', wait: 7400 },
   'daily-descent': { g: 'daily-descent', title: 'Daily Descent', sub: 'Ten rooms, one boss. Pick your doors.', accent: '#e8a33d' },
+  'moto-rally': { g: 'moto-rally', wait: 9500 },
   'pebble-rush': { g: 'pebble-rush', wait: 2900 },
   daily: { g: 'orbit-golf,chain-pop,daily-descent', title: "Today's three", sub: 'Three new daily puzzles, the same for everyone.', accent: '#7cc4ff' },
 };

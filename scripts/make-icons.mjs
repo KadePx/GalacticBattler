@@ -135,26 +135,18 @@ const icons = {
       return g;
     },
   },
-  // Moto Maze: maze walls with a rider racing through
-  'moto-maze': {
-    bg: '#2c2836',
+  // Moto Rally: a dirt road winding over green hills, a rider on it
+  'moto-rally': {
+    bg: '#8fc4ea',
     draw() {
       const g = grid();
-      stamp(g, [
-        'TTTTTTTT',
-        'T..O...T',
-        'T.OO.O.T',
-        'T....O.T',
-        'TT.OOO.T',
-        'T..O.Y.T',
-        'T.OO...T',
-        'TTTT.TTT',
-      ], { T: '#2f9a92', O: '#e07a5a' }, 4);
-      // wall tops for depth
-      const o = g.map((r) => [...r]);
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (o[y][x] && (y === 0 || o[y - 1][x] !== o[y][x])) g[y][x] = o[y][x] === '#2f9a92' ? '#5cc7bd' : '#f4a585';
-      // rider: helmet + bike
-      stamp(g, ['.YY.', 'YYYY', 'RRRR', 'K..K'], { Y: '#ffd23f', R: '#ff5a3c', K: '#14121a' }, 1, 6, 6);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const hill = 13 + Math.round(Math.sin(x * 0.35) * 2 + Math.sin(x * 0.11 + 1) * 3);
+        if (y >= hill) g[y][x] = y - hill < 2 ? '#7fc45c' : (x + y) % 7 === 0 ? '#58993f' : '#63a849';
+        const mid = 16 + Math.sin((y - 12) * 0.32) * 6 * ((y - 10) / 22), half = 1 + (y - 12) * 0.22;
+        if (y >= 15 && Math.abs(x - mid) <= half) g[y][x] = Math.abs(x - mid) > half - 1 ? '#f1e2c4' : '#a07c5c';
+      }
+      stamp(g, ['.YY.', 'YYYY', 'RRRR', 'K..K'], { Y: '#ffd23f', R: '#ff5a3c', K: '#14121a' }, 2, 1, 6);
       return g;
     },
   },

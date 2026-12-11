@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { merge, paint, place } from '../rotwave/models';
 import {
-  CS, DIRS, DI, DJ, RAMP_H, T, WALL_H, type Maze,
-  cellAt, cellCenter, collide, dayKey, genMaze, hash, isOpen, mazeNum, rng, shiftDay,
-} from './maze';
+  CELL, HALF_W, LAUNCH, TRAIL_HALF, type Theme, type Track,
+  buildGrid, checkRun, dayKey, finishOf, genTrack, guess, hash, heightAt, inWorld, rng, shiftDay, startOf, trackNum, waterLevel,
+} from './track';
 import { type Bike, type Ev, type Input, DT, SAMPLE_EVERY, newBike, noInput, speedOf, step, wrap } from './sim';
 import { type Sample, MAX_SAMPLES, SAMPLE_MS, decode, encode, stepsToMs } from './path';
 import {
@@ -17,7 +17,6 @@ const PALETTE = [0xff5a3c, 0x3ca0ff, 0xffd23c, 0x4fd17a, 0xc65cff, 0xff7ac8, 0x2
 const css = (c: number) => '#' + c.toString(16).padStart(6, '0');
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const LAUNCH = '2026-11-07'; // maze #1
 
 export function fmt(ms: number, dec = 2) {
   const s = ms / 1000;
@@ -33,7 +32,8 @@ const cleanName = (raw: string) => {
 
 // ---------------------------------------------------------------- save
 
-interface Save { id: string; name: string; color: number; look: number; ghosts: boolean; muted: boolean; best: Record<string, { ms: number; path: string }> }
+interface Save { rbest: Record<string, { ms: number; path: string }>; id: string; name: string; color: number; look: number; ghosts: boolean; muted: boolean; best: Record<string, { ms: number; path: string }> }
+// The key is Moto Maze's, so riders keep their name and look (the other dailies read it too). Rally bests live in `rbest`.
 const SAVE_KEY = 'motomaze.v1';
 function loadSave(): Save {
   let s: Partial<Save> = {};
@@ -50,7 +50,8 @@ function loadSave(): Save {
       : packLook({ hat: 0, hair: Math.floor(Math.random() * HAIRS.length), hairColor: Math.floor(Math.random() * HAIR_COLORS.length), skin: Math.floor(Math.random() * SKINS.length) }),
     ghosts: s.ghosts !== false,
     muted: !!s.muted,
-    best: s.best && typeof s.best === 'object' ? s.best : {},
+    best: {},
+    rbest: s.rbest && typeof s.rbest === 'object' ? s.rbest : {},
   };
 }
 const save = loadSave();
@@ -59,7 +60,7 @@ const colorCode = () => save.color + PALETTE.length * save.look;
 const lookOf = (code: number) => unpackLook(Math.floor(code / PALETTE.length));
 function persist() {
   const keep = [dayKey(), dayKey(Date.now() - 864e5)];
-  for (const k of Object.keys(save.best)) if (!keep.includes(k)) delete save.best[k];
+  for (const k of Object.keys(save.rbest)) if (!keep.includes(k)) delete save.rbest[k];
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* ignore */ }
 }
 persist();
@@ -76,10 +77,10 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 host.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const FOG = 0xf4ae86;
+const FOG = 0xf4ae86; // each day's theme sets its own sky, fog and light: see applyTheme
 scene.background = new THREE.Color(FOG);
 scene.fog = new THREE.Fog(FOG, 50, 210);
-const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1500);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 2400);
 
 {
   const g = new THREE.SphereGeometry(700, 18, 12);
@@ -99,7 +100,8 @@ const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1500);
   scene.userData.sky = sky;
 }
 
-scene.add(new THREE.HemisphereLight(0xffe4cc, 0x5a3a4e, 1.25));
+const hemi = new THREE.HemisphereLight(0xffe4cc, 0x5a3a4e, 1.25);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffdcb0, 2.3);
 sun.castShadow = true;
 sun.shadow.mapSize.set(PHONE ? 1024 : 2048, PHONE ? 1024 : 2048);
@@ -120,6 +122,9 @@ function setShadow(focus: THREE.Vector3, span: number) {
 }
 
 const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.05 });
+// the road lies a hand's width above the ground it is draped on; the offset stops the two fighting
+const ROAD_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+const RAMP_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, side: THREE.DoubleSide });
 const GHOST_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.8, transparent: true, opacity: 0.45, depthWrite: false });
 
 function resize() {
@@ -223,14 +228,10 @@ function poseRig(r: Rig, x: number, y: number, z: number, h: number, pitch: numb
 
 // ---------------------------------------------------------------- world
 
-const WALL_COLORS = [0xff7462, 0x3fc1c9, 0xffbf47, 0x9d78ff];
-interface Crate { mesh: THREE.Mesh; x: number; y: number; z: number; vx: number; vy: number; vz: number; wx: number; wz: number; s: number; hx: number; hz: number; moving: boolean }
 let world: THREE.Group | null = null;
-let crates: Crate[] = [];
 let boostTex: THREE.CanvasTexture | null = null;
 let finishBeam: THREE.Mesh | null = null;
-let finishRing: THREE.Mesh | null = null;
-const CRATE_GEO = paint(box(1, 1, 1), 0xc98b4b, 0.25);
+let waterMesh: THREE.Mesh | null = null;
 
 function checkerTex(n: number, a: string, b: string) {
   const c = document.createElement('canvas');
@@ -265,221 +266,324 @@ function makeBoostTex() {
   return t;
 }
 
-function buildWorld(m: Maze) {
+/** A flat-shaded mesh from loose triangles: positions and one colour per corner. */
+function triMesh(pos: number[], col: number[], mat: THREE.Material = MAT) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return new THREE.Mesh(g, mat);
+}
+
+/** One roadside thing, built at the origin standing on y = 0. */
+function propParts(kind: string, s: number, r: () => number): THREE.BufferGeometry[] {
+  const cone = (rad: number, h: number, n: number) => new THREE.ConeGeometry(rad, h, n);
+  switch (kind) {
+    case 'cactus': {
+      const hh = (2.2 + r() * 2.2) * s, side = r() < 0.5 ? 1 : -1;
+      return [
+        paint(place(box(0.7, hh, 0.7), [0, hh / 2, 0]), 0x5f9a4a, 0.15, r),
+        paint(place(box(0.5, 1.4, 0.5), [side * 0.75, hh * 0.6, 0]), 0x5f9a4a, 0.15, r),
+        paint(place(box(0.8, 0.4, 0.5), [side * 0.45, hh * 0.45, 0]), 0x5f9a4a, 0.15, r),
+      ];
+    }
+    case 'pine': case 'snowpine': case 'maple': {
+      const hh = (5 + r() * 4) * s;
+      const leaf = kind === 'pine' ? [0x2f6b3c, 0x3a7d45, 0x286034] : kind === 'snowpine' ? [0x3f6f5a, 0xf2f6fb, 0xe3edf5] : [0xe0622a, 0xf0a030, 0xc23a2a];
+      const parts = [paint(place(cyl(0.22 * s, 0.34 * s, hh * 0.45, 6), [0, hh * 0.22, 0]), 0x6a4a32, 0.12, r)];
+      if (kind === 'maple') {
+        const c = leaf[Math.floor(r() * 3)];
+        parts.push(paint(place(new THREE.IcosahedronGeometry(hh * 0.3, 0), [0, hh * 0.62, 0], [r() * 3, r() * 3, 0], [1, 0.85, 1]), c, 0.16, r));
+        parts.push(paint(place(new THREE.IcosahedronGeometry(hh * 0.2, 0), [hh * 0.16, hh * 0.84, 0.2], [r() * 3, r() * 3, 0]), c, 0.2, r));
+      } else {
+        for (let k = 0; k < 3; k++) parts.push(paint(place(cone((1.75 - k * 0.42) * s, hh * 0.36, 7), [0, hh * (0.42 + k * 0.2), 0], [0, r() * 3, 0]), leaf[kind === 'snowpine' ? (k === 0 ? 0 : 1 + (k % 2)) : k], 0.12, r));
+      }
+      return parts;
+    }
+    case 'palm': {
+      const hh = (5 + r() * 3) * s, lean = (r() - 0.5) * 0.5;
+      const parts = [paint(place(cyl(0.18 * s, 0.3 * s, hh, 6), [Math.sin(lean) * hh * 0.5, hh / 2, 0], [0, 0, -lean]), 0x8a6a48, 0.12, r)];
+      const tx = Math.sin(lean) * hh;
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + r();
+        parts.push(paint(place(box(2.6 * s, 0.08, 0.7 * s), [tx + Math.cos(a) * 1.15 * s, hh - 0.25, Math.sin(a) * 1.15 * s], [0, -a, -0.45]), k % 2 ? 0x3f9a4a : 0x4fb35a, 0.12, r));
+      }
+      return parts;
+    }
+    case 'ice': {
+      const hh = (2.4 + r() * 2) * s;
+      return [
+        paint(place(cone(1.1 * s, hh, 5), [0, hh / 2, 0], [0, r() * 3, 0.08]), 0xbfe6ff, 0.1, r),
+        paint(place(cone(0.6 * s, hh * 0.6, 5), [0.7 * s, hh * 0.3, 0.3], [0, r() * 3, -0.2]), 0xe6f6ff, 0.1, r),
+      ];
+    }
+    case 'spire': {
+      const hh = (3 + r() * 3.5) * s;
+      return [
+        paint(place(cone(1.15 * s, hh, 5), [0, hh / 2, 0], [0, r() * 3, (r() - 0.5) * 0.2]), 0x2a2228, 0.14, r),
+        paint(place(cone(0.7 * s, hh * 0.5, 5), [-0.6 * s, hh * 0.25, 0.4], [0, r() * 3, 0.25]), 0x3a2e34, 0.14, r),
+      ];
+    }
+    case 'ember': {
+      return [
+        paint(place(new THREE.DodecahedronGeometry(0.75 * s, 0), [0, 0.4 * s, 0], [r() * 3, r() * 3, 0], [1, 0.7, 1]), 0x2a2228, 0.14, r),
+        paint(place(new THREE.DodecahedronGeometry(0.38 * s, 0), [0.1, 0.85 * s, 0], [r() * 3, r() * 3, 0]), 0xff7a2a, 0.2, r),
+      ];
+    }
+    default: { // rock
+      const rs = 1.3 * s;
+      return [paint(place(new THREE.DodecahedronGeometry(rs, 0), [0, rs * 0.45, 0], [r() * 3, r() * 3, r() * 3], [1, 0.72, 1]), 0x8a8078, 0.16, r)];
+    }
+  }
+}
+
+const tA = new THREE.Color(), tB = new THREE.Color(), tC = new THREE.Color();
+
+/** Sky, fog and light for the day's theme. */
+function applyTheme(th: Theme) {
+  const [top, mid, low] = th.sky;
+  scene.background = new THREE.Color(low);
+  (scene.fog as THREE.Fog).color.setHex(low);
+  const sky = scene.userData.sky as THREE.Mesh;
+  const pos = sky.geometry.attributes.position, col = sky.geometry.attributes.color;
+  tA.setHex(top); tB.setHex(mid); tC.setHex(low);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i) / 700;
+    if (y > 0.15) c.copy(tB).lerp(tA, Math.min(1, (y - 0.15) / 0.6));
+    else c.copy(tC).lerp(tB, Math.max(0, (y + 0.05) / 0.2));
+    col.setXYZ(i, c.r, c.g, c.b);
+  }
+  col.needsUpdate = true;
+  hemi.color.setHex(th.hemiSky); hemi.groundColor.setHex(th.hemiGround);
+  sun.color.setHex(th.sun); sun.intensity = th.sunPower;
+}
+
+function buildWorld(m: Track) {
   if (world) {
     world.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (mesh.geometry && mesh.geometry !== CRATE_GEO) mesh.geometry.dispose();
+      if (mesh.geometry) mesh.geometry.dispose();
       const mat = mesh.material as THREE.Material | undefined;
-      if (mat && mat !== MAT) { (mat as THREE.MeshBasicMaterial).map?.dispose(); mat.dispose(); }
+      if (mat && mat !== MAT && mat !== ROAD_MAT && mat !== RAMP_MAT) { (mat as THREE.MeshBasicMaterial).map?.dispose(); mat.dispose(); }
     });
     scene.remove(world);
   }
   world = new THREE.Group();
   scene.add(world);
+  const th = m.theme;
+  applyTheme(th);
   const r = rng(hash('scenery/' + m.day));
-  const W = m.w * CS, H = m.h * CS, cx = W / 2, cz = H / 2;
-  const span = Math.max(W, H);
+  const g = buildGrid(m);
+  const waterY = waterLevel(th);
 
-  // Desert floor around the maze, rising into low hills further out.
+  // The ground: every grid cell is two flat triangles, coloured by height, steepness and how near the road is.
   {
-    const g = new THREE.PlaneGeometry(1100, 1100, 60, 60).rotateX(-HALF).translate(cx, -0.15, cz);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const dx = p.getX(i) - cx, dz = p.getZ(i) - cz;
-      const d = Math.max(Math.abs(dx) - W / 2, Math.abs(dz) - H / 2);
-      if (d > 14) p.setY(i, -0.15 + Math.min(40, (d - 14) * 0.12) * (0.4 + r()) + Math.sin(dx * 0.03) * Math.cos(dz * 0.025) * Math.min(1, d / 60) * 9);
-    }
-    g.computeVertexNormals();
-    const mesh = new THREE.Mesh(paint(g, 0xe0a46c, 0.12, r), MAT);
-    mesh.receiveShadow = true;
-    world.add(mesh);
-  }
-  // Maze floor and walls.
-  {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) {
-      parts.push(paint(place(box(CS, 0.3, CS), [(i + 0.5) * CS, -0.15, (j + 0.5) * CS]), (i + j) % 2 ? 0x4b4656 : 0x524c5e, 0.05, r));
-    }
-    const floor = new THREE.Mesh(merge(parts), MAT);
-    floor.receiveShadow = true;
-    world.add(floor);
-
-    const wallParts: THREE.BufferGeometry[] = [];
-    const posts = new Set<number>();
-    const region = (i: number, j: number) => WALL_COLORS[(i < m.w / 2 ? 0 : 1) + (j < m.h / 2 ? 0 : 2)];
-    const addWall = (i: number, j: number, d: number) => {
-      const col = region(i, j);
-      const horiz = d === 0 || d === 2;
-      const vx = d === 1 ? i + 1 : i, vz = d === 2 ? j + 1 : j;
-      const len = CS - 2 * T - 0.6;
-      const x = horiz ? (i + 0.5) * CS : vx * CS, z = horiz ? vz * CS : (j + 0.5) * CS;
-      const sx = horiz ? len : 2 * T, sz = horiz ? 2 * T : len;
-      wallParts.push(paint(place(box(sx, WALL_H, sz), [x, WALL_H / 2, z]), col, 0.1, r));
-      wallParts.push(paint(place(box(sx + 0.12, 0.2, sz + 0.12), [x, WALL_H + 0.05, z]), new THREE.Color(col).lerp(new THREE.Color(0xffffff), 0.45).getHex(), 0.05, r));
-      posts.add(vz * (m.w + 1) + vx);
-      posts.add(horiz ? vz * (m.w + 1) + vx + 1 : (vz + 1) * (m.w + 1) + vx);
+    const low = new THREE.Color(th.ground[0]), high = new THREE.Color(th.ground[1]), steep = new THREE.Color(th.ground[2]), verge = new THREE.Color(th.verge);
+    const cells = (g.w - 1) * (g.h - 1);
+    const pos = new Float32Array(cells * 18), col = new Float32Array(cells * 18);
+    const c = new THREE.Color();
+    let o = 0;
+    const tri = (i0: number, j0: number, i1: number, j1: number, i2: number, j2: number) => {
+      const k0 = j0 * g.w + i0, k1 = j1 * g.w + i1, k2 = j2 * g.w + i2;
+      const y0 = g.y[k0], y1 = g.y[k1], y2 = g.y[k2];
+      const hi = Math.max(y0, y1, y2), lo = Math.min(y0, y1, y2);
+      const d = (g.d[k0] + g.d[k1] + g.d[k2]) / 3;
+      const t = Math.max(0, Math.min(1, ((y0 + y1 + y2) / 3 + th.hill * 0.2) / (th.hill * 1.3)));
+      c.copy(low).lerp(high, t);
+      if (hi - lo > CELL * 0.62) c.copy(steep);
+      else if (d < HALF_W + 3.5) c.lerp(verge, 0.85);
+      c.multiplyScalar(0.93 + r() * 0.14);
+      for (const [i, j, y] of [[i0, j0, y0], [i1, j1, y1], [i2, j2, y2]]) {
+        pos[o] = g.x0 + i * CELL; pos[o + 1] = y; pos[o + 2] = g.z0 + j * CELL;
+        col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b;
+        o += 3;
+      }
     };
-    for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) {
-      const wl = m.walls[j * m.w + i];
-      if (wl & DIRS[0]) addWall(i, j, 0);
-      if (wl & DIRS[3]) addWall(i, j, 3);
-      if (i === m.w - 1 && wl & DIRS[1]) addWall(i, j, 1);
-      if (j === m.h - 1 && wl & DIRS[2]) addWall(i, j, 2);
+    for (let j = 0; j < g.h - 1; j++) for (let i = 0; i < g.w - 1; i++) {
+      tri(i, j, i, j + 1, i + 1, j);
+      tri(i + 1, j + 1, i + 1, j, i, j + 1);
     }
-    for (const p of posts) {
-      const vx = p % (m.w + 1), vz = Math.floor(p / (m.w + 1));
-      wallParts.push(paint(place(box(1.3, WALL_H + 0.45, 1.3), [vx * CS, (WALL_H + 0.45) / 2, vz * CS]), 0x3a3146, 0.12, r));
-    }
-    const walls = new THREE.Mesh(merge(wallParts), MAT);
-    walls.castShadow = true;
-    walls.receiveShadow = true;
-    world.add(walls);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, MAT);
+    mesh.receiveShadow = true;
+    world.add(mesh);
   }
-  // Ramps: humps you can launch off either way.
-  if (m.ramps.length) {
-    const shape = new THREE.Shape();
-    shape.moveTo(-5, 0); shape.lineTo(-1.5, RAMP_H); shape.lineTo(1.5, RAMP_H); shape.lineTo(5, 0); shape.closePath();
-    const depth = CS - 2 * T - 0.1;
-    const parts = m.ramps.map((f) => {
-      const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
-      const [x, z] = cellCenter(m, f.c);
-      return paint(place(g, [x, 0, z], [0, f.axis === 0 ? 0 : -HALF, 0]), 0xffa630, 0.14, r);
-    });
-    for (const f of m.ramps) {
-      const [x, z] = cellCenter(m, f.c);
-      for (const s of [-1, 1]) {
-        const stripe = box(0.25, 0.04, depth - 0.4);
-        parts.push(paint(place(stripe, f.axis === 0 ? [x + s * 1.5, RAMP_H + 0.02, z] : [x, RAMP_H + 0.02, z + s * 1.5], [0, f.axis === 0 ? 0 : HALF, 0]), 0x2a1d10));
+  // Far country: the same land drawn coarsely out to the horizon, tucked under the fine ground where they overlap.
+  {
+    const size = m.rad * 2 + 900, seg = 72;
+    const geo = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-HALF);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      p.setY(i, m.land(x, z, 1e9) - (inWorld(m, x, z, CELL) ? 80 : 0.6)); // well under the map itself, whose valleys run deep
+    }
+    const flat = geo.toNonIndexed();
+    geo.dispose();
+    flat.computeVertexNormals();
+    const fp = flat.attributes.position, fn = flat.attributes.normal;
+    const col = new Float32Array(fp.count * 3);
+    const low = new THREE.Color(th.ground[0]), high = new THREE.Color(th.ground[1]), steep = new THREE.Color(th.ground[2]), c = new THREE.Color();
+    for (let i = 0; i < fp.count; i += 3) {
+      const y = (fp.getY(i) + fp.getY(i + 1) + fp.getY(i + 2)) / 3;
+      c.copy(low).lerp(high, Math.max(0, Math.min(1, (y + th.hill * 0.2) / (th.hill * 1.3))));
+      if (fn.getY(i) < 0.8) c.lerp(steep, 0.9);
+      if (th.id !== 'snow' && th.id !== 'volcano' && th.rim > 0 && y > th.hill * 3.4 + 34 + th.rim * 0.85) c.lerp(tA.setHex(0xf4f6fa), 0.8); // snow caps
+      c.multiplyScalar(0.93 + r() * 0.14);
+      for (let k = 0; k < 3; k++) col.set([c.r, c.g, c.b], (i + k) * 3);
+    }
+    flat.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    world.add(new THREE.Mesh(flat, MAT));
+  }
+  // Sea or lava.
+  waterMesh = null;
+  if (th.water !== undefined) {
+    const lava = th.id === 'volcano';
+    waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(m.rad * 2 + 900, m.rad * 2 + 900).rotateX(-HALF),
+      new THREE.MeshBasicMaterial({ color: th.water, transparent: !lava, opacity: lava ? 1 : 0.82 }));
+    waterMesh.position.y = waterY;
+    world.add(waterMesh);
+  }
+  // The road: a ribbon laid on the ground, a painted line down each edge.
+  {
+    const pos: number[] = [], col: number[] = [];
+    const road = new THREE.Color(th.road), edge = new THREE.Color(th.edge), c = new THREE.Color();
+    const offs = [-HALF_W, -HALF_W + 0.55, -2, 2, HALF_W - 0.55, HALF_W];
+    const pt = (i: number, off: number, lift: number): [number, number, number] => {
+      const x = m.px[i] - Math.cos(m.hd[i]) * off, z = m.pz[i] + Math.sin(m.hd[i]) * off;
+      return [x, heightAt(m, x, z) + lift, z];
+    };
+    for (let i = 0; i < m.n - 1; i++) {
+      const j = i + 1;
+      for (let k = 0; k < offs.length - 1; k++) {
+        const line = k === 0 || k === offs.length - 2;
+        if (line && Math.floor(i / 4) % 2) c.copy(road).multiplyScalar(0.9);
+        else if (line) c.copy(edge);
+        else c.copy(road).multiplyScalar((k === 2 ? 1.06 : 0.97) + r() * 0.06);
+        // right of travel is -x of the bike, so offsets run right to left: wind the quad to face up
+        const a = pt(i, offs[k], 0.1), b = pt(i, offs[k + 1], 0.1), d = pt(j, offs[k], 0.1), e = pt(j, offs[k + 1], 0.1);
+        pos.push(...a, ...b, ...d, ...b, ...e, ...d);
+        for (let q = 0; q < 6; q++) col.push(c.r, c.g, c.b);
       }
     }
-    const mesh = new THREE.Mesh(merge(parts), MAT);
+    // Trails: a narrow strip of worn ground straight across a bend, no paint.
+    const worn = new THREE.Color(th.road).lerp(new THREE.Color(th.verge), 0.55);
+    for (const t of m.trails) {
+      const len = Math.hypot(t.bx - t.ax, t.bz - t.az), ux = (t.bx - t.ax) / len, uz = (t.bz - t.az) / len;
+      const tp = (u: number, v: number): [number, number, number] => { const x = t.ax + ux * u - uz * v, z = t.az + uz * u + ux * v; return [x, heightAt(m, x, z) + 0.09, z]; };
+      for (let u = 4; u < len - 4; u += 2) for (const [v0, v1] of [[TRAIL_HALF, 0], [0, -TRAIL_HALF]]) {
+        c.copy(worn).multiplyScalar(0.92 + r() * 0.14);
+        const a = tp(u, v0), b = tp(u, v1), d = tp(u + 2, v0), e = tp(u + 2, v1);
+        pos.push(...a, ...b, ...d, ...b, ...e, ...d);
+        for (let q = 0; q < 6; q++) col.push(c.r, c.g, c.b);
+      }
+    }
+    const mesh = triMesh(pos, col, ROAD_MAT);
+    mesh.receiveShadow = true;
+    world.add(mesh);
+  }
+  // Ramps: a wedge standing on the road.
+  if (m.ramps.length) {
+    const pos: number[] = [], col: number[] = [];
+    const top = new THREE.Color(0xffa630), side = new THREE.Color(0x3a2a1e), stripe = new THREE.Color(0x2a1d10);
+    for (const rp of m.ramps) {
+      const fx = Math.sin(rp.h), fz = Math.cos(rp.h);
+      const at = (u: number, v: number, up: number): [number, number, number] => {
+        // sample just inside the ramp's footprint, where heightAt includes the slope
+        const uu = Math.max(0.01, Math.min(rp.len - 0.01, u)), vv = v * 0.998;
+        const y = heightAt(m, rp.x + fx * uu - fz * vv, rp.z + fz * uu + fx * vv);
+        return [rp.x + fx * u - fz * v, up ? y : y - rp.rise * (uu / rp.len) - 0.4, rp.z + fz * u + fx * v];
+      };
+      const quad = (a: number[], b: number[], c2: number[], d: number[], cc: THREE.Color) => {
+        pos.push(...a, ...b, ...c2, ...a, ...c2, ...d);
+        for (let q = 0; q < 6; q++) col.push(cc.r, cc.g, cc.b);
+      };
+      const strips = 6;
+      for (let k = 0; k < strips; k++) {
+        const u0 = (k / strips) * rp.len, u1 = ((k + 1) / strips) * rp.len;
+        quad(at(u0, rp.half, 1), at(u1, rp.half, 1), at(u1, -rp.half, 1), at(u0, -rp.half, 1), k === strips - 1 ? stripe : k % 2 ? top : tA.copy(top).multiplyScalar(0.9));
+        quad(at(u0, -rp.half, 1), at(u1, -rp.half, 1), at(u1, -rp.half, 0), at(u0, -rp.half, 0), side);
+        quad(at(u1, rp.half, 1), at(u0, rp.half, 1), at(u0, rp.half, 0), at(u1, rp.half, 0), side);
+      }
+      quad(at(rp.len, rp.half, 1), at(rp.len, rp.half, 0), at(rp.len, -rp.half, 0), at(rp.len, -rp.half, 1), side);
+    }
+    const mesh = triMesh(pos, col, RAMP_MAT);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     world.add(mesh);
   }
-  // Boost pads.
+  // Boost pads, lying on the slope.
   boostTex = makeBoostTex();
-  for (const f of m.boosts) {
-    const [x, z] = cellCenter(m, f.c);
-    const mat = new THREE.MeshBasicMaterial({ map: boostTex, transparent: true, opacity: 0.95, fog: true });
-    const pad = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6), mat);
-    pad.rotation.set(-HALF, 0, f.axis === 0 ? HALF : 0);
-    pad.position.set(x, 0.03, z);
-    world.add(pad);
+  for (const p of m.pads) {
+    const fx = Math.sin(p.h), fz = Math.cos(p.h), s = 2.3;
+    const corner = (u: number, v: number) => { const x = p.x + fx * u - fz * v, z = p.z + fz * u + fx * v; return [x, heightAt(m, x, z) + 0.16, z]; };
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([...corner(-s, s), ...corner(s, s), ...corner(s, -s), ...corner(-s, s), ...corner(s, -s), ...corner(-s, -s)], 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0], 2));
+    world.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: boostTex, transparent: true, opacity: 0.95 })));
   }
-  // Start and finish.
+  // Start and finish lines: a chequered strip and a gantry over each, and a gold beam you can see the finish by from anywhere.
+  for (const [s0, banner] of [[startOf(m), 0x3fc1c9], [finishOf(m), 0xffd166]] as const) {
+    const fx = Math.sin(s0.h), fz = Math.cos(s0.h), y0 = heightAt(m, s0.x, s0.z);
+    const corner = (u: number, v: number) => { const x = s0.x + fx * u - fz * v, z = s0.z + fz * u + fx * v; return [x, heightAt(m, x, z) + 0.14, z]; };
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute([...corner(-1.2, HALF_W), ...corner(1.2, HALF_W), ...corner(1.2, -HALF_W), ...corner(-1.2, HALF_W), ...corner(1.2, -HALF_W), ...corner(-1.2, -HALF_W)], 3));
+    sg.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 0.25, 1, 0.25, 0, 0, 1, 0.25, 1, 0], 2));
+    world.add(new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: checkerTex(8, '#1a1420', '#f8f0e0') })));
+    const parts: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) parts.push(paint(place(box(0.6, 7.4, 0.6), [side * (HALF_W + 0.9), 3.4, 0]), 0x3a3146, 0.08, r));
+    parts.push(paint(place(box(HALF_W * 2 + 3, 1.5, 0.5), [0, 6.6, 0]), banner, 0.05, r));
+    for (let k = -4; k <= 4; k++) parts.push(paint(place(box(0.7, 0.7, 0.56), [k * 1.4, 6.6 + (k % 2 ? 0.36 : -0.36), 0]), 0x1a1420, 0, r));
+    const gantry = new THREE.Mesh(merge(parts), MAT);
+    gantry.position.set(s0.x, y0, s0.z);
+    gantry.rotation.y = s0.h;
+    gantry.castShadow = true;
+    world.add(gantry);
+  }
   {
-    const [fx, fz] = cellCenter(m, m.finish);
-    const fl = new THREE.Mesh(new THREE.PlaneGeometry(CS - 1.2, CS - 1.2), new THREE.MeshBasicMaterial({ map: checkerTex(8, '#1a1420', '#f8f0e0') }));
-    fl.rotation.x = -HALF;
-    fl.position.set(fx, 0.02, fz);
-    world.add(fl);
-    finishBeam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 160, 14, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
-    finishBeam.position.set(fx, 80, fz);
+    const f = finishOf(m);
+    finishBeam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 260, 14, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+    finishBeam.position.set(f.x, heightAt(m, f.x, f.z) + 130, f.z);
     world.add(finishBeam);
-    finishRing = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.18, 6, 24),
-      new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
-    finishRing.rotation.x = HALF;
-    finishRing.position.set(fx, 0.4, fz);
-    world.add(finishRing);
-
-    const [sx, sz] = cellCenter(m, m.start);
-    const st = new THREE.Mesh(new THREE.PlaneGeometry(CS - 1.2, 1.4), new THREE.MeshBasicMaterial({ map: checkerTex(8, '#1a1420', '#f8f0e0') }));
-    st.material.map!.repeat.set(1, 0.18);
-    st.rotation.set(-HALF, 0, m.startH);
-    st.position.set(sx + Math.sin(m.startH) * 1.5, 0.02, sz + Math.cos(m.startH) * 1.5);
-    world.add(st);
   }
-  // Scenery: mesas, rocks and cacti outside the walls.
+  // Roadside trees and rocks (these you can hit), then more of the same scattered over the country.
   {
     const parts: THREE.BufferGeometry[] = [];
-    const rock = [0xc8643c, 0xb4553a, 0xd9814e, 0x9e4a3a];
-    for (let k = 0; k < 140; k++) {
-      const a = r() * Math.PI * 2, d = span * 0.5 + 16 + r() * 260;
-      const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * (H / W);
-      if (Math.abs(x - cx) < W / 2 + 10 && Math.abs(z - cz) < H / 2 + 10) continue;
-      const t = r();
-      if (t < 0.25 && d > span * 0.5 + 60) {
-        const rad = 10 + r() * 22, hh = 14 + r() * 30;
-        parts.push(paint(place(cyl(rad * 0.8, rad, hh, 7), [x, hh / 2 - 1, z], [0, r() * 3, 0]), rock[k % 4], 0.12, r));
-        parts.push(paint(place(cyl(rad * 0.82, rad * 0.8, 2, 7), [x, hh, z], [0, r() * 3, 0]), 0xe8a070, 0.1, r));
-      } else if (t < 0.6) {
-        const s = 1 + r() * 3.5;
-        parts.push(paint(place(new THREE.DodecahedronGeometry(s, 0), [x, s * 0.4, z], [r() * 3, r() * 3, r() * 3], [1, 0.7, 1]), rock[(k + 1) % 4], 0.15, r));
-      } else {
-        const hh = 2 + r() * 3;
-        parts.push(paint(place(box(0.7, hh, 0.7), [x, hh / 2, z]), 0x5f9a4a, 0.15, r));
-        const side = r() < 0.5 ? 1 : -1;
-        parts.push(paint(place(box(0.5, 1.4, 0.5), [x + side * 0.75, hh * 0.6, z]), 0x5f9a4a, 0.15, r));
-        parts.push(paint(place(box(0.8, 0.4, 0.5), [x + side * 0.45, hh * 0.45, z]), 0x5f9a4a, 0.15, r));
-      }
+    for (const o of m.obstacles) {
+      const y = heightAt(m, o.x, o.z);
+      if (y < waterY + 0.3) continue; // drowned: nothing to draw (and nothing rides there)
+      for (const p of propParts(o.kind, o.s, r)) parts.push(place(p, [o.x, y - 0.15, o.z], [0, r() * 6.28, 0]));
     }
-    const mesh = new THREE.Mesh(merge(parts), MAT);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    world.add(mesh);
-  }
-  // Crates.
-  crates = m.crates.map((s) => {
-    const mesh = new THREE.Mesh(CRATE_GEO, MAT);
-    mesh.scale.setScalar(s.s);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    world!.add(mesh);
-    return { mesh, x: s.x, y: s.s / 2, z: s.z, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0, s: s.s, hx: s.x, hz: s.z, moving: false };
-  });
-  resetCrates();
-}
-
-function resetCrates() {
-  for (const c of crates) {
-    Object.assign(c, { x: c.hx, z: c.hz, y: c.s / 2, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0, moving: false });
-    c.mesh.position.set(c.x, c.y, c.z);
-    c.mesh.rotation.set(0, (c.hx * 13.7) % 3, 0);
-  }
-}
-
-interface Pusher { x: number; y: number; z: number; vx: number; vz: number; player?: boolean }
-function updateCrates(dt: number, riders: Pusher[]) {
-  for (const c of crates) {
-    for (const p of riders) {
-      const dx = c.x - p.x, dz = c.z - p.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 0.7 + c.s * 0.6 || p.y > c.y + c.s) continue;
-      const sp = Math.hypot(p.vx, p.vz);
-      if (sp < 2) continue;
-      const nx = dx / (d || 1), nz = dz / (d || 1);
-      c.vx = p.vx * 0.85 + nx * sp * 0.35 + (Math.random() - 0.5) * 3;
-      c.vz = p.vz * 0.85 + nz * sp * 0.35 + (Math.random() - 0.5) * 3;
-      c.vy = 3 + sp * 0.22 + Math.random() * 2;
-      c.wx = (Math.random() - 0.5) * 14;
-      c.wz = (Math.random() - 0.5) * 14;
-      c.moving = true;
-      if (p.player) {
-        bike.vx *= 0.94; bike.vz *= 0.94;
-        sfx.thud(sp);
-        burst(c.x, c.y + 0.3, c.z, 10, 0xd8a060, 5, false);
+    // beyond the edge of the map: scenery only
+    const reach = m.rad + 330;
+    for (let k = 0; k < 520; k++) {
+      const x = (r() * 2 - 1) * reach, z = (r() * 2 - 1) * reach;
+      const kind = th.props[Math.floor(r() * th.props.length)];
+      if (inWorld(m, x, z, -3)) continue;
+      const y = m.land(x, z, 1e9) - 0.6;
+      if (y < waterY + 0.6) continue;
+      if (kind === 'mesa') {
+        if (r() > 0.3) continue;
+        const rad2 = 12 + r() * 24, hh = 16 + r() * 34;
+        parts.push(paint(place(cyl(rad2 * 0.8, rad2, hh, 7), [x, y + hh / 2 - 2, z], [0, r() * 3, 0]), [0xc8643c, 0xb4553a, 0xd9814e][k % 3], 0.12, r));
+        parts.push(paint(place(cyl(rad2 * 0.82, rad2 * 0.8, 2, 7), [x, y + hh - 1, z], [0, r() * 3, 0]), 0xe8a070, 0.1, r));
+        continue;
       }
+      const s = 1.6 * (0.8 + r() * 0.9);
+      for (const p of propParts(kind, s, r)) parts.push(place(p, [x, y - 0.2, z], [0, r() * 6.28, 0]));
     }
-    if (!c.moving) continue;
-    c.vy -= 28 * dt;
-    c.x += c.vx * dt; c.z += c.vz * dt; c.y += c.vy * dt;
-    collide(maze, c, c.s * 0.5, 0.4);
-    c.mesh.rotation.x += c.wx * dt;
-    c.mesh.rotation.z += c.wz * dt;
-    if (c.y < c.s / 2) {
-      c.y = c.s / 2;
-      c.vy = Math.abs(c.vy) > 2 ? -c.vy * 0.35 : 0;
-      c.vx *= 0.75; c.vz *= 0.75; c.wx *= 0.6; c.wz *= 0.6;
-      if (Math.hypot(c.vx, c.vz) < 0.4 && c.vy === 0) {
-        c.moving = false;
-        c.mesh.rotation.x = Math.round(c.mesh.rotation.x / HALF) * HALF;
-        c.mesh.rotation.z = Math.round(c.mesh.rotation.z / HALF) * HALF;
-      }
+    if (parts.length) {
+      const mesh = new THREE.Mesh(merge(parts), MAT);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      world.add(mesh);
     }
-    c.mesh.position.set(c.x, c.y, c.z);
   }
 }
 
@@ -500,7 +604,7 @@ points.frustumCulled = false;
 scene.add(points);
 const tmpC = new THREE.Color();
 
-function spark(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: number, life: number, grav: boolean) {
+function spark(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: number, life: number, grav: boolean | 'drift') {
   const i = pNext;
   pNext = (pNext + 1) % PN;
   pPos.set([x, y, z], i * 3);
@@ -508,7 +612,7 @@ function spark(x: number, y: number, z: number, vx: number, vy: number, vz: numb
   tmpC.setHex(color);
   pCol.set([tmpC.r, tmpC.g, tmpC.b], i * 3);
   pLife[i] = life;
-  pGrav[i] = grav ? 1 : 0;
+  pGrav[i] = grav === true ? 1 : grav === false ? 0 : 2; // 2 = drifts at a steady speed (snow, embers)
 }
 function burst(x: number, y: number, z: number, n: number, color: number, speed: number, grav = true) {
   for (let k = 0; k < n; k++) {
@@ -521,10 +625,10 @@ function updateParticles(dt: number) {
     pLife[i] -= dt;
     const o = i * 3;
     if (pLife[i] <= 0) { pPos[o + 1] = -9999; continue; }
-    if (pGrav[i]) pVel[o + 1] -= 22 * dt;
-    else { pVel[o] *= 1 - 2 * dt; pVel[o + 1] = pVel[o + 1] * (1 - 2 * dt) + 1.2 * dt; pVel[o + 2] *= 1 - 2 * dt; }
+    if (pGrav[i] === 1) pVel[o + 1] -= 22 * dt;
+    else if (pGrav[i] === 0) { pVel[o] *= 1 - 2 * dt; pVel[o + 1] = pVel[o + 1] * (1 - 2 * dt) + 1.2 * dt; pVel[o + 2] *= 1 - 2 * dt; }
     pPos[o] += pVel[o] * dt;
-    pPos[o + 1] = Math.max(0.02, pPos[o + 1] + pVel[o + 1] * dt);
+    pPos[o + 1] += pVel[o + 1] * dt;
     pPos[o + 2] += pVel[o + 2] * dt;
   }
   pGeo.attributes.position.needsUpdate = true;
@@ -767,26 +871,16 @@ function readInput(): Input {
   return { thr: thr ? 1 : 0, brk: brk ? 1 : 0, steer: keySteer || touchSteer, drift: k('Space', 'ShiftLeft', 'ShiftRight') || touchState.drift };
 }
 
-/** Test rider: follows the shortest route using the maze's distance field. */
+/** Test rider: aims at the road a little way ahead and slows for the bends it can see coming. */
 function botInput(): Input {
-  const b = bike;
-  let c = cellAt(maze, b.x, b.z);
-  let tx = 0, tz = 0;
-  for (let look = 0; look < 2; look++) {
-    let next = -1;
-    for (let d = 0; d < 4; d++) {
-      if (!isOpen(maze, c, d)) continue;
-      const n = c + DI[d] + DJ[d] * maze.w;
-      if (maze.dist[n] === maze.dist[c] - 1) next = n;
-    }
-    if (next < 0) break;
-    [tx, tz] = cellCenter(maze, next);
-    if (look === 0 && Math.hypot(tx - b.x, tz - b.z) > CS * 0.7) break;
-    c = next;
-  }
-  const err = wrap(Math.atan2(tx - b.x, tz - b.z) - b.h);
+  const b = bike, m = maze;
   const sp = speedOf(b);
-  return { thr: Math.abs(err) < 0.7 ? 1 : 0.3, brk: Math.abs(err) > 1.1 && sp > 11 ? 1 : 0, steer: clamp(-err * 3, -1, 1), drift: false };
+  const ahead = Math.min(m.n - 1, b.seg + 5 + Math.floor(sp * 0.42));
+  const err = wrap(Math.atan2(m.px[ahead] - b.x, m.pz[ahead] - b.z) - b.h);
+  let tight = 0;
+  for (let k = 4; k < 46; k++) tight = Math.max(tight, Math.abs(m.curv[Math.min(m.n - 1, b.seg + k)]));
+  const safe = Math.sqrt((19 * m.theme.grip) / Math.max(tight, 1e-4));
+  return { thr: sp < safe ? 1 : 0, brk: sp > safe + 3 ? 1 : 0, steer: clamp(-err * 3, -1, 1), drift: false };
 }
 
 // ---------------------------------------------------------------- API
@@ -797,7 +891,7 @@ interface Board { day: string; total: number; top: BoardRow[]; me: { rank: numbe
 
 async function getBoard(day: string, paths: number): Promise<Board | null> {
   try {
-    const r = await fetch(`/api/moto?day=${day}&player=${save.id}&paths=${paths}`);
+    const r = await fetch(`/api/rally?day=${day}&player=${save.id}&paths=${paths}`);
     if (!r.ok) return null;
     return (await r.json()) as Board;
   } catch {
@@ -807,7 +901,7 @@ async function getBoard(day: string, paths: number): Promise<Board | null> {
 
 async function postRun(day: string, ms: number, path: string) {
   try {
-    const r = await fetch('/api/moto', {
+    const r = await fetch('/api/rally', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ player: save.id, name: save.name, color: colorCode(), day, ms, path }),
@@ -823,8 +917,7 @@ async function postRun(day: string, ms: number, path: string) {
 
 type Mode = 'menu' | 'count' | 'ride' | 'done' | 'watch';
 let mode: Mode = 'menu';
-let maze = genMaze(dayKey());
-let bike: Bike = newBike(maze);
+let maze: Track = genTrack(dayKey());
 let rig = makeRig(PALETTE[save.color], lookOf(colorCode()), false);
 scene.add(rig.root);
 let samples: Sample[] = [];
@@ -835,13 +928,14 @@ let camH = 0;
 let board: Board | null = null;
 let pending: { day: string; ms: number; path: string } | null = null;
 buildWorld(maze);
+let bike: Bike = newBike(maze);
 
-interface Ghost { name: string; color: number; ms: number; s: Sample[]; me: boolean; rig: Rig; done: boolean; x: number; z: number; y: number; vx: number; vz: number }
+interface Ghost { prog: Float32Array; name: string; color: number; ms: number; s: Sample[]; me: boolean; rig: Rig; done: boolean; x: number; z: number; y: number; vx: number; vz: number }
 let ghosts: Ghost[] = [];
 
 function loadMaze(day: string) {
   if (maze.day === day) return;
-  maze = genMaze(day);
+  maze = genTrack(day);
   buildWorld(maze);
 }
 
@@ -862,7 +956,7 @@ function addGhost(run: { name: string; color: number; ms: number; path: string; 
   r.body.material = solid ? MAT : GHOST_MAT;
   if (r.label) r.label.material.opacity = solid ? 1 : 0.7;
   scene.add(r.root);
-  const g: Ghost = { name: run.name, color, ms: run.ms, s, me: run.me, rig: r, done: false, x: s[0].x, z: s[0].z, y: 0, vx: 0, vz: 0 };
+  const g: Ghost = { prog: Float32Array.from(s, (p) => guess(maze, p.x, p.z)), name: run.name, color, ms: run.ms, s, me: run.me, rig: r, done: false, x: s[0].x, z: s[0].z, y: s[0].y, vx: 0, vz: 0 };
   ghosts.push(g);
   return g;
 }
@@ -924,8 +1018,8 @@ function renderBoard(el: HTMLElement, rows: BoardRow[] | null, emptyText: string
 
 function menuText() {
   const day = dayKey();
-  const mine = save.best[day];
-  let s = `Maze #${mazeNum(day)} · ${prettyDay(day)} · new maze in ${untilReset()}`;
+  const mine = save.rbest[day];
+  let s = `Track #${trackNum(day)} · <b>${maze.theme.name}</b> · new track in ${untilReset()}`;
   if (board?.me) s += `<br>Your best: <b>${fmt(board.me.ms)}</b> (#${board.me.rank} of ${board.total})`;
   else if (mine) s += `<br>Your best: <b>${fmt(mine.ms)}</b>`;
   $('menuSub').innerHTML = s;
@@ -948,7 +1042,6 @@ function showMenu() {
   clearGhosts();
   if (maze.day !== dayKey()) loadMaze(dayKey());
   bike = newBike(maze);
-  resetCrates();
   rig.root.visible = true;
   setScreens({ menu: true });
   menuText();
@@ -963,12 +1056,10 @@ function startRide() {
   const day = dayKey();
   if (maze.day !== day) loadMaze(day);
   bike = newBike(maze);
-  bike.y = 0;
   samples = [sampleOf(bike)];
-  resetCrates();
   clearGhosts();
   if (save.ghosts) {
-    const mine = save.best[day];
+    const mine = save.rbest[day];
     const leader = board?.runs?.find((r) => !r.me);
     const meRun = board?.runs?.find((r) => r.me);
     if (leader) addGhost(leader, false);
@@ -984,13 +1075,14 @@ function startRide() {
   $('count').textContent = '3';
   sfx.beep(false);
   $('time').textContent = fmt(0);
-  const mine = save.best[day];
-  $('timeSub').textContent = mine ? `BEST ${fmt(mine.ms)}` : `MAZE #${maze.num}`;
+  const mine = save.rbest[day];
+  $('timeSub').textContent = mine ? `BEST ${fmt(mine.ms)}` : `TRACK #${maze.num} · ${maze.theme.name.toUpperCase()}`;
   $('keys').classList.toggle('hidden', !!mine);
   camH = bike.h;
   chaseCam(1, true);
 }
 
+let quiet = false; // the wipeout already has its own message (splash, edge of the map)
 function onEv(e: Ev, v: number) {
   const b = bike;
   switch (e) {
@@ -999,7 +1091,8 @@ function onEv(e: Ev, v: number) {
       shake = 0.6;
       burst(b.x, b.y + 0.6, b.z, 26, 0xffb347, 9);
       burst(b.x, b.y + 0.3, b.z, 14, 0xb8a090, 4, false);
-      toast('WIPEOUT!', '', 900);
+      if (!quiet) toast('WIPEOUT!', '', 900);
+      quiet = false;
       break;
     case 'scrape':
       sfx.scrape(v);
@@ -1007,13 +1100,15 @@ function onEv(e: Ev, v: number) {
       shake = Math.max(shake, Math.min(0.25, v * 0.02));
       break;
     case 'land':
-      if (v > 5) { sfx.land(v); burst(b.x, 0.2, b.z, 12, 0xd9b48a, 5, false); shake = Math.max(shake, Math.min(0.3, v * 0.025)); }
+      if (v > 5) { sfx.land(v); burst(b.x, b.y + 0.2, b.z, 12, maze.theme.dust, 5, false); shake = Math.max(shake, Math.min(0.3, v * 0.025)); }
       break;
     case 'jump': sfx.jump(); break;
     case 'flip': sfx.flip(); sfx.boost(); toast(v > 1 ? 'DOUBLE FLIP!' : 'BACKFLIP!', '+ BOOST'); break;
     case 'boost': sfx.boost(); break;
     case 'driftBoost': sfx.boost(); toast('DRIFT BOOST', '', 700); break;
     case 'respawn': break;
+    case 'oob': toast('EDGE OF THE MAP', '', 900); quiet = true; break;
+    case 'splash': toast(maze.theme.id === 'volcano' ? 'TOO HOT!' : 'SPLASH!', '', 900); quiet = true; burst(b.x, b.y + 0.4, b.z, 30, maze.theme.water ?? 0xffffff, 8); break;
     case 'finish': break;
   }
 }
@@ -1048,10 +1143,11 @@ function updateRide(dt: number) {
     // finishRide has already cut the engine; turning it back on here left it droning on the results screen
     if (mode === 'ride') sfx.engine(true, speedOf(bike), readInput().thr, !bike.grounded);
     if (bike.drifting && Math.random() < 0.6) spark(bike.x - Math.sin(bike.h) * 0.7, 0.15, bike.z - Math.cos(bike.h) * 0.7, (Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2, 0xcfc4b8, 0.8, false);
+    // dust off the back wheel, thicker on the rough
+    if (bike.grounded && bike.crashT <= 0 && speedOf(bike) > 9 && Math.random() < (bike.off > 0 ? 0.9 : 0.25)) spark(bike.x - Math.sin(bike.h) * 0.8, bike.y + 0.15, bike.z - Math.cos(bike.h) * 0.8, (Math.random() - 0.5) * 2.5, 0.8 + Math.random(), (Math.random() - 0.5) * 2.5, maze.theme.dust, 0.7, false);
     const t = bike.steps * DT * 1000;
     for (const g of ghosts) poseGhost(g, t, dt);
   }
-  updateCrates(dt, [{ x: bike.x, y: bike.y, z: bike.z, vx: bike.vx, vz: bike.vz, player: true }, ...(mode === 'ride' ? ghosts : [])]);
   poseBike();
   if (mode !== 'done') {
     $('time').textContent = fmt(bike.steps * DT * 1000);
@@ -1077,13 +1173,13 @@ function finishRide() {
   const ms = stepsToMs(bike.steps);
   const day = maze.day;
   const path = encode(samples);
-  const prev = save.best[day];
+  const prev = save.rbest[day];
   const pb = !prev || ms < prev.ms;
   const storable = samples.length <= MAX_SAMPLES;
-  if (pb && storable) { save.best[day] = { ms, path }; persist(); }
+  if (pb && storable) { save.rbest[day] = { ms, path }; persist(); }
   sfx.finish();
   sfx.engine(false, 0, 0, false);
-  burst(bike.x, 1, bike.z, 60, 0xffd166, 12);
+  burst(bike.x, bike.y + 1, bike.z, 60, 0xffd166, 12);
   toast('FINISH!', fmt(ms), 1400);
   $('doneTime').textContent = fmt(ms);
   $('doneMsg').innerHTML = pb ? (prev ? `New best! <b>−${fmt(prev.ms - ms)}</b>` : 'First finish today!') : `Today's best: <b>${fmt(prev.ms)}</b> (+${fmt(ms - prev.ms)})`;
@@ -1133,10 +1229,9 @@ async function startWatch(day = dayKey()) {
   wDay = day;
   loadMaze(day);
   clearGhosts();
-  resetCrates();
   rig.root.visible = false;
   setScreens({ watch: true });
-  $('wday').textContent = `#${mazeNum(day)} · ${prettyDay(day)}`;
+  $('wday').textContent = `#${trackNum(day)} · ${maze.theme.name} · ${prettyDay(day)}`;
   ($('wNext') as HTMLButtonElement).disabled = day >= dayKey();
   ($('wPrev') as HTMLButtonElement).disabled = day <= LAUNCH;
   $('wlist').innerHTML = '';
@@ -1150,10 +1245,10 @@ async function startWatch(day = dayKey()) {
   if (token !== watchToken || mode !== 'watch') return;
   const runs = b?.runs ?? [];
   // Offline or no one yet: still show your own local best for today.
-  if (!runs.some((r) => r.me) && save.best[day]) runs.push({ name: save.name || 'YOU', color: colorCode(), ms: save.best[day].ms, path: save.best[day].path, me: true });
+  if (!runs.some((r) => r.me) && save.rbest[day]) runs.push({ name: save.name || 'YOU', color: colorCode(), ms: save.rbest[day].ms, path: save.rbest[day].path, me: true });
   for (const r of runs) addGhost(r, true);
   if (!ghosts.length) {
-    msg.innerHTML = b ? 'No one has ridden this maze yet.<br><br><button class="btn small" id="wRideNow">BE THE FIRST</button>' : 'Couldn’t load riders (offline).';
+    msg.innerHTML = b ? 'No one has ridden this track yet.<br><br><button class="btn small" id="wRideNow">BE THE FIRST</button>' : 'Couldn’t load riders (offline).';
     $('wRideNow')?.addEventListener('click', () => startRide());
     return;
   }
@@ -1172,7 +1267,7 @@ function exitWatch(toMenu = true) {
 }
 
 function togglePlay() {
-  if (wT >= wMax) { wT = 0; resetCrates(); winnerShown = false; }
+  if (wT >= wMax) { wT = 0; winnerShown = false; }
   wPlaying = !wPlaying;
   $('wPlay').textContent = wPlaying ? '❚❚' : '▶';
 }
@@ -1181,12 +1276,14 @@ function cycleCam() {
   $('wCam').textContent = camMode === 'sky' ? 'CAM: SKY' : 'CAM: CHASE';
 }
 
+/** How far along a ghost is at the watch clock: the road point nearest to it (so a shortcut shows as a jump ahead). */
+function progAt(g: Ghost) {
+  const f = wT / SAMPLE_MS, i = Math.min(g.prog.length - 1, Math.floor(f)), j = Math.min(g.prog.length - 1, i + 1);
+  return g.prog[i] + (g.prog[j] - g.prog[i]) * (f - Math.floor(f));
+}
 function standingOrder() {
   return ghosts
-    .map((g) => {
-      const c = Math.max(0, cellAt(maze, g.x, g.z));
-      return { g, key: g.done ? g.ms - 1e9 : maze.dist[c] * 1e5 - wT * 0 };
-    })
+    .map((g) => ({ g, key: g.done ? g.ms - 1e9 : -progAt(g) }))
     .sort((a, b) => a.key - b.key || a.g.ms - b.g.ms)
     .map((e) => e.g);
 }
@@ -1214,7 +1311,6 @@ function updateWatch(dt: number) {
   if (wT >= wMax && wPlaying) { wPlaying = false; $('wPlay').textContent = '↺'; }
   const stepDt = (wT - prevT) / 1000;
   for (const g of ghosts) poseGhost(g, wT, stepDt);
-  if (stepDt > 0) updateCrates(dt, ghosts.filter((g) => !g.done));
   if (!winnerShown && ghosts[0].done) {
     winnerShown = true;
     toast(`${ghosts[0].name} WINS`, fmt(ghosts[0].ms), 2200);
@@ -1224,7 +1320,7 @@ function updateWatch(dt: number) {
   standT -= dt;
   if (standT <= 0) { standT = 0.25; updateStandings(); }
   // Big bikes and tags from the sky, so you can follow the race.
-  const big = camMode === 'sky' ? 2.4 : 1;
+  const big = camMode === 'sky' ? 4 : 1;
   for (const g of ghosts) {
     g.rig.root.scale.setScalar(big);
     if (g.rig.label) { g.rig.label.scale.set(big > 1 ? 3.4 : 4, big > 1 ? 0.85 : 1, 1); g.rig.label.position.y = big > 1 ? 3.4 : 2.9; }
@@ -1238,7 +1334,7 @@ $('wSpeed').addEventListener('click', () => {
 });
 $('wScrub').addEventListener('input', () => {
   const t = (Number(($('wScrub') as HTMLInputElement).value) / 1000) * wMax;
-  if (t < wT) { resetCrates(); winnerShown = false; }
+  if (t < wT) winnerShown = false;
   wT = t;
   for (const g of ghosts) poseGhost(g, wT, 0);
 });
@@ -1262,29 +1358,31 @@ function chaseCam(dt: number, snap = false, target?: { x: number; y: number; z: 
   tmpV.set(t.x - fx * back, t.y + 3.7, t.z - fz * back);
   const k = snap ? 1 : 1 - Math.exp(-dt * 11);
   camPos.lerp(tmpV, k);
+  camPos.y = Math.max(camPos.y, heightAt(maze, camPos.x, camPos.z) + 1.3); // never under a hill
   tmpV.set(t.x + fx * 4, t.y + 1.1, t.z + fz * 4);
   camLook.lerp(tmpV, snap ? 1 : 1 - Math.exp(-dt * 10));
   camera.position.copy(camPos);
-  if (shake > 0) camera.position.add(tmpV.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
+  // shake rides on top of the follow: squared so small knocks barely move it, smooth waves not static
+  if (shake > 0) { const a = shake * shake * 1.6, w = time * 38; camera.position.add(tmpV.set(Math.sin(w * 1.7) * a, Math.sin(w * 2.3) * a * 0.7, Math.sin(w * 1.1) * a)); }
   camera.lookAt(camLook);
   const portrait = camera.aspect < 0.8 ? 1.3 : 1; // phones held upright need a wider view
   const fov = (60 + Math.min(sp, 44) * 0.3 + (bike.boostT > 0 && !target ? 5 : 0)) * portrait;
   if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
-  focus.set(t.x, 0, t.z);
+  focus.set(t.x, t.y, t.z);
   setShadow(focus, 42);
 }
 
 function skyCam(dt: number, radiusMul: number, height: number, spin: number) {
-  const W = maze.w * CS, H = maze.h * CS;
-  const cx = W / 2, cz = H / 2, span = Math.max(W, H);
+  // the map is long and thin: fit the long side, loosely
+  const span = Math.max((maze.x1 - maze.x0) * 1.5, (maze.z1 - maze.z0) * 0.8);
   skyA += dt * spin;
   const fit = camera.aspect < 1 ? 1 / Math.max(0.55, camera.aspect) : 1;
   const r = span * radiusMul * fit;
-  camera.position.set(cx + Math.sin(skyA) * r, span * height * fit, cz + Math.cos(skyA) * r);
-  camera.lookAt(cx, 0, cz);
+  camera.position.set(maze.cx + Math.sin(skyA) * r, span * height * fit, maze.cz + Math.cos(skyA) * r);
+  camera.lookAt(maze.cx, 0, maze.cz);
   if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
-  focus.set(cx, 0, cz);
-  setShadow(focus, span * 0.75);
+  focus.set(maze.cx, 0, maze.cz);
+  setShadow(focus, span * 0.62);
 }
 
 function updateCamera(dt: number) {
@@ -1300,10 +1398,10 @@ function updateCamera(dt: number) {
     }
   } else if (mode === 'done') {
     skyA += dt * 0.4;
-    tmpV.set(bike.x + Math.sin(skyA) * 9, 4.5, bike.z + Math.cos(skyA) * 9);
+    tmpV.set(bike.x + Math.sin(skyA) * 9, bike.y + 4.5, bike.z + Math.cos(skyA) * 9);
     camPos.lerp(tmpV, 1 - Math.exp(-dt * 2));
     camera.position.copy(camPos);
-    camera.lookAt(bike.x, 1, bike.z);
+    camera.lookAt(bike.x, bike.y + 1, bike.z);
   } else chaseCam(dt);
   scene.userData.sky.position.copy(camera.position);
   // From high up, push the fog out past the maze so it stays crisp.
@@ -1323,40 +1421,33 @@ function drawMini() {
   const show = mode === 'ride' || mode === 'count';
   if (!show) return;
   const wpx = mini.clientWidth, dpr = Math.min(2, devicePixelRatio);
-  if (mini.width !== Math.round(wpx * dpr)) { mini.width = Math.round(wpx * dpr); mini.height = Math.round(wpx * dpr); }
+  const hpx = mini.clientHeight;
+  if (mini.width !== Math.round(wpx * dpr) || mini.height !== Math.round(hpx * dpr)) { mini.width = Math.round(wpx * dpr); mini.height = Math.round(hpx * dpr); }
   mg.setTransform(dpr, 0, 0, dpr, 0, 0);
-  mg.clearRect(0, 0, wpx, wpx);
-  const pad = 8;
-  const sc = (wpx - pad * 2) / (Math.max(maze.w, maze.h) * CS);
-  const ox = pad + ((Math.max(maze.w, maze.h) - maze.w) * CS * sc) / 2, oz = pad + ((Math.max(maze.w, maze.h) - maze.h) * CS * sc) / 2;
-  const X = (x: number) => ox + x * sc, Z = (z: number) => oz + z * sc;
-  const cs = CS * sc;
-  mg.fillStyle = 'rgba(255,255,255,0.08)';
-  // the whole maze is on the map from the start
-  const cells = maze.w * maze.h;
-  for (let c = 0; c < cells; c++) mg.fillRect(X((c % maze.w) * CS), Z(Math.floor(c / maze.w) * CS), cs, cs);
-  mg.strokeStyle = 'rgba(255,244,232,0.85)';
-  mg.lineWidth = 1.5;
+  mg.clearRect(0, 0, wpx, hpx);
+  const pad = 10;
+  const sc = Math.min((wpx - pad * 2) / (maze.x1 - maze.x0 - 120), (hpx - pad * 2) / (maze.z1 - maze.z0 - 120)); // the road, not the empty margins
+  // the finish is at the top: the map is turned so "ahead" on the road is mostly up
+  const X = (x: number) => wpx / 2 - (x - maze.cx) * sc, Z = (z: number) => hpx / 2 - (z - maze.cz) * sc;
+  mg.lineJoin = 'round'; mg.lineCap = 'round';
   mg.beginPath();
-  for (let c = 0; c < cells; c++) {
-    const x = X((c % maze.w) * CS), z = Z(Math.floor(c / maze.w) * CS), wl = maze.walls[c];
-    if (wl & DIRS[0]) { mg.moveTo(x, z); mg.lineTo(x + cs, z); }
-    if (wl & DIRS[2]) { mg.moveTo(x, z + cs); mg.lineTo(x + cs, z + cs); }
-    if (wl & DIRS[3]) { mg.moveTo(x, z); mg.lineTo(x, z + cs); }
-    if (wl & DIRS[1]) { mg.moveTo(x + cs, z); mg.lineTo(x + cs, z + cs); }
-  }
-  mg.stroke();
-  const [fx, fz] = cellCenter(maze, maze.finish);
+  for (let i = 0; i < maze.n; i += 3) mg.lineTo(X(maze.px[i]), Z(maze.pz[i]));
+  mg.strokeStyle = 'rgba(20,12,26,0.6)'; mg.lineWidth = 7; mg.stroke();
+  mg.strokeStyle = 'rgba(255,244,232,0.9)'; mg.lineWidth = 3.5; mg.stroke();
+  // shortcuts: dotted
+  mg.setLineDash([2, 4]); mg.lineWidth = 2; mg.strokeStyle = 'rgba(255,244,232,0.75)';
+  for (const t of maze.trails) { mg.beginPath(); mg.moveTo(X(t.ax), Z(t.az)); mg.lineTo(X(t.bx), Z(t.bz)); mg.stroke(); }
+  mg.setLineDash([]);
   const pulse = 0.6 + Math.sin(performance.now() / 200) * 0.3;
   mg.fillStyle = `rgba(255,209,102,${pulse})`;
-  mg.fillRect(X(fx) - cs * 0.35, Z(fz) - cs * 0.35, cs * 0.7, cs * 0.7);
+  mg.beginPath(); mg.arc(X(maze.px[maze.finI]), Z(maze.pz[maze.finI]), 5, 0, Math.PI * 2); mg.fill();
   for (const g of ghosts) {
     mg.fillStyle = css(g.color);
     mg.globalAlpha = 0.7;
     mg.beginPath(); mg.arc(X(g.x), Z(g.z), 2.5, 0, Math.PI * 2); mg.fill();
   }
   mg.globalAlpha = 1;
-  const px = X(bike.x), pz = Z(bike.z), fwx = Math.sin(bike.h), fwz = Math.cos(bike.h);
+  const px = X(bike.x), pz = Z(bike.z), fwx = -Math.sin(bike.h), fwz = -Math.cos(bike.h);
   mg.fillStyle = css(PALETTE[save.color]);
   mg.strokeStyle = '#fff';
   mg.lineWidth = 1.2;
@@ -1485,16 +1576,28 @@ dName.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveName(); })
 let last = performance.now();
 let time = 0;
 let paused = false; // test hook only
+/** Weather: snow falls on Frost Pass, embers rise over Ember Fields. A few motes a frame, around the camera. */
+function ambient(dt: number) {
+  const id = maze.theme.id;
+  if (id !== 'snow' && id !== 'volcano') return;
+  const n = Math.random() < dt * 90 ? 2 : 0;
+  for (let k = 0; k < n; k++) {
+    const x = camera.position.x + (Math.random() - 0.5) * 70, z = camera.position.z + (Math.random() - 0.5) * 70;
+    if (id === 'snow') spark(x, camera.position.y + 6 + Math.random() * 10, z, 1.5, -5 - Math.random() * 3, 0.5, 0xffffff, 3, 'drift');
+    else spark(x, heightAt(maze, x, z) + Math.random() * 2, z, (Math.random() - 0.5) * 2, 2 + Math.random() * 3, (Math.random() - 0.5) * 2, 0xff8a3c, 2.5, 'drift');
+  }
+}
+
 function update(dt: number) {
   time += dt;
   if (mode === 'count' || mode === 'ride' || mode === 'done') updateRide(dt);
   else if (mode === 'watch') updateWatch(dt);
-  else { poseBike(); updateCrates(dt, []); }
+  else poseBike();
+  ambient(dt);
   updateParticles(dt);
   updateCamera(dt);
   if (boostTex) boostTex.offset.y = -time * 1.6;
-  if (finishBeam) (finishBeam.material as THREE.MeshBasicMaterial).opacity = 0.26 + Math.sin(time * 3) * 0.08;
-  if (finishRing) { finishRing.position.y = 0.4 + Math.sin(time * 2) * 0.25; finishRing.rotation.z = time; }
+  if (finishBeam) (finishBeam.material as THREE.MeshBasicMaterial).opacity = 0.18 + Math.sin(time * 3) * 0.06;
   drawMini();
 }
 function frame(now: number) {
@@ -1508,8 +1611,27 @@ function frame(now: number) {
 showMenu();
 requestAnimationFrame(frame);
 
+// npm run thumbs: no menus, the test rider out on today's road
+if (new URLSearchParams(location.search).has('thumb')) {
+  botOn = true;
+  loadMaze(dayKey());
+  bike = newBike(maze); samples = [sampleOf(bike)];
+  mode = 'ride'; acc = 0;
+  setScreens({});
+  camH = bike.h; chaseCam(1, true);
+}
+
 // Test hook for headless checks.
 (window as unknown as Record<string, unknown>).__moto = {
+  genTrack, checkRun: (pts: Sample[], ms: number) => checkRun(maze, pts, ms, MAX_SAMPLES),
+  /** Ride any day's track (results aren't saved for days that aren't today). */
+  rideDay(day: string) {
+    loadMaze(day); clearGhosts();
+    bike = newBike(maze); samples = [sampleOf(bike)];
+    mode = 'ride'; acc = 0; rig.root.visible = true;
+    setScreens({ hud: true });
+    camH = bike.h; chaseCam(1, true);
+  },
   get mode() { return mode; },
   get bike() { return bike; },
   get maze() { return maze; },
