@@ -4,7 +4,6 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { merge, paint, place } from '../rotwave/models';
 import {
   CELL, HALF_W, LAUNCH, TRAIL_HALF, type Theme, type Track,
@@ -80,8 +79,8 @@ const PHONE = matchMedia('(pointer: coarse)').matches;
 renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-// Filmic tone mapping: bright things (the sun, lava, boost flames) can go past white and roll off softly.
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// No tone mapping: this is a cartoon, and its colours should land on screen exactly as painted.
+renderer.toneMapping = THREE.NoToneMapping;
 host.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -108,7 +107,8 @@ const skyU = {
         vec3 c = h > 0.15 ? mix(mid, top, clamp((h - 0.15) / 0.6, 0.0, 1.0)) : mix(low, mid, clamp((h + 0.05) / 0.2, 0.0, 1.0));
         float s = max(dot(d, sunDir), 0.0);
         c += sunCol * (pow(s, 6.0) * 0.16 + pow(s, 60.0) * 0.5) * (1.0 - smoothstep(0.0, 0.7, h) * 0.5); // glow
-        c = mix(c, sunCol * 6.0, smoothstep(0.9990, 0.9994, s)); // the disc itself, brighter than white
+        c = mix(c, mix(c, sunCol * 1.4, 0.35), step(0.9935, s)); // a pale ring round it
+        c = mix(c, sunCol * 2.2 + 0.25, step(0.9968, s)); // the disc: big, flat and bright
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -141,37 +141,95 @@ function setShadow(focus: THREE.Vector3, span: number) {
   }
 }
 
-const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.05 });
+// Cel shading: light falls on everything in a few flat steps rather than a smooth fade.
+const RAMP = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([105, 165, 215, 255]), 4, 1, THREE.RedFormat);
+  t.minFilter = t.magFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  return t;
+})();
+const toon = (o: THREE.MeshToonMaterialParameters = {}) => new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: RAMP, ...o });
+const MAT = toon();
 // the road lies a hand's width above the ground it is draped on; the offset stops the two fighting
-const ROAD_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-const RAMP_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, side: THREE.DoubleSide });
+const ROAD_MAT = toon({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+const RAMP_MAT = toon({ side: THREE.DoubleSide });
 // Shared clock for everything that moves in a shader (grass and trees in the wind, water, lava).
 const uTime = { value: 0 };
 /** Trees: each vertex carries how far it may sway (its height up the trunk); rocks carry 0. */
-const PROP_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.05 });
+const PROP_MAT = toon();
 PROP_MAT.onBeforeCompile = (sh) => {
   sh.uniforms.uTime = uTime;
   sh.vertexShader = 'attribute float sway;\nuniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n  float ph = uTime * 1.3 + position.x * 0.35 + position.z * 0.3;\n  transformed.x += sin(ph) * sway * 0.04;\n  transformed.z += cos(ph * 0.8) * sway * 0.03;');
 };
 /** Grass tufts: one instanced mesh, each blade bending from its root. */
-const GRASS_MAT = new THREE.MeshStandardMaterial({ vertexColors: false, flatShading: true, roughness: 0.9, side: THREE.DoubleSide });
+const GRASS_MAT = toon({ vertexColors: false, side: THREE.DoubleSide });
 GRASS_MAT.onBeforeCompile = (sh) => {
   sh.uniforms.uTime = uTime;
   sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n  float gp = uTime * 2.2 + instanceMatrix[3].x * 0.4 + instanceMatrix[3].z * 0.33;\n  transformed.x += sin(gp) * 0.22 * position.y;\n  transformed.z += cos(gp * 0.7) * 0.14 * position.y;');
 };
-// Bikes and riders: smooth-shaded and a little glossy, with a soft studio reflection so metal and plastic catch the light.
-const RIG_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.18 });
-const GHOST_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, transparent: true, opacity: 0.45, depthWrite: false });
-function studio(r: THREE.WebGLRenderer) {
-  const pm = new THREE.PMREMGenerator(r);
-  const tex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  pm.dispose();
-  return tex;
+// Bikes and riders: cel-shaded like the rest, with an ink line round them (see INK below).
+const RIG_MAT = toon();
+const GHOST_MAT = toon({ transparent: true, opacity: 0.45, depthWrite: false });
+
+// Ink outlines: each outlined mesh is drawn a second time, inside out and a little fatter, in near-black.
+// The fattening pushes every corner out along the average of the faces that meet there, so the line has no gaps.
+function inkMat(width: number) {
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide, fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { w: { value: width }, ink: { value: new THREE.Color(0x1d1a26) } }]),
+    vertexShader: `attribute vec3 onorm; attribute float sway; uniform float w, uTime;
+      #include <fog_pars_vertex>
+      void main() {
+        // the line keeps roughly the same weight on screen: fatter in the world the further off it is
+        float far = -(modelViewMatrix * vec4(position, 1.0)).z;
+        vec3 p = position + onorm * w * (1.0 + far * 0.045);
+        float ph = uTime * 1.3 + position.x * 0.35 + position.z * 0.3;
+        p.x += sin(ph) * sway * 0.04; p.z += cos(ph * 0.8) * sway * 0.03;
+        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform vec3 ink;
+      #include <fog_pars_fragment>
+      void main() { gl_FragColor = vec4(ink, 1.0);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  m.uniforms.uTime = uTime;
+  return m;
 }
-RIG_MAT.envMap = studio(renderer);
-RIG_MAT.envMapIntensity = 0.55;
+const INK_RIG = inkMat(0.02), INK_PROP = inkMat(0.06);
+/** Give a geometry the averaged corner directions the ink line is pushed out along. */
+function inked<G extends THREE.BufferGeometry>(g: G): G {
+  const p = g.attributes.position, n = g.attributes.normal;
+  const sum = new Map<string, [number, number, number]>();
+  const keys: string[] = new Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    const k = `${Math.round(p.getX(i) * 400)},${Math.round(p.getY(i) * 400)},${Math.round(p.getZ(i) * 400)}`;
+    keys[i] = k;
+    const a = sum.get(k);
+    if (a) { a[0] += n.getX(i); a[1] += n.getY(i); a[2] += n.getZ(i); } else sum.set(k, [n.getX(i), n.getY(i), n.getZ(i)]);
+  }
+  const out = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const a = sum.get(keys[i])!, l = Math.hypot(a[0], a[1], a[2]) || 1;
+    out[i * 3] = a[0] / l; out[i * 3 + 1] = a[1] / l; out[i * 3 + 2] = a[2] / l;
+  }
+  g.setAttribute('onorm', new THREE.BufferAttribute(out, 3));
+  return g;
+}
+/** The inside-out copy that makes a mesh's outline. */
+function outline(mesh: THREE.Mesh, mat: THREE.ShaderMaterial) {
+  const o = new THREE.Mesh(mesh.geometry, mat);
+  o.userData.ink = true;
+  mesh.add(o);
+  return o;
+}
+
+
 
 // Desktop gets a finishing pass: glow round anything brighter than white, then a soft dark edge to the frame.
 // Phones skip it and draw straight to the screen: the frame rate matters more there.
@@ -192,8 +250,7 @@ if (!PHONE) {
         void main() {
           vec4 c = texture2D(tDiffuse, vUv);
           float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-          c.rgb = mix(vec3(l), c.rgb, 1.22); // a touch more colour
-          c.rgb = mix(c.rgb, c.rgb * c.rgb * (3.0 - 2.0 * c.rgb), 0.22); // and contrast
+          c.rgb = mix(vec3(l), c.rgb, 1.18); // a touch more colour
           vec2 q = vUv - 0.5;
           c.rgb *= 1.0 - dot(q, q) * 0.55; // vignette
           gl_FragColor = c;
@@ -221,7 +278,8 @@ const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 const cyl = (a: number, b: number, h: number, n: number) => new THREE.CylinderGeometry(a, b, h, n);
 const HALF = Math.PI / 2;
 
-const WHEEL_GEO = merge(wheelGeo());
+// fat cartoon tyres: the wheel is widened after it's built
+const WHEEL_GEO = inked(merge(wheelGeo()).scale(1.5, 1.04, 1.04));
 const FLAME_GEO = new THREE.ConeGeometry(0.13, 0.9, 6).rotateX(-HALF).translate(0, 0, -0.45);
 const FLAME_MAT = new THREE.MeshBasicMaterial({ color: 0x7ff6ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
 
@@ -236,25 +294,26 @@ function makeRig(color: number, look: Look, ghost: boolean, name?: string, mat: 
     // One draw call per ghost: everything merged.
     const fp = forkParts(color).map((g) => g.translate(...FORK_PIVOT));
     const wa = WHEEL_GEO.clone().translate(...REAR_AXLE), wb = WHEEL_GEO.clone().translate(0, 0.36, 0.8);
+    wa.deleteAttribute('onorm'); wb.deleteAttribute('onorm');
     body = new THREE.Mesh(merge([...frameParts(color, look), ...fp, wa, wb]), GHOST_MAT);
     roll.add(body);
   } else {
-    body = new THREE.Mesh(merge(bodyParts(color)), mat);
+    body = new THREE.Mesh(inked(merge(bodyParts(color))), mat);
     // the rider's top half hangs on a pivot at the hips, so it can lean and tuck
     upper = new THREE.Group();
     upper.position.set(...HIPS);
-    const top = new THREE.Mesh(merge(upperParts(color, look)).translate(-HIPS[0], -HIPS[1], -HIPS[2]), mat);
+    const top = new THREE.Mesh(inked(merge(upperParts(color, look)).translate(-HIPS[0], -HIPS[1], -HIPS[2])), mat);
     upper.add(top);
     fork = new THREE.Group();
     fork.position.set(...FORK_PIVOT);
-    fork.add(new THREE.Mesh(merge(forkParts(color)), mat));
+    fork.add(new THREE.Mesh(inked(merge(forkParts(color))), mat));
     wf = new THREE.Mesh(WHEEL_GEO, mat);
     wf.position.set(...FRONT_AXLE);
     fork.add(wf);
     wr = new THREE.Mesh(WHEEL_GEO, mat);
     wr.position.set(...REAR_AXLE);
     roll.add(body, upper, fork, wr);
-    for (const o of [body, top, wf, wr, fork.children[0] as THREE.Mesh]) { o.castShadow = true; }
+    for (const o of [body, top, wf, wr, fork.children[0] as THREE.Mesh]) { o.castShadow = true; outline(o, INK_RIG); }
   }
   body.castShadow = true;
   const flame = new THREE.Mesh(FLAME_GEO, FLAME_MAT);
@@ -380,10 +439,12 @@ function propParts(kind: string, s: number, r: () => number): THREE.BufferGeomet
   switch (kind) {
     case 'cactus': {
       const hh = (2.2 + r() * 2.2) * s, side = r() < 0.5 ? 1 : -1;
+      // a fat round saguaro: trunk and one arm, each with a domed top
+      const pill = (rad: number, len: number) => new THREE.CapsuleGeometry(rad, len, 4, 10);
       return [
-        paint(place(box(0.7, hh, 0.7), [0, hh / 2, 0]), 0x5f9a4a, 0.15, r),
-        paint(place(box(0.5, 1.4, 0.5), [side * 0.75, hh * 0.6, 0]), 0x5f9a4a, 0.15, r),
-        paint(place(box(0.8, 0.4, 0.5), [side * 0.45, hh * 0.45, 0]), 0x5f9a4a, 0.15, r),
+        paint(place(pill(0.42, hh - 0.84), [0, hh / 2, 0]), 0x5fae4e, 0.03, r),
+        paint(place(pill(0.26, 0.5), [side * 0.62, hh * 0.47, 0], [0, 0, HALF]), 0x5fae4e, 0.03, r),
+        paint(place(pill(0.27, 0.8), [side * 0.92, hh * 0.47 + 0.5, 0]), 0x6cbc58, 0.03, r),
       ];
     }
     case 'pine': case 'snowpine': case 'maple': {
@@ -392,10 +453,11 @@ function propParts(kind: string, s: number, r: () => number): THREE.BufferGeomet
       const parts = [paint(place(cyl(0.22 * s, 0.34 * s, hh * 0.45, 6), [0, hh * 0.22, 0]), 0x6a4a32, 0.12, r)];
       if (kind === 'maple') {
         const c = leaf[Math.floor(r() * 3)];
-        parts.push(paint(place(new THREE.IcosahedronGeometry(hh * 0.3, 0), [0, hh * 0.62, 0], [r() * 3, r() * 3, 0], [1, 0.85, 1]), c, 0.16, r));
-        parts.push(paint(place(new THREE.IcosahedronGeometry(hh * 0.2, 0), [hh * 0.16, hh * 0.84, 0.2], [r() * 3, r() * 3, 0]), c, 0.2, r));
+        // a round lollipop canopy, in two puffs
+        parts.push(paint(place(new THREE.IcosahedronGeometry(hh * 0.34, 2), [0, hh * 0.64, 0], [0, 0, 0], [1, 0.88, 1]), c, 0, r));
+        parts.push(paint(place(new THREE.IcosahedronGeometry(hh * 0.22, 2), [hh * 0.2, hh * 0.86, 0.2]), c, 0, r));
       } else {
-        for (let k = 0; k < 3; k++) parts.push(paint(place(cone((1.75 - k * 0.42) * s, hh * 0.36, 7), [0, hh * (0.42 + k * 0.2), 0], [0, r() * 3, 0]), leaf[kind === 'snowpine' ? (k === 0 ? 0 : 1 + (k % 2)) : k], 0.12, r));
+        for (let k = 0; k < 3; k++) parts.push(paint(place(cone((2.1 - k * 0.5) * s, hh * 0.4, 10), [0, hh * (0.42 + k * 0.2), 0], [0, r() * 3, 0]), leaf[kind === 'snowpine' ? (k === 0 ? 0 : 1 + (k % 2)) : k], 0.12, r));
       }
       return parts;
     }
@@ -431,7 +493,11 @@ function propParts(kind: string, s: number, r: () => number): THREE.BufferGeomet
     }
     default: { // rock
       const rs = 1.3 * s;
-      return [paint(place(new THREE.DodecahedronGeometry(rs, 0), [0, rs * 0.45, 0], [r() * 3, r() * 3, r() * 3], [1, 0.72, 1]), 0x8a8078, 0.16, r)];
+      // a smooth boulder with a smaller one leaning on it
+      return [
+        paint(place(new THREE.IcosahedronGeometry(rs, 1), [0, rs * 0.45, 0], [r() * 3, r() * 3, r() * 3], [1, 0.72, 1.1]), 0x9a9088, 0.04, r),
+        paint(place(new THREE.IcosahedronGeometry(rs * 0.5, 1), [rs * 0.85, rs * 0.22, rs * 0.2], [r() * 3, r() * 3, 0], [1, 0.75, 1]), 0x857c75, 0.04, r),
+      ];
     }
   }
 }
@@ -474,7 +540,7 @@ const CLOUD_GEO = merge([
   place(new THREE.IcosahedronGeometry(0.7, 1), [-1.2, -0.1, -0.15], [0, 2, 0], [1.2, 0.55, 1]),
   place(new THREE.IcosahedronGeometry(0.6, 1), [0.3, 0.42, 0.1], [0, 3, 0], [1, 0.7, 1]),
 ]);
-const CLOUD_MAT = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1, fog: false });
+const CLOUD_MAT = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: RAMP, fog: false });
 let clouds: THREE.InstancedMesh | null = null;
 const cloudAt: { x: number; y: number; z: number; s: number; r: number }[] = [];
 const cM = new THREE.Matrix4(), cQ = new THREE.Quaternion(), cP = new THREE.Vector3(), cS = new THREE.Vector3(), cE = new THREE.Euler();
@@ -490,8 +556,9 @@ function applyTheme(th: Theme) {
   skyU.sunDir.value.copy(SUN_OFF).normalize();
   skyU.sunCol.value.setHex(th.sun);
   hemi.color.setHex(th.hemiSky); hemi.groundColor.setHex(th.hemiGround); hemi.intensity = look.hemi;
-  sun.color.setHex(th.sun); sun.intensity = th.sunPower * 1.25;
-  renderer.toneMappingExposure = look.exposure;
+  sun.color.setHex(th.sun).lerp(tA.setHex(0xffffff), 0.5); sun.intensity = 2.1;
+  INK_RIG.uniforms.ink.value.setHex(th.id === 'volcano' ? 0x120a0c : 0x1d1a26);
+  INK_PROP.uniforms.ink.value.copy(INK_RIG.uniforms.ink.value);
   if (bloom) bloom.strength = look.bloom;
   shadowSpan = 0;
 }
@@ -502,7 +569,7 @@ function buildWorld(m: Track) {
       const mesh = o as THREE.Mesh;
       if (mesh.geometry && mesh.geometry !== CLOUD_GEO && mesh.geometry !== TUFT_GEO) mesh.geometry.dispose();
       const mat = mesh.material as THREE.Material | undefined;
-      if (mat && mat !== MAT && mat !== ROAD_MAT && mat !== RAMP_MAT && mat !== PROP_MAT && mat !== GRASS_MAT && mat !== CLOUD_MAT) { (mat as THREE.MeshBasicMaterial).map?.dispose(); mat.dispose(); }
+      if (mat && mat !== MAT && mat !== ROAD_MAT && mat !== RAMP_MAT && mat !== PROP_MAT && mat !== GRASS_MAT && mat !== CLOUD_MAT && mat !== INK_PROP && mat !== INK_RIG) { (mat as THREE.MeshBasicMaterial).map?.dispose(); mat.dispose(); }
     });
     scene.remove(world);
   }
@@ -514,48 +581,45 @@ function buildWorld(m: Track) {
   const g = buildGrid(m);
   const waterY = waterLevel(th);
 
-  // The ground: every grid cell is two flat triangles, coloured by height, steepness and how near the road is.
+  // The ground: one smooth sheet over the height grid, painted corner by corner: height, steepness, how near
+  // the road is, shade in the hollows. Smooth normals and stepped light give rolling cartoon hills.
   {
     const low = new THREE.Color(th.ground[0]), high = new THREE.Color(th.ground[1]), steep = new THREE.Color(th.ground[2]), verge = new THREE.Color(th.verge);
-    const tone2 = low.clone().lerp(high, 0.5).offsetHSL(0.025, 0.05, -0.06);
+    const tone2 = low.clone().lerp(high, 0.5).offsetHSL(0.03, 0.08, -0.07);
     const shore = (th.id === 'volcano' ? new THREE.Color(0x1a1114) : low.clone().lerp(new THREE.Color(th.water ?? 0x888888), 0.25).multiplyScalar(0.8));
-    const cells = (g.w - 1) * (g.h - 1);
-    const pos = new Float32Array(cells * 18), col = new Float32Array(cells * 18);
+    const pos = new Float32Array(g.w * g.h * 3), col = new Float32Array(g.w * g.h * 3);
     const c = new THREE.Color();
-    let o = 0;
-    const tri = (i0: number, j0: number, i1: number, j1: number, i2: number, j2: number) => {
-      const k0 = j0 * g.w + i0, k1 = j1 * g.w + i1, k2 = j2 * g.w + i2;
-      const y0 = g.y[k0], y1 = g.y[k1], y2 = g.y[k2];
-      const hi = Math.max(y0, y1, y2), lo = Math.min(y0, y1, y2);
-      const d = (g.d[k0] + g.d[k1] + g.d[k2]) / 3;
-      const ya = (y0 + y1 + y2) / 3;
-      const t = Math.max(0, Math.min(1, (ya + th.hill * 0.2) / (th.hill * 1.3)));
-      const wx = g.x0 + i0 * CELL, wz = g.z0 + j0 * CELL;
+    for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
+      const k = j * g.w + i, y = g.y[k], d = g.d[k];
+      const wx = g.x0 + i * CELL, wz = g.z0 + j * CELL;
+      const ii = Math.max(2, Math.min(g.w - 3, i)), jj = Math.max(2, Math.min(g.h - 3, j)), kk = jj * g.w + ii;
+      const slope = Math.max(Math.abs(g.y[kk + 1] - g.y[kk - 1]), Math.abs(g.y[kk + g.w] - g.y[kk - g.w])) / (2 * CELL);
+      const t = Math.max(0, Math.min(1, (y + th.hill * 0.2) / (th.hill * 1.3)));
       c.copy(low).lerp(high, t);
-      // big soft patches of a second tone, so the ground isn't one flat paint
-      c.lerp(tone2, patch(wx / 38, wz / 38) * 0.55);
-      if (hi - lo > CELL * 0.62) {
-        // steep ground is bare rock, laid down in bands
-        c.copy(steep).multiplyScalar(Math.floor(ya / 2.4) % 2 ? 1.14 : 0.94);
-      } else if (d < HALF_W + 3.5) c.lerp(verge, 0.85);
-      else if (ya < waterY + 1.3) c.lerp(shore, 0.75); // wet shore
-      // hollows sit in shade, crests catch the light: compare this spot with the ground a few metres round it
-      const ii = Math.max(2, Math.min(g.w - 3, i0)), jj = Math.max(2, Math.min(g.h - 3, j0)), kk = jj * g.w + ii;
+      // two clean tones in big soft-edged patches, not speckle
+      c.lerp(tone2, Math.max(0, Math.min(1, (patch(wx / 42, wz / 42) - 0.42) * 6)) * 0.6);
+      if (d < HALF_W + 3.5) c.lerp(verge, 0.85);
+      else if (y < waterY + 1.3) c.lerp(shore, 0.75);
+      // steep ground is bare rock, in bands
+      const rock = Math.max(0, Math.min(1, (slope - 0.5) / 0.22));
+      if (rock > 0) c.lerp(tB.copy(steep).multiplyScalar(Math.floor(y / 2.6) % 2 ? 1.12 : 0.95), rock);
       const bowl = (g.y[kk - 2] + g.y[kk + 2] + g.y[kk - 2 * g.w] + g.y[kk + 2 * g.w]) / 4 - g.y[kk];
-      c.multiplyScalar(Math.max(0.74, Math.min(1.12, 1 - bowl * 0.22)) * (0.95 + r() * 0.1));
-      for (const [i, j, y] of [[i0, j0, y0], [i1, j1, y1], [i2, j2, y2]]) {
-        pos[o] = g.x0 + i * CELL; pos[o + 1] = y; pos[o + 2] = g.z0 + j * CELL;
-        col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b;
-        o += 3;
-      }
-    };
+      c.multiplyScalar(Math.max(0.8, Math.min(1.08, 1 - bowl * 0.16)));
+      pos[k * 3] = wx; pos[k * 3 + 1] = y; pos[k * 3 + 2] = wz;
+      col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+    }
+    // the same two triangles per cell that the bike's height lookup uses
+    const idx = new Uint32Array((g.w - 1) * (g.h - 1) * 6);
+    let o = 0;
     for (let j = 0; j < g.h - 1; j++) for (let i = 0; i < g.w - 1; i++) {
-      tri(i, j, i, j + 1, i + 1, j);
-      tri(i + 1, j + 1, i + 1, j, i, j + 1);
+      const a = j * g.w + i, b = a + 1, cc = a + g.w, dd = cc + 1;
+      idx[o++] = a; idx[o++] = cc; idx[o++] = b;
+      idx[o++] = dd; idx[o++] = b; idx[o++] = cc;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, MAT);
@@ -571,21 +635,19 @@ function buildWorld(m: Track) {
       const x = p.getX(i), z = p.getZ(i);
       p.setY(i, m.land(x, z, 1e9) - (inWorld(m, x, z, CELL) ? 80 : 0.6)); // well under the map itself, whose valleys run deep
     }
-    const flat = geo.toNonIndexed();
-    geo.dispose();
-    flat.computeVertexNormals();
-    const fp = flat.attributes.position, fn = flat.attributes.normal;
+    geo.computeVertexNormals();
+    const fp = geo.attributes.position, fn = geo.attributes.normal;
     const col = new Float32Array(fp.count * 3);
     const low = new THREE.Color(th.ground[0]), high = new THREE.Color(th.ground[1]), steep = new THREE.Color(th.ground[2]), c = new THREE.Color();
-    for (let i = 0; i < fp.count; i += 3) {
-      const y = (fp.getY(i) + fp.getY(i + 1) + fp.getY(i + 2)) / 3;
+    for (let i = 0; i < fp.count; i++) {
+      const y = fp.getY(i);
       c.copy(low).lerp(high, Math.max(0, Math.min(1, (y + th.hill * 0.2) / (th.hill * 1.3))));
       if (fn.getY(i) < 0.8) c.lerp(steep, 0.9);
-      if (th.id !== 'snow' && th.id !== 'volcano' && th.rim > 0 && y > th.hill * 3.4 + 34 + th.rim * 0.85) c.lerp(tA.setHex(0xf4f6fa), 0.8); // snow caps
-      c.multiplyScalar(0.93 + r() * 0.14);
-      for (let k = 0; k < 3; k++) col.set([c.r, c.g, c.b], (i + k) * 3);
+      if (th.id !== 'snow' && th.id !== 'volcano' && th.rim > 0 && y > th.hill * 3.4 + 34 + th.rim * 0.85) c.lerp(tA.setHex(0xf4f6fa), 0.85); // snow caps
+      col.set([c.r, c.g, c.b], i * 3);
     }
-    flat.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const flat = geo;
     world.add(new THREE.Mesh(flat, MAT));
   }
   // Sea or lava.
@@ -759,7 +821,8 @@ function buildWorld(m: Track) {
       for (const p of propParts(kind, s, r)) parts.push(place(swayed(p, SWAY[kind] ?? 0), [x, y - 0.2, z], [0, r() * 6.28, 0]));
     }
     if (parts.length) {
-      const mesh = new THREE.Mesh(merge(parts), PROP_MAT);
+      const mesh = new THREE.Mesh(inked(merge(parts)), PROP_MAT);
+      outline(mesh, INK_PROP);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       world.add(mesh);
@@ -1314,7 +1377,16 @@ function startRide() {
   chaseCam(1, true);
 }
 
+let squash = 1, squashV = 0, frameDt = 1 / 60;
 let quiet = false; // the wipeout already has its own message (splash, edge of the map)
+/** Comic speed lines round the edge of the screen: they come in near top speed and go wild on a boost. */
+const fxEl = $('speedfx');
+function speedFx() {
+  const sp = speedOf(bike), amt = Math.max(0, Math.min(1, (sp - 27) / 9)) * 0.55 + (bike.boostT > 0 ? 0.45 : 0);
+  fxEl.style.opacity = String(mode === 'ride' ? amt : 0);
+  if (amt > 0.02) fxEl.style.setProperty('--spin', `${Math.floor(Math.random() * 40)}deg`);
+}
+
 function onEv(e: Ev, v: number) {
   const b = bike;
   switch (e) {
@@ -1332,9 +1404,10 @@ function onEv(e: Ev, v: number) {
       shake = Math.max(shake, Math.min(0.25, v * 0.02));
       break;
     case 'land':
+      squashV = -Math.min(7, 1.5 + v * 0.45);
       if (v > 5) { sfx.land(v); burst(b.x, b.y + 0.2, b.z, 12, maze.theme.dust, 5, false); shake = Math.max(shake, Math.min(0.3, v * 0.025)); }
       break;
-    case 'jump': sfx.jump(); break;
+    case 'jump': sfx.jump(); squashV = 3.2; break;
     case 'flip': sfx.flip(); sfx.boost(); toast(v > 1 ? 'DOUBLE FLIP!' : 'BACKFLIP!', '+ BOOST'); break;
     case 'boost': sfx.boost(); break;
     case 'driftBoost': sfx.boost(); toast('DRIFT BOOST', '', 700); break;
@@ -1378,7 +1451,12 @@ function updateRide(dt: number) {
     // dust off the back wheel, thicker on the rough
     if (bike.grounded && bike.crashT <= 0 && speedOf(bike) > 9 && Math.random() < (bike.off > 0 ? 0.9 : 0.25)) spark(bike.x - Math.sin(bike.h) * 0.8, bike.y + 0.15, bike.z - Math.cos(bike.h) * 0.8, (Math.random() - 0.5) * 2.5, 0.8 + Math.random(), (Math.random() - 0.5) * 2.5, maze.theme.dust, 0.7, false);
     const t = bike.steps * DT * 1000;
-    for (const g of ghosts) poseGhost(g, t, dt);
+    for (const g of ghosts) {
+      poseGhost(g, t, dt);
+      // a ghost riding inside you is just a mess: hide it until there's daylight between you
+      g.rig.root.visible = Math.hypot(g.x - bike.x, g.z - bike.z) > 2.6;
+    }
+    speedFx();
   }
   poseBike();
   if (mode !== 'done') {
@@ -1395,13 +1473,18 @@ function poseBike() {
   poseRig(rig, b.x, b.y, b.z, b.h, b.pitch, b.lean, b.crashT > 0, b.tumble);
   if (rig.wf && rig.wr) { rig.wf.rotation.x = b.wheel; rig.wr.rotation.x = b.wheel; }
   if (rig.fork) rig.fork.rotation.y = -b.steer * 0.35;
+  // squash and stretch: a spring on the bike's height, kicked by landings and take-offs
+  squashV += ((1 - squash) * 260 - squashV * 16) * Math.min(frameDt, 0.03);
+  squash = Math.max(0.6, Math.min(1.3, squash + squashV * Math.min(frameDt, 0.03)));
+  const wide = 1 / Math.sqrt(squash);
+  rig.roll.scale.set(wide, squash, wide);
   if (rig.upper) {
     // body english: lean into the bend, tuck down at speed, stand up off the seat in the air
     const sp = Math.min(1, speedOf(b) / 31), crashed = b.crashT > 0;
     const wantZ = crashed ? 0 : b.lean * 0.3 - b.steer * 0.05;
     const wantX = crashed ? -0.25 : b.grounded ? sp * 0.1 : -0.12;
-    const u = rig.upper.rotation;
-    u.z += (wantZ - u.z) * 0.18; u.x += (wantX - u.x) * 0.18;
+    const u = rig.upper.rotation, k = 1 - Math.exp(-frameDt * 11);
+    u.z += (wantZ - u.z) * k; u.x += (wantX - u.x) * k;
     rig.upper.position.y = HIPS[1] + (b.grounded || crashed ? 0 : 0.05);
   }
   rig.flame.visible = b.boostT > 0;
@@ -1758,7 +1841,7 @@ prevCam.position.set(0, 1.55, 5.9);
 prevCam.lookAt(0, 1.02, -0.05);
 let prevR: THREE.WebGLRenderer | null = null;
 let prevRig: Rig | null = null;
-let prevMat: THREE.MeshStandardMaterial | null = null;
+let prevMat: THREE.MeshToonMaterial | null = null;
 let prevSpin = -0.9;
 
 function rebuildRiders() {
@@ -1777,10 +1860,7 @@ function drawPreview(dt: number) {
   if (!prevR) {
     try { prevR = new THREE.WebGLRenderer({ canvas: prevCanvas, antialias: true, alpha: true }); } catch { return; }
     // its own copy of the bike material: reflections can't be shared between two WebGL canvases
-    prevR.toneMapping = THREE.ACESFilmicToneMapping;
-    prevR.toneMappingExposure = 0.95;
     prevMat = RIG_MAT.clone();
-    prevMat.envMap = studio(prevR);
   }
   const px = Math.round(w * Math.min(2, devicePixelRatio));
   if (prevCanvas.width !== px) { prevR.setPixelRatio(Math.min(2, devicePixelRatio)); prevR.setSize(w, w, false); }
@@ -1837,6 +1917,7 @@ function ambient(dt: number) {
 
 function update(dt: number) {
   time += dt;
+  frameDt = dt;
   if (mode === 'count' || mode === 'ride' || mode === 'done') updateRide(dt);
   else if (mode === 'watch') updateWatch(dt);
   else poseBike();
@@ -1903,7 +1984,7 @@ if (new URLSearchParams(location.search).has('thumb')) {
     c.getContext('2d')!.drawImage(renderer.domElement, 0, 0, w, h);
     return c.toDataURL('image/jpeg', 0.86);
   },
-  render: () => draw(),
+  render: () => draw(), scene,
   skipCount() { countT = 0.0001; },
   noInput,
 };

@@ -50,6 +50,11 @@
       .btn.ghost { background: rgba(255, 255, 255, 0.1); color: var(--ink); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3); }
       .btn.small { font-size: 13px; padding: 8px 12px; }
 
+      /* comic speed lines: thin white wedges round the rim of the screen, re-dealt every frame */
+      #speedfx { position: fixed; inset: -10%; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 0.15s;
+        background: repeating-conic-gradient(from var(--spin, 0deg) at 50% 56%, rgba(255,255,255,0) 0deg 5.2deg, rgba(255,255,255,0.85) 5.2deg 5.7deg, rgba(255,255,255,0) 5.7deg 13deg, rgba(255,255,255,0.6) 13deg 13.3deg, rgba(255,255,255,0) 13.3deg 22deg);
+        -webkit-mask-image: radial-gradient(ellipse at 50% 56%, transparent 46%, #000 78%); mask-image: radial-gradient(ellipse at 50% 56%, transparent 46%, #000 78%); }
+      @media (prefers-reduced-motion: reduce) { #speedfx { display: none; } }
       /* ride HUD */
       #hud { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
       #timer { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); text-align: center; }
@@ -158,6 +163,7 @@
     <a class="kade-home" href="/" title="Back to all games on itskade.space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.4l5.8 5.2M3.9 6.3V13.6h3.2V9.8h1.8v3.8h3.2V6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>itskade.space</span></a>
     <div id="game"></div>
 
+    <div id="speedfx"></div>
     <div id="hud" class="hidden">
       <div id="timer"><b id="time">0:00.00</b><small id="timeSub"></small></div>
       <canvas id="mini"></canvas>

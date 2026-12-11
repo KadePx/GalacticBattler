@@ -372,6 +372,12 @@ function riderLower(color: number) {
   ];
 }
 
+const NECK: V3 = [0, 1.72, 0.15];
+function bigHead(parts: THREE.BufferGeometry[]) {
+  for (const g of parts) g.translate(-NECK[0], -NECK[1], -NECK[2]).scale(1.32, 1.32, 1.32).translate(NECK[0], NECK[1], NECK[2]);
+  return parts;
+}
+
 function riderUpper(color: number, l: Look) {
   const glove = 0x1b1a20, skin = SKINS[l.skin] ?? SKINS[0];
   const shade = new THREE.Color(color).multiplyScalar(0.75).getHex();
@@ -392,9 +398,9 @@ function riderUpper(color: number, l: Look) {
     ...both((s) => blob(add(el(s), [0.012 * s, 0, 0]), [0.066, 0.066, 0.066], 0x3d3c47)), // elbow guard
     ...both((s) => blob([0.335 * s, 1.235, 0.49], [0.058, 0.05, 0.07], glove, [0.4, 0, 0])),
     ...both((s) => cap([0.3 * s, 1.222, 0.505], [0.375 * s, 1.218, 0.495], 0.03, glove, 8)),
-    // neck and head
     cap([0, 1.6, 0.1], [0, 1.73, 0.16], 0.052, skin),
-    ...(helmet ? [] : [
+    // the head: cartoon-big, grown from the top of the neck
+    ...bigHead([...(helmet ? [] : [
       blob(HEAD, [0.152, 0.168, 0.158], skin),
       ...both((s) => blob(at([0.056 * s, 0.015, 0.14]), [0.022, 0.026, 0.014], 0x18141c, [0, 0, 0], 1)),
       blob(at([0, -0.03, 0.155]), [0.022, 0.03, 0.03], skin, [0, 0, 0], 1),
@@ -402,7 +408,7 @@ function riderUpper(color: number, l: Look) {
       paint(place(box(0.07, 0.012, 0.01), at([0, -0.085, 0.142])), 0x8a4a3a, 0),
     ]),
     ...hairParts(l, helmet, hatOn),
-    ...hatParts(l, color),
+    ...hatParts(l, color)]),
   ];
 }
 
