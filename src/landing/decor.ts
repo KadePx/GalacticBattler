@@ -4,7 +4,7 @@
 //   Chain Pop: bubbles swelling round the planet and popping
 //   Daily Descent: torches on the night side, embers rising
 //   Galactic Battler: a little fleet circling, now and then trading a shot
-//   Moto Maze: a dashed track round the planet with a bike racing along it
+//   Moto Rally: a dashed track round the planet with a bike racing along it
 //   Mob Surge: two crowds, blue and red, swarming round in opposite directions
 //   Rotwave: green spores drifting off the surface
 //   Hollow Lands, Commonworld, Goblin Hold: lights on the night side (town lamps, cities, campfires)

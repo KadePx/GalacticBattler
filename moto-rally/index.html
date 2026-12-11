@@ -4,23 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#20142a" />
-    <title>Moto Maze – Daily Motorcycle Maze Racing Game, Free in Your Browser</title>
-    <meta name="description" content="Moto Maze is a free daily motorbike maze racing game. A new maze every day: find the fastest way through, drift, jump and backflip, then watch every rider's run race at once." />
-    <link rel="canonical" href="https://itskade.space/moto-maze/" />
+    <title>Moto Rally – Daily Motorcycle Racing Game, Free in Your Browser</title>
+    <meta name="description" content="Moto Rally is a free daily motorbike racing game. A new low-poly track every day across desert, forest, snow, lava, coast and autumn hills: race from A to B by road or by shortcut over the hills, then watch every rider's run race at once." />
+    <link rel="canonical" href="https://itskade.space/moto-rally/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="itskade.space" />
-    <meta property="og:url" content="https://itskade.space/moto-maze/" />
-    <meta property="og:title" content="Moto Maze – Daily Motorcycle Maze Racing Game, Free in Your Browser" />
-    <meta property="og:description" content="Moto Maze is a free daily motorbike maze racing game. A new maze every day: find the fastest way through, drift, jump and backflip, then watch every rider's run race at once." />
-    <meta property="og:image" content="https://itskade.space/thumbs/moto-maze.jpg" />
+    <meta property="og:url" content="https://itskade.space/moto-rally/" />
+    <meta property="og:title" content="Moto Rally – Daily Motorcycle Racing Game, Free in Your Browser" />
+    <meta property="og:description" content="Moto Rally is a free daily motorbike racing game. A new low-poly track every day across desert, forest, snow, lava, coast and autumn hills: race from A to B by road or by shortcut over the hills, then watch every rider's run race at once." />
+    <meta property="og:image" content="https://itskade.space/thumbs/moto-rally.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Moto Maze – Daily Motorcycle Maze Racing Game, Free in Your Browser" />
-    <meta name="twitter:description" content="Moto Maze is a free daily motorbike maze racing game. A new maze every day: find the fastest way through, drift, jump and backflip, then watch every rider's run race at once." />
-    <meta name="twitter:image" content="https://itskade.space/thumbs/moto-maze.jpg" />
-    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Moto Maze", "url": "https://itskade.space/moto-maze/", "description": "Moto Maze is a free daily motorbike maze racing game. A new maze every day: find the fastest way through, drift, jump and backflip, then watch every rider's run race at once.", "image": "https://itskade.space/thumbs/moto-maze.jpg", "genre": ["Racing", "Puzzle", "Arcade"], "gamePlatform": ["Web browser", "Desktop", "Mobile"], "applicationCategory": "Game", "operatingSystem": "Any", "playMode": "MultiPlayer", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Kade", "url": "https://itskade.space/"}, "isPartOf": {"@type": "WebSite", "name": "itskade.space", "url": "https://itskade.space/"}}</script>
-    <link rel="icon" type="image/svg+xml" href="/moto-maze/favicon.svg" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/moto-maze/favicon-32.png" />
-    <link rel="apple-touch-icon" href="/moto-maze/apple-touch-icon.png" />
+    <meta name="twitter:title" content="Moto Rally – Daily Motorcycle Racing Game, Free in Your Browser" />
+    <meta name="twitter:description" content="Moto Rally is a free daily motorbike racing game. A new low-poly track every day across desert, forest, snow, lava, coast and autumn hills: race from A to B by road or by shortcut over the hills, then watch every rider's run race at once." />
+    <meta name="twitter:image" content="https://itskade.space/thumbs/moto-rally.png" />
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Moto Rally", "url": "https://itskade.space/moto-rally/", "description": "Moto Rally is a free daily motorbike racing game. A new low-poly track every day across desert, forest, snow, lava, coast and autumn hills: race from A to B by road or by shortcut over the hills, then watch every rider's run race at once.", "image": "https://itskade.space/thumbs/moto-rally.png", "genre": ["Racing", "Puzzle", "Arcade"], "gamePlatform": ["Web browser", "Desktop", "Mobile"], "applicationCategory": "Game", "operatingSystem": "Any", "playMode": "MultiPlayer", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Kade", "url": "https://itskade.space/"}, "isPartOf": {"@type": "WebSite", "name": "itskade.space", "url": "https://itskade.space/"}}</script>
+    <link rel="icon" type="image/svg+xml" href="/moto-rally/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/moto-rally/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/moto-rally/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -50,6 +50,11 @@
       .btn.ghost { background: rgba(255, 255, 255, 0.1); color: var(--ink); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3); }
       .btn.small { font-size: 13px; padding: 8px 12px; }
 
+      /* comic speed lines: thin white wedges round the rim of the screen, re-dealt every frame */
+      #speedfx { position: fixed; inset: -10%; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 0.15s;
+        background: repeating-conic-gradient(from var(--spin, 0deg) at 50% 56%, rgba(255,255,255,0) 0deg 5.2deg, rgba(255,255,255,0.85) 5.2deg 5.7deg, rgba(255,255,255,0) 5.7deg 13deg, rgba(255,255,255,0.6) 13deg 13.3deg, rgba(255,255,255,0) 13.3deg 22deg);
+        -webkit-mask-image: radial-gradient(ellipse at 50% 56%, transparent 46%, #000 78%); mask-image: radial-gradient(ellipse at 50% 56%, transparent 46%, #000 78%); }
+      @media (prefers-reduced-motion: reduce) { #speedfx { display: none; } }
       /* ride HUD */
       #hud { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
       #timer { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); text-align: center; }
@@ -60,7 +65,7 @@
       #speedo small { color: var(--dim); margin-left: 4px; }
       #boostbar { width: 150px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.15); margin-top: 6px; overflow: hidden; margin-left: auto; }
       #boostbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--teal), #a9fff3); }
-      #mini { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; width: 170px; height: 170px; border-radius: 12px; background: rgba(20, 12, 26, 0.7); border: 1px solid var(--line); }
+      #mini { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; width: 120px; height: 230px; border-radius: 12px; background: rgba(20, 12, 26, 0.7); border: 1px solid var(--line); }
       #toast { position: absolute; top: 28%; left: 50%; transform: translateX(-50%); font-family: Bungee, sans-serif; font-size: 30px; color: var(--gold); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.4); white-space: nowrap; opacity: 0; transition: opacity 0.2s; text-align: center; }
       #toast.on { opacity: 1; }
       #toast small { display: block; font-size: 15px; color: var(--ink); }
@@ -144,12 +149,12 @@
       #wmsg { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); padding: 18px 22px; text-align: center; }
       @media (max-width: 640px) {
         h1 { font-size: 36px; }
-        #mini { width: 120px; height: 120px; }
+        #mini { width: 84px; height: 160px; }
         #wstand { width: 160px; font-size: 12px; top: 60px; max-height: 40%; }
         #wbar { flex-wrap: wrap; }
         #wbar input[type='range'] { order: -1; flex-basis: 100%; }
         #timer b { font-size: 28px; }
-        body.touch #speedo { top: 140px; }
+        body.touch #speedo { top: 184px; }
       }
     </style>
     <link rel="stylesheet" href="/src/shared/home-link.css" />
@@ -158,6 +163,7 @@
     <a class="kade-home" href="/" title="Back to all games on itskade.space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.4l5.8 5.2M3.9 6.3V13.6h3.2V9.8h1.8v3.8h3.2V6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>itskade.space</span></a>
     <div id="game"></div>
 
+    <div id="speedfx"></div>
     <div id="hud" class="hidden">
       <div id="timer"><b id="time">0:00.00</b><small id="timeSub"></small></div>
       <canvas id="mini"></canvas>
@@ -179,8 +185,8 @@
 
     <div id="menu" class="overlay">
       <div class="card panel">
-        <h1>MOTO <span>MAZE</span></h1>
-        <div class="sub" id="menuSub">A new maze every day.</div>
+        <h1>MOTO <span>RALLY</span></h1>
+        <div class="sub" id="menuSub">A new track every day.</div>
         <div class="row btns">
           <button class="btn" id="mRide">RIDE</button>
           <button class="btn alt" id="mWatch">WATCH ALL</button>
@@ -205,7 +211,7 @@
           <label class="toggle"><input type="checkbox" id="mGhosts" checked /> Race ghosts</label>
           <a class="more" href="/">← More games</a>
         </div>
-        <div class="note">Find the way through the maze to the gold beam. Hit ramps for air, hold drift through turns for a boost, and backflip off jumps. Your best time each day goes on the board.</div>
+        <div class="note">Race from the start to the gold beam. The road is the easy way, not the only way: cut across country if you dare, but hills, trees and water are in the way. Drift bends for a boost, hit the blue pads, backflip off ramps.</div>
       </div>
     </div>
 
@@ -241,16 +247,16 @@
       <div id="wmsg" class="panel hidden"></div>
     </div>
 
-    <script type="module" src="/src/motomaze/main.ts"></script>
-    <section class="seo-about" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0" aria-label="About Moto Maze">
-    <h1>Moto Maze</h1>
-    <p>Moto Maze puts you on a motorbike in a brand new maze every day. Everyone rides the same maze, so the fastest route is the puzzle: learn it, drift the corners and land the jumps.</p>
+    <script type="module" src="/src/motorally/main.ts"></script>
+    <section class="seo-about" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0" aria-label="About Moto Rally">
+    <h1>Moto Rally</h1>
+    <p>Moto Rally puts you on a motorbike on a brand new track every day. Everyone races the same route from A to B, and the country changes daily: desert canyon, pine ridge, snow pass, lava fields, palm coast or autumn hills. The road is quick but winds; cutting across the hills is shorter but rougher. Learn the bends, find your line and land the jumps.</p>
     <h2>How to play</h2>
     <ul>
-      <li>Ride from the start to the finish as fast as you can.</li>
+      <li>Race from A to B as fast as you can. Follow the road, or find a shortcut over the hills.</li>
       <li>Drift, jump and backflip to save time.</li>
       <li>Post your time, then watch every rider's run race at once.</li>
-      <li>Come back tomorrow for a new maze.</li>
+      <li>Come back tomorrow for a new track in a new place.</li>
     </ul>
     <p>Free to play in your browser on desktop or phone, nothing to download. <a href="/">More free games and living worlds on itskade.space</a>.</p>
   </section>
