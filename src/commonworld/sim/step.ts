@@ -291,7 +291,7 @@ export function stabParts(w: World, s: Sett, c: Civ, atWar: boolean): [string, n
   add('Size of the realm', -Math.max(0, tally.live[c.id] - 3) * 2.2 * (has(c, 'egalitarian') ? 0.5 : 1) * (1 - m.sizePen));
   const cap = w.setts[c.capital];
   const dist = cap && cap !== s ? hexDist(w.W, s.tile, cap.tile) : 0;
-  add('Distance from the capital', -dist * 1.2 * (has(c, 'martial') ? 0.8 : 1));
+  add('Distance from the capital', -dist * 1.2 * (has(c, 'martial') ? 0.9 : 1));
   if (s.lastFamine >= 0 && w.tick - s.lastFamine < 5 * TICKS_PER_YEAR) add('Recent famine', -15);
   if (s.plague > 0) add('Plague', -10);
   if (s.conq >= 0 && w.tick - s.conq < 20 * TICKS_PER_YEAR) add('Recently conquered', -12 * (1 - (w.tick - s.conq) / (20 * TICKS_PER_YEAR)));

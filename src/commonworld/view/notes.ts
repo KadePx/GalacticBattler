@@ -48,6 +48,7 @@ export function notesHtml(): string {
     <li>Armies are on the map now. They muster at home, march, meet in battle, lay siege, and need supply: far from home, or in desert, snow and mountains, they starve.</li>
     <li>You set what a war is for: take a town, raid for plunder, conquer, or hold and defend. Your captains do the marching.</li>
     <li>Hills, forests, rivers and walls favour the defender.</li>
+    <li><b>Martial is toned down.</b> Its armies fight 8% harder (was 15%) and it keeps a fifth more soldiers (was two fifths). Its far towns still stay loyal, though less than before.</li>
   </ul>
 
   <h3>Staying in touch</h3>

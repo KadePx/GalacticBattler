@@ -24,7 +24,7 @@ export function strength(c: Civ): number {
   if (c.died >= 0) return 0;
   const m = mods(c);
   let s = c.army * (1 + m.mil);
-  if (has(c, 'martial')) s *= 1.15;
+  if (has(c, 'martial')) s *= 1.08;
   if (generalOf(c)) s *= 1.25;
   return s * (1 - c.weary / 250) * armsFx(c) * generalFx(c);
 }
@@ -48,7 +48,7 @@ function sideOf(war: War, c: number): 1 | -1 | 0 {
 export function monthlyArmy(w: World, c: Civ, atWar: boolean): void {
   const pop = tally.pop[c.id];
   let want = pop * (atWar ? 0.05 : 0.012);
-  if (has(c, 'martial')) want *= 1.4;
+  if (has(c, 'martial')) want *= 1.2;
   if (c.ruler.trait === 'bold' || c.ruler.trait === 'cruel') want *= 1.15;
   if (c.ruler.trait === 'cautious') want *= 1.1;
   want *= (c.ord.army === 0 ? 0.6 : c.ord.army === 2 ? 1.6 : 1) * (0.5 + 2.5 * share(c, 'army'));

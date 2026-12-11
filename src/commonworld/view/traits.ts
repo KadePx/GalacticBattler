@@ -6,7 +6,7 @@ import type { RulerTrait, ValueId } from '../sim/types';
 export const VALUE_TIP: Record<ValueId, string> = {
   curious: 'Research runs 50% faster and scholars appear more often. Favours learning techs. Clashes with devout and ancestral peoples.',
   devout: 'Temples calm towns more (+5 stability each instead of +3) and get built more often. Prophets appear more often. Clashes with curious peoples.',
-  martial: 'Armies fight 15% harder and they keep more soldiers. Quicker to declare war, they build walls, and distant towns stay loyal. +3 stability.',
+  martial: 'Armies fight 8% harder and they keep a fifth more soldiers. Quicker to declare war, they build walls, and distant towns stay loyal. +3 stability.',
   mercantile: 'More trade routes and more coin. They build markets and merchants appear more often. Clashes with isolationists.',
   seafaring: 'Coastal and sea tiles feed them better, and they like settling on the coast. Favours sailing and trade techs.',
   stubborn: 'A steady people: +8 stability in every town. They like building walls.',
