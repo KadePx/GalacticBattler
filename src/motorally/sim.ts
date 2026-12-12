@@ -1,7 +1,7 @@
 // Motorcycle physics. Arcade-style: grip, drifting, jumps with backflips, rough ground off the road and wipeouts.
 // Fixed 120 Hz step. Forward is (sin h, cos h) on the x/z ground plane; turning right lowers h.
 
-import { HALF_W, type Track, atFinish, guess, heightAt, inWorld, locate, obstaclesNear, startOf, surfaceAt, waterLevel } from './track';
+import { HALF_W, type Track, atFinish, heightAt, inWorld, near, obstaclesNear, roadDist, startOf, surfaceAt, waterLevel } from './track';
 
 export const DT = 1 / 120;
 export const SAMPLE_EVERY = 12; // replay samples at 10 Hz
@@ -45,8 +45,7 @@ export interface Bike {
   steps: number;
   finished: boolean;
   wheel: number; // wheel spin angle
-  seg: number; // nearest point of the road
-  safe: number; // the last road point we were actually on: where a wipeout puts us back
+  safeX: number; safeZ: number; safeH: number; // the last spot on a lane we were actually on, and which way we were going: where a wipeout puts us back
   off: number; // metres past the road edge (0 on the road)
 }
 
@@ -58,7 +57,7 @@ export function newBike(m: Track): Bike {
   return {
     x, y: heightAt(m, x, z), z, vx: 0, vy: 0, vz: 0, h, pitch: 0, lean: 0, steer: 0, grounded: true,
     crashT: 0, tumble: 0, boostT: 0, charge: 0, drifting: false, flipT: 0, airPitch: 0, lastDrift: false,
-    steps: 0, finished: false, wheel: 0, seg: m.startI, safe: m.startI, off: 0,
+    steps: 0, finished: false, wheel: 0, safeX: x, safeZ: z, safeH: h, off: 0,
   };
 }
 
@@ -82,21 +81,23 @@ function crash(b: Bike, emit: Emit, v: number) {
   emit('crash', v);
 }
 
-/** Back on the bike in the middle of the road where we last left it, already rolling the right way. */
+/** Back on the bike in the middle of the lane where we last left it, already rolling the way we were going. */
 function respawn(m: Track, b: Bike, emit: Emit) {
-  const i = b.safe;
-  const x = m.px[i], z = m.pz[i], h = b.h + wrap(m.hd[i] - b.h);
-  Object.assign(b, { x, z, y: heightAt(m, x, z), vx: Math.sin(h) * RESPAWN_SPEED, vy: 0, vz: Math.cos(h) * RESPAWN_SPEED, h, pitch: 0, lean: 0, grounded: true, crashT: 0, tumble: 0, off: 0, seg: i });
+  const x = b.safeX, z = b.safeZ, h = b.h + wrap(b.safeH - b.h);
+  Object.assign(b, { x, z, y: heightAt(m, x, z), vx: Math.sin(h) * RESPAWN_SPEED, vy: 0, vz: Math.cos(h) * RESPAWN_SPEED, h, pitch: 0, lean: 0, grounded: true, crashT: 0, tumble: 0, off: 0 });
   emit('respawn', 0);
 }
 
-/** Where the bike is against the road. Out across country the nearest road may be a different stretch, so look wider now and then. */
+/** How far off the lanes the bike is, and (while it's on one) where a wipeout should put it back. */
 function follow(m: Track, b: Bike) {
-  let l = locate(m, b.x, b.z, b.seg, 12);
-  if (Math.abs(l.d) > 22 && b.steps % 12 === 0) l = locate(m, b.x, b.z, guess(m, b.x, b.z), 8);
-  b.seg = l.i;
-  b.off = Math.max(0, Math.abs(l.d) - HALF_W);
-  if (b.off === 0 && b.grounded) b.safe = l.i;
+  b.off = Math.max(0, roadDist(m, b.x, b.z) - HALF_W);
+  if (b.off > 0 || !b.grounded || b.steps % 6) return;
+  const n = near(m, b.x, b.z);
+  if (n.e < 0 || n.d > HALF_W) { b.safeX = b.x; b.safeZ = b.z; b.safeH = b.h; return; } // on a junction pad: right here will do
+  // the lane's heading, turned to face the way the bike is travelling along it
+  const sp = Math.hypot(b.vx, b.vz), go = sp > 2 ? Math.atan2(b.vx, b.vz) : b.h;
+  b.safeX = n.x; b.safeZ = n.z;
+  b.safeH = Math.cos(go - n.h) >= 0 ? n.h : n.h + Math.PI;
 }
 
 /** Trees and rocks: brush one and you scrape past, hit one fast and you're off. Returns the impact speed. */
@@ -257,8 +258,6 @@ export function step(m: Track, b: Bike, inp: Input, emit: Emit) {
 
   if (b.grounded) {
     for (const p of m.pads) {
-      const di = Math.abs(p.i - b.seg);
-      if (di > 6 && di < m.n - 6) continue;
       if (Math.abs(b.x - p.x) < 2.4 && Math.abs(b.z - p.z) < 2.4) {
         if (b.boostT < 0.2) emit('boost', 0);
         b.boostT = Math.max(b.boostT, 1.5);

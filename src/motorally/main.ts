@@ -6,8 +6,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { merge, paint, place } from '../rotwave/models';
 import {
-  CELL, HALF_W, LAUNCH, TRAIL_HALF, type Theme, type Track,
-  buildGrid, checkRun, dayKey, finishOf, genTrack, guess, hash, heightAt, inWorld, rng, roadDist, shiftDay, startOf, trackNum, waterLevel,
+  CELL, GEN, HALF_W, LAUNCH, NODE_R, type Kind, type Theme, type Track,
+  buildGrid, checkRun, dayKey, finishOf, genGate, genTrack, hash, heightAt, inWorld, remaining, rng, roadDist, routeLine, shiftDay, startOf, trackNum, waterLevel,
 } from './track';
 import { type Bike, type Ev, type Input, DT, SAMPLE_EVERY, newBike, noInput, speedOf, step, wrap } from './sim';
 import { type Sample, MAX_SAMPLES, SAMPLE_MS, decode, encode, stepsToMs } from './path';
@@ -63,8 +63,10 @@ const save = loadSave();
 /** What the server stores as a rider's colour: palette index plus look, so replays show everyone's outfit. */
 const colorCode = () => save.color + PALETTE.length * save.look;
 const lookOf = (code: number) => unpackLook(Math.floor(code / PALETTE.length));
+/** Key for a day's best: it carries the generator's version, so an older park's time never ghosts a new one. */
+const bk = (day: string) => `${GEN}:${day}`;
 function persist() {
-  const keep = [dayKey(), dayKey(Date.now() - 864e5)];
+  const keep = [bk(dayKey()), bk(dayKey(Date.now() - 864e5))];
   for (const k of Object.keys(save.rbest)) if (!keep.includes(k)) delete save.rbest[k];
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* ignore */ }
 }
@@ -491,6 +493,16 @@ function propParts(kind: string, s: number, r: () => number): THREE.BufferGeomet
         paint(place(new THREE.DodecahedronGeometry(0.38 * s, 0), [0.1, 0.85 * s, 0], [r() * 3, r() * 3, 0]), 0xff7a2a, 0.2, r),
       ];
     }
+    case 'bale': return [
+      paint(place(box(1.5, 0.8, 0.9), [0, 0.4, 0]), 0xe8c85a, 0.05, r),
+      paint(place(box(1.52, 0.08, 0.92), [0, 0.25, 0]), 0xb08a2e, 0, r),
+      paint(place(box(1.52, 0.08, 0.92), [0, 0.58, 0]), 0xb08a2e, 0, r),
+    ];
+    case 'tyres': return [0, 1, 2].map((k) => paint(place(new THREE.TorusGeometry(0.42, 0.17, 6, 12), [0, 0.17 + k * 0.33, 0], [HALF, 0, 0]), k === 1 ? 0xf4f1e8 : 0x23222a, 0.03, r));
+    case 'flag': return [
+      paint(place(cyl(0.045, 0.045, 1.9, 5), [0, 0.95, 0]), 0xf4f1e8, 0, r),
+      paint(place(box(0.62, 0.36, 0.03), [0.33, 1.68, 0]), [0xff4d3d, 0xffd23c, 0x3ca0ff, 0xf4f1e8][Math.floor(r() * 4)], 0, r),
+    ];
     default: { // rock
       const rs = 1.3 * s;
       // a smooth boulder with a smaller one leaning on it
@@ -633,7 +645,7 @@ function buildWorld(m: Track) {
     const p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i);
-      p.setY(i, m.land(x, z, 1e9) - (inWorld(m, x, z, CELL) ? 80 : 0.6)); // well under the map itself, whose valleys run deep
+      p.setY(i, m.land(x, z) - (inWorld(m, x, z, CELL) ? 60 : 0.6)); // well under the map itself
     }
     geo.computeVertexNormals();
     const fp = geo.attributes.position, fn = geo.attributes.normal;
@@ -690,72 +702,51 @@ function buildWorld(m: Track) {
     waterMesh.position.y = waterY;
     world.add(waterMesh);
   }
-  // The road: a ribbon laid on the ground, a painted line down each edge.
+  // The lanes: a ribbon of dirt per lane, with a raised pale berm down each side and two worn wheel lines.
+  // What kind of lane it is shows in the dirt: mud is dark and wet, jump faces are bright, boost lanes carry pads.
   {
     const pos: number[] = [], col: number[] = [];
-    const road = new THREE.Color(th.road), edge = new THREE.Color(th.edge), c = new THREE.Color();
-    const offs = [-HALF_W, -HALF_W + 0.55, -3.3, -1.9, -0.8, 0.8, 1.9, 3.3, HALF_W - 0.55, HALF_W];
-    const shade = [0, 0.93, 1.0, 0.86, 1.07, 0.86, 1.0, 0.93, 0]; // two worn wheel lines, a paler crown
-    const pt = (i: number, off: number, lift: number): [number, number, number] => {
-      const x = m.px[i] - Math.cos(m.hd[i]) * off, z = m.pz[i] + Math.sin(m.hd[i]) * off;
-      return [x, heightAt(m, x, z) + lift, z];
-    };
-    for (let i = 0; i < m.n - 1; i++) {
-      const j = i + 1;
-      for (let k = 0; k < offs.length - 1; k++) {
-        const line = k === 0 || k === offs.length - 2;
-        if (line && Math.floor(i / 4) % 2) c.copy(road).multiplyScalar(0.9);
-        else if (line) c.copy(edge);
-        else c.copy(road).multiplyScalar(shade[k] * (0.97 + r() * 0.06));
-        // right of travel is -x of the bike, so offsets run right to left: wind the quad to face up
-        const a = pt(i, offs[k], 0.06), b = pt(i, offs[k + 1], 0.06), d = pt(j, offs[k], 0.06), e = pt(j, offs[k + 1], 0.06);
-        pos.push(...a, ...b, ...d, ...b, ...e, ...d);
-        for (let q = 0; q < 6; q++) col.push(c.r, c.g, c.b);
+    const dirt = new THREE.Color(th.road), berm = new THREE.Color(th.edge).lerp(new THREE.Color(th.road), 0.35), c = new THREE.Color();
+    const mud = dirt.clone().multiplyScalar(0.55).lerp(new THREE.Color(0x2a3440), 0.25), lip = new THREE.Color(0xffb347);
+    const offs = [-HALF_W, -HALF_W + 0.6, -2.7, -1.5, -0.6, 0.6, 1.5, 2.7, HALF_W - 0.6, HALF_W];
+    const shade = [0, 0.94, 1.0, 0.86, 1.06, 0.86, 1.0, 0.94, 0];
+    for (const e of m.edges) {
+      const hd = (i: number) => { const a = Math.max(0, i - 1), b = Math.min(e.n - 1, i + 1); return Math.atan2(e.px[b] - e.px[a], e.pz[b] - e.pz[a]); };
+      const pt = (i: number, off: number): [number, number, number] => {
+        const h = hd(i), x = e.px[i] - Math.cos(h) * off, z = e.pz[i] + Math.sin(h) * off;
+        return [x, heightAt(m, x, z) + 0.06, z];
+      };
+      const base = e.kind === 'mud' ? mud : dirt;
+      for (let i = 0; i < e.n - 1; i++) {
+        // stop short of the junction pads at each end: they're drawn as discs below
+        if (e.s[i + 1] < NODE_R - 1.5 || e.s[i] > e.len - NODE_R + 1.5) continue;
+        // the faces of jumps and rollers are painted, so you can read them from a distance
+        const rise = Math.abs(heightAt(m, e.px[i + 1], e.pz[i + 1]) - heightAt(m, e.px[i], e.pz[i])) / Math.max(0.5, e.s[i + 1] - e.s[i]);
+        const face = (e.kind === 'table' || e.kind === 'rollers') && rise > 0.07;
+        for (let k = 0; k < offs.length - 1; k++) {
+          if (shade[k] === 0) c.copy(berm);
+          else if (face && Math.floor(e.s[i] / 2.5) % 2 === 0) c.copy(lip).multiplyScalar(shade[k]);
+          else c.copy(base).multiplyScalar(shade[k] * (0.97 + r() * 0.06));
+          const a = pt(i, offs[k]), b = pt(i, offs[k + 1]), d = pt(i + 1, offs[k]), f = pt(i + 1, offs[k + 1]);
+          pos.push(...a, ...b, ...d, ...b, ...f, ...d);
+          for (let q = 0; q < 6; q++) col.push(c.r, c.g, c.b);
+        }
       }
     }
-    // Trails: a narrow strip of worn ground straight across a bend, no paint.
-    const worn = new THREE.Color(th.road).lerp(new THREE.Color(th.verge), 0.55);
-    for (const t of m.trails) {
-      const len = Math.hypot(t.bx - t.ax, t.bz - t.az), ux = (t.bx - t.ax) / len, uz = (t.bz - t.az) / len;
-      const tp = (u: number, v: number): [number, number, number] => { const x = t.ax + ux * u - uz * v, z = t.az + uz * u + ux * v; return [x, heightAt(m, x, z) + 0.09, z]; };
-      for (let u = 4; u < len - 4; u += 2) for (const [v0, v1] of [[TRAIL_HALF, 0], [0, -TRAIL_HALF]]) {
-        c.copy(worn).multiplyScalar(0.92 + r() * 0.14);
-        const a = tp(u, v0), b = tp(u, v1), d = tp(u + 2, v0), e = tp(u + 2, v1);
-        pos.push(...a, ...b, ...d, ...b, ...e, ...d);
+    // junction pads: a disc of packed dirt with a berm round the rim
+    for (const n of m.nodes) {
+      const N = 22;
+      const ring = (rad: number, k: number): [number, number, number] => { const a = (k / N) * Math.PI * 2, x = n.x + Math.sin(a) * rad, z = n.z + Math.cos(a) * rad; return [x, heightAt(m, x, z) + 0.075, z]; };
+      for (let k = 0; k < N; k++) {
+        c.copy(dirt).multiplyScalar(1.03);
+        pos.push(n.x, heightAt(m, n.x, n.z) + 0.075, n.z, ...ring(NODE_R * 0.55, k), ...ring(NODE_R * 0.55, k + 1));
+        for (let q = 0; q < 3; q++) col.push(c.r, c.g, c.b);
+        c.copy(dirt).multiplyScalar(0.95);
+        pos.push(...ring(NODE_R * 0.55, k), ...ring(NODE_R, k), ...ring(NODE_R, k + 1), ...ring(NODE_R * 0.55, k), ...ring(NODE_R, k + 1), ...ring(NODE_R * 0.55, k + 1));
         for (let q = 0; q < 6; q++) col.push(c.r, c.g, c.b);
       }
     }
     const mesh = triMesh(pos, col, ROAD_MAT);
-    mesh.receiveShadow = true;
-    world.add(mesh);
-  }
-  // Ramps: a wedge standing on the road.
-  if (m.ramps.length) {
-    const pos: number[] = [], col: number[] = [];
-    const top = new THREE.Color(0xffa630), side = new THREE.Color(0x3a2a1e), stripe = new THREE.Color(0x2a1d10);
-    for (const rp of m.ramps) {
-      const fx = Math.sin(rp.h), fz = Math.cos(rp.h);
-      const at = (u: number, v: number, up: number): [number, number, number] => {
-        // sample just inside the ramp's footprint, where heightAt includes the slope
-        const uu = Math.max(0.01, Math.min(rp.len - 0.01, u)), vv = v * 0.998;
-        const y = heightAt(m, rp.x + fx * uu - fz * vv, rp.z + fz * uu + fx * vv);
-        return [rp.x + fx * u - fz * v, up ? y : y - rp.rise * (uu / rp.len) - 0.4, rp.z + fz * u + fx * v];
-      };
-      const quad = (a: number[], b: number[], c2: number[], d: number[], cc: THREE.Color) => {
-        pos.push(...a, ...b, ...c2, ...a, ...c2, ...d);
-        for (let q = 0; q < 6; q++) col.push(cc.r, cc.g, cc.b);
-      };
-      const strips = 6;
-      for (let k = 0; k < strips; k++) {
-        const u0 = (k / strips) * rp.len, u1 = ((k + 1) / strips) * rp.len;
-        quad(at(u0, rp.half, 1), at(u1, rp.half, 1), at(u1, -rp.half, 1), at(u0, -rp.half, 1), k === strips - 1 ? stripe : k % 2 ? top : tA.copy(top).multiplyScalar(0.9));
-        quad(at(u0, -rp.half, 1), at(u1, -rp.half, 1), at(u1, -rp.half, 0), at(u0, -rp.half, 0), side);
-        quad(at(u1, rp.half, 1), at(u0, rp.half, 1), at(u0, rp.half, 0), at(u1, rp.half, 0), side);
-      }
-      quad(at(rp.len, rp.half, 1), at(rp.len, rp.half, 0), at(rp.len, -rp.half, 0), at(rp.len, -rp.half, 1), side);
-    }
-    const mesh = triMesh(pos, col, RAMP_MAT);
-    mesh.castShadow = true;
     mesh.receiveShadow = true;
     world.add(mesh);
   }
@@ -770,7 +761,10 @@ function buildWorld(m: Track) {
     world.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: boostTex, transparent: true, opacity: 0.95 })));
   }
   // Start and finish lines: a chequered strip and a gantry over each, and a gold beam you can see the finish by from anywhere.
-  for (const [s0, banner] of [[startOf(m), 0x3fc1c9], [finishOf(m), 0xffd166]] as const) {
+  const lastLane = m.edges.find((e) => e.a === m.fin || e.b === m.fin)!;
+  const into = lastLane.b === m.fin ? Math.atan2(lastLane.px[lastLane.n - 1] - lastLane.px[lastLane.n - 5], lastLane.pz[lastLane.n - 1] - lastLane.pz[lastLane.n - 5])
+    : Math.atan2(lastLane.px[0] - lastLane.px[4], lastLane.pz[0] - lastLane.pz[4]);
+  for (const [s0, banner] of [[startOf(m), 0x3fc1c9], [{ ...finishOf(m), h: into }, 0xffd166]] as const) {
     const fx = Math.sin(s0.h), fz = Math.cos(s0.h), y0 = heightAt(m, s0.x, s0.z);
     const corner = (u: number, v: number) => { const x = s0.x + fx * u - fz * v, z = s0.z + fz * u + fx * v; return [x, heightAt(m, x, z) + 0.14, z]; };
     const sg = new THREE.BufferGeometry();
@@ -802,13 +796,19 @@ function buildWorld(m: Track) {
       if (y < waterY + 0.3) continue; // drowned: nothing to draw (and nothing rides there)
       for (const p of propParts(o.kind, o.s, r)) parts.push(place(swayed(p, SWAY[o.kind] ?? 0), [o.x, y - 0.15, o.z], [0, r() * 6.28, 0]));
     }
+    // pennants on poles down both sides of every lane, alternating
+    for (const e of m.edges) for (let i = 6, side = 1; i < e.n - 6; i += 7, side = -side) {
+      const hx = e.px[i + 1] - e.px[i - 1], hz = e.pz[i + 1] - e.pz[i - 1], l = Math.hypot(hx, hz) || 1, off = (HALF_W + 0.9) * side;
+      const x = e.px[i] - (hz / l) * off, z = e.pz[i] + (hx / l) * off;
+      for (const p of propParts('flag', 1, r)) parts.push(place(swayed(p, 0.5), [x, heightAt(m, x, z) - 0.1, z], [0, Math.atan2(hx, hz) + HALF, 0]));
+    }
     // beyond the edge of the map: scenery only
     const reach = m.rad + 330;
     for (let k = 0; k < 520; k++) {
       const x = (r() * 2 - 1) * reach, z = (r() * 2 - 1) * reach;
       const kind = th.props[Math.floor(r() * th.props.length)];
       if (inWorld(m, x, z, -3)) continue;
-      const y = m.land(x, z, 1e9) - 0.6;
+      const y = m.land(x, z) - 0.6;
       if (y < waterY + 0.6) continue;
       if (kind === 'mesa') {
         if (r() > 0.3) continue;
@@ -837,7 +837,7 @@ function buildWorld(m: Track) {
     for (let tries = 0; tries < want * 14 && n < want; tries++) {
       const x = m.x0 + 8 + r() * (m.x1 - m.x0 - 16), z = m.z0 + 8 + r() * (m.z1 - m.z0 - 16);
       const d = roadDist(m, x, z);
-      if (d < HALF_W + 0.8 || (d > 42 && m.trailDist(x, z) > 24) || m.trailDist(x, z) < TRAIL_HALF + 0.3) continue;
+      if (d < HALF_W + 0.8 || d > 38) continue;
       const y = heightAt(m, x, z);
       if (y < waterY + 0.5 || Math.abs(heightAt(m, x + 1.5, z) - y) > 1.1 || Math.abs(heightAt(m, x, z + 1.5) - y) > 1.1) continue;
       const sc = look.tuftH * (0.7 + r() * 0.9);
@@ -1166,15 +1166,33 @@ function readInput(): Input {
   return { thr: thr ? 1 : 0, brk: brk ? 1 : 0, steer: keySteer || touchSteer, drift: k('Space', 'ShiftLeft', 'ShiftRight') || touchState.drift };
 }
 
-/** Test rider: aims at the road a little way ahead and slows for the bends it can see coming. */
+/** Test rider: follows the generator's fastest route, cutting the junction corners, slowing for bends it can see coming. */
+let botLine: Float32Array | null = null, botFor: Track | null = null, botAt = 0;
 function botInput(): Input {
   const b = bike, m = maze;
-  const sp = speedOf(b);
-  const ahead = Math.min(m.n - 1, b.seg + 5 + Math.floor(sp * 0.42));
-  const err = wrap(Math.atan2(m.px[ahead] - b.x, m.pz[ahead] - b.z) - b.h);
+  if (botFor !== m || !botLine) {
+    const raw = routeLine(m, m.routes[0]), n = raw.length / 2;
+    botLine = new Float32Array(raw.length);
+    for (let i = 0; i < n; i++) {
+      let x = 0, z = 0;
+      for (let k = -5; k <= 5; k++) { const j = Math.max(0, Math.min(n - 1, i + k)); x += raw[j * 2]; z += raw[j * 2 + 1]; }
+      botLine[i * 2] = x / 11; botLine[i * 2 + 1] = z / 11;
+    }
+    botFor = m;
+  }
+  const line = botLine, n = line.length / 2;
+  if (b.steps < 3) botAt = 0;
+  let bd = 1e18, bi = botAt;
+  for (let i = Math.max(0, botAt - 4); i < Math.min(n, botAt + 40); i++) { const d = (line[i * 2] - b.x) ** 2 + (line[i * 2 + 1] - b.z) ** 2; if (d < bd) { bd = d; bi = i; } }
+  botAt = bi;
+  const sp = speedOf(b), ahead = Math.min(n - 1, botAt + 3 + Math.floor(sp * 0.3));
+  const err = wrap(Math.atan2(line[ahead * 2] - b.x, line[ahead * 2 + 1] - b.z) - b.h);
   let tight = 0;
-  for (let k = 4; k < 46; k++) tight = Math.max(tight, Math.abs(m.curv[Math.min(m.n - 1, b.seg + k)]));
-  const safe = Math.sqrt((19 * m.theme.grip) / Math.max(tight, 1e-4));
+  for (let i = botAt + 2; i < Math.min(n - 3, botAt + 24); i++) {
+    const a1 = Math.atan2(line[(i + 2) * 2] - line[i * 2], line[(i + 2) * 2 + 1] - line[i * 2 + 1]), a0 = Math.atan2(line[i * 2] - line[(i - 2) * 2], line[i * 2 + 1] - line[(i - 2) * 2 + 1]);
+    tight = Math.max(tight, Math.abs(wrap(a1 - a0)) / 4);
+  }
+  const safe = Math.sqrt((17 * m.theme.grip) / Math.max(tight, 1e-4));
   return { thr: sp < safe ? 1 : 0, brk: sp > safe + 3 ? 1 : 0, steer: clamp(-err * 3, -1, 1), drift: false };
 }
 
@@ -1251,7 +1269,7 @@ function addGhost(run: { name: string; color: number; ms: number; path: string; 
   r.body.material = solid ? RIG_MAT : GHOST_MAT;
   if (r.label) r.label.material.opacity = solid ? 1 : 0.7;
   scene.add(r.root);
-  const g: Ghost = { prog: Float32Array.from(s, (p) => guess(maze, p.x, p.z)), name: run.name, color, ms: run.ms, s, me: run.me, rig: r, done: false, x: s[0].x, z: s[0].z, y: s[0].y, vx: 0, vz: 0 };
+  const g: Ghost = { prog: Float32Array.from(s, (p) => -remaining(maze, p.x, p.z)), name: run.name, color, ms: run.ms, s, me: run.me, rig: r, done: false, x: s[0].x, z: s[0].z, y: s[0].y, vx: 0, vz: 0 };
   ghosts.push(g);
   return g;
 }
@@ -1313,7 +1331,7 @@ function renderBoard(el: HTMLElement, rows: BoardRow[] | null, emptyText: string
 
 function menuText() {
   const day = dayKey();
-  const mine = save.rbest[day];
+  const mine = save.rbest[bk(day)];
   let s = `Track #${trackNum(day)} · <b>${maze.theme.name}</b> · new track in ${untilReset()}`;
   if (board?.me) s += `<br>Your best: <b>${fmt(board.me.ms)}</b> (#${board.me.rank} of ${board.total})`;
   else if (mine) s += `<br>Your best: <b>${fmt(mine.ms)}</b>`;
@@ -1354,7 +1372,7 @@ function startRide() {
   samples = [sampleOf(bike)];
   clearGhosts();
   if (save.ghosts) {
-    const mine = save.rbest[day];
+    const mine = save.rbest[bk(day)];
     const leader = board?.runs?.find((r) => !r.me);
     const meRun = board?.runs?.find((r) => r.me);
     if (leader) addGhost(leader, false);
@@ -1370,7 +1388,7 @@ function startRide() {
   $('count').textContent = '3';
   sfx.beep(false);
   $('time').textContent = fmt(0);
-  const mine = save.rbest[day];
+  const mine = save.rbest[bk(day)];
   $('timeSub').textContent = mine ? `BEST ${fmt(mine.ms)}` : `TRACK #${maze.num} · ${maze.theme.name.toUpperCase()}`;
   $('keys').classList.toggle('hidden', !!mine);
   camH = bike.h;
@@ -1497,10 +1515,10 @@ function finishRide() {
   const ms = stepsToMs(bike.steps);
   const day = maze.day;
   const path = encode(samples);
-  const prev = save.rbest[day];
+  const prev = save.rbest[bk(day)];
   const pb = !prev || ms < prev.ms;
   const storable = samples.length <= MAX_SAMPLES;
-  if (pb && storable) { save.rbest[day] = { ms, path }; persist(); }
+  if (pb && storable) { save.rbest[bk(day)] = { ms, path }; persist(); }
   sfx.finish();
   sfx.engine(false, 0, 0, false);
   burst(bike.x, bike.y + 1, bike.z, 60, 0xffd166, 12);
@@ -1569,7 +1587,7 @@ async function startWatch(day = dayKey()) {
   if (token !== watchToken || mode !== 'watch') return;
   const runs = b?.runs ?? [];
   // Offline or no one yet: still show your own local best for today.
-  if (!runs.some((r) => r.me) && save.rbest[day]) runs.push({ name: save.name || 'YOU', color: colorCode(), ms: save.rbest[day].ms, path: save.rbest[day].path, me: true });
+  if (!runs.some((r) => r.me) && save.rbest[bk(day)]) runs.push({ name: save.name || 'YOU', color: colorCode(), ms: save.rbest[bk(day)].ms, path: save.rbest[bk(day)].path, me: true });
   for (const r of runs) addGhost(r, true);
   if (!ghosts.length) {
     msg.innerHTML = b ? 'No one has ridden this track yet.<br><br><button class="btn small" id="wRideNow">BE THE FIRST</button>' : 'Couldn’t load riders (offline).';
@@ -1600,7 +1618,7 @@ function cycleCam() {
   $('wCam').textContent = camMode === 'sky' ? 'CAM: SKY' : 'CAM: CHASE';
 }
 
-/** How far along a ghost is at the watch clock: the road point nearest to it (so a shortcut shows as a jump ahead). */
+/** How far along a ghost is at the watch clock: minus the estimated seconds it still has to ride. */
 function progAt(g: Ghost) {
   const f = wT / SAMPLE_MS, i = Math.min(g.prog.length - 1, Math.floor(f)), j = Math.min(g.prog.length - 1, i + 1);
   return g.prog[i] + (g.prog[j] - g.prog[i]) * (f - Math.floor(f));
@@ -1750,21 +1768,23 @@ function drawMini() {
   mg.setTransform(dpr, 0, 0, dpr, 0, 0);
   mg.clearRect(0, 0, wpx, hpx);
   const pad = 10;
-  const sc = Math.min((wpx - pad * 2) / (maze.x1 - maze.x0 - 120), (hpx - pad * 2) / (maze.z1 - maze.z0 - 120)); // the road, not the empty margins
-  // the finish is at the top: the map is turned so "ahead" on the road is mostly up
+  const sc = Math.min((wpx - pad * 2) / (maze.x1 - maze.x0 - 76), (hpx - pad * 2) / (maze.z1 - maze.z0 - 76)); // the lanes, not the empty margins
+  // the finish is at the top
   const X = (x: number) => wpx / 2 - (x - maze.cx) * sc, Z = (z: number) => hpx / 2 - (z - maze.cz) * sc;
   mg.lineJoin = 'round'; mg.lineCap = 'round';
-  mg.beginPath();
-  for (let i = 0; i < maze.n; i += 3) mg.lineTo(X(maze.px[i]), Z(maze.pz[i]));
-  mg.strokeStyle = 'rgba(20,12,26,0.6)'; mg.lineWidth = 7; mg.stroke();
-  mg.strokeStyle = 'rgba(255,244,232,0.9)'; mg.lineWidth = 3.5; mg.stroke();
-  // shortcuts: dotted
-  mg.setLineDash([2, 4]); mg.lineWidth = 2; mg.strokeStyle = 'rgba(255,244,232,0.75)';
-  for (const t of maze.trails) { mg.beginPath(); mg.moveTo(X(t.ax), Z(t.az)); mg.lineTo(X(t.bx), Z(t.bz)); mg.stroke(); }
-  mg.setLineDash([]);
+  // every lane: a dark casing, then the dirt on top, tinted by kind (boost blue, jumps amber, mud dark)
+  const tint: Record<Kind, string> = { flat: 'rgba(255,244,232,0.9)', twisty: 'rgba(255,244,232,0.9)', rollers: 'rgba(255,214,150,0.95)', table: 'rgba(255,179,71,0.98)', boost: 'rgba(90,230,255,0.98)', mud: 'rgba(150,120,100,0.95)' };
+  for (const wide of [true, false]) for (const e of maze.edges) {
+    mg.beginPath();
+    for (let i = 0; i < e.n; i += 2) mg.lineTo(X(e.px[i]), Z(e.pz[i]));
+    mg.lineTo(X(e.px[e.n - 1]), Z(e.pz[e.n - 1]));
+    mg.strokeStyle = wide ? 'rgba(20,12,26,0.65)' : tint[e.kind]; mg.lineWidth = wide ? 5.5 : 2.6; mg.stroke();
+  }
+  mg.fillStyle = '#3fc1c9';
+  mg.beginPath(); mg.arc(X(maze.nodes[maze.start].x), Z(maze.nodes[maze.start].z), 3.5, 0, Math.PI * 2); mg.fill();
   const pulse = 0.6 + Math.sin(performance.now() / 200) * 0.3;
   mg.fillStyle = `rgba(255,209,102,${pulse})`;
-  mg.beginPath(); mg.arc(X(maze.px[maze.finI]), Z(maze.pz[maze.finI]), 5, 0, Math.PI * 2); mg.fill();
+  mg.beginPath(); mg.arc(X(maze.nodes[maze.fin].x), Z(maze.nodes[maze.fin].z), 5, 0, Math.PI * 2); mg.fill();
   for (const g of ghosts) {
     mg.fillStyle = css(g.color);
     mg.globalAlpha = 0.7;
@@ -1953,7 +1973,7 @@ if (new URLSearchParams(location.search).has('thumb')) {
 
 // Test hook for headless checks.
 (window as unknown as Record<string, unknown>).__moto = {
-  genTrack, checkRun: (pts: Sample[], ms: number) => checkRun(maze, pts, ms, MAX_SAMPLES),
+  genTrack, checkRun: (pts: Sample[], ms: number) => checkRun(genGate(maze.day), pts, ms, MAX_SAMPLES),
   /** Ride any day's track (results aren't saved for days that aren't today). */
   rideDay(day: string) {
     loadMaze(day); clearGhosts();
