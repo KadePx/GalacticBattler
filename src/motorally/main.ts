@@ -1353,7 +1353,7 @@ function renderBoard(el: HTMLElement, rows: BoardRow[] | null, emptyText: string
 function menuText() {
   const day = dayKey();
   const mine = save.rbest[bk(day)];
-  let s = `Track #${trackNum(day)} · <b>${maze.theme.name}</b> · new track in ${untilReset()}`;
+  let s = `Track #${trackNum(day)} · <b>${maze.theme.name}</b> · <b>${maze.ways}</b> ways through · new track in ${untilReset()}`;
   if (board?.me) s += `<br>Your best: <b>${fmt(board.me.ms)}</b> (#${board.me.rank} of ${board.total})`;
   else if (mine) s += `<br>Your best: <b>${fmt(mine.ms)}</b>`;
   $('menuSub').innerHTML = s;
