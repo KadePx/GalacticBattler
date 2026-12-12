@@ -1,13 +1,14 @@
-// Moto Rally's daily track: a motocross park. A start gate, a finish arch, and between them a network of
-// dirt lanes with junctions every 60 m or so: the way through is yours to pick. Lanes differ (flat, tabletop
-// jumps, rollers, mud, twisty, boost), and the generator trades those kinds about until a few clearly
-// different routes come out within a couple of percent of each other, so the best line is worth arguing over.
+// Moto Rally's daily track: a motocross park laid out as a maze of square tiles, four by four. Each tile is a
+// piece of track: its sides are either open (a gate into the next tile) or closed (taped off), and inside it
+// lanes join its open sides: a straight, a corner, or a split. A straight-through tile can carry something to
+// ride: a tabletop, a double jump, rollers, mud, a chicane, boost pads. The generator trades those about until
+// a few clearly different routes come out within a couple of percent of each other.
 //
 // Pure and seeded by the UTC date: everyone gets the same park and the server can rebuild it to check runs.
 // No three.js here: the game draws what this file describes. Forward is (sin h, cos h).
 
 /** Bump when the generator changes what a given day looks like: old times then belong to an older park. */
-export const GEN = 2;
+export const GEN = 3;
 
 export const HALF_W = 4.5; // lane half-width, metres
 export const CELL = 3; // height grid spacing
@@ -140,13 +141,16 @@ function makeNoise(seed: number) {
 // ---------------------------------------------------------------- the park
 
 /** What a lane is like to ride. The generator swaps these to balance the routes. */
-export type Kind = 'flat' | 'boost' | 'table' | 'twisty' | 'rollers' | 'mud';
+export type Kind = 'flat' | 'boost' | 'table' | 'jump' | 'twisty' | 'rollers' | 'mud';
 /** Rough speed down each kind of lane, metres a second: what route times are estimated from. */
 // (Measured: test riders ran hundreds of routes and these are the paces that best explain their times.)
-export const PACE: Record<Kind, number> = { boost: 48, flat: 29, table: 27, rollers: 25.5, mud: 22, twisty: 19.5 };
+export const PACE: Record<Kind, number> = { boost: 38.5, rollers: 31, jump: 30.5, table: 30, flat: 28.3, mud: 19, twisty: 15.5 };
 /** Fastest to slowest: balancing moves a lane one step along this. */
-const LADDER: Kind[] = ['boost', 'flat', 'table', 'rollers', 'mud', 'twisty'];
-const TURN_COST = 1.1; // seconds lost per radian of corner at a junction
+const LADDER: Kind[] = ['boost', 'rollers', 'jump', 'table', 'flat', 'mud', 'twisty'];
+/** Corners and the lanes of a split can't carry a jump: they only get these. */
+const PLAIN: Kind[] = ['boost', 'flat', 'mud'];
+const SPLIT: Kind[] = LADDER.filter((k) => k !== 'twisty');
+const TURN_COST = 0.13; // seconds lost per radian of corner
 
 export interface Node { x: number; z: number; y: number }
 export interface Edge {
@@ -155,7 +159,10 @@ export interface Edge {
   s: Float32Array; // distance along from a
   base: Float32Array; // lane height at each point, before jumps and rollers
   len: number;
-  arc: number; wig: number; nx: number; nz: number; // its bend: how far it bows, its S if twisty, and which way is sideways
+  cx: number; cz: number; // the middle of the tile it lies in
+  bend: boolean; turn: number; // a quarter-circle corner (and how far it turns, radians) or a straight
+  feat: number; // what it can carry: 0 a corner or crossing (plain dirt, mud or boost), 1 a straight with lanes splitting off it (jumps and rollers too), 2 a tile's only lane, a straight (a chicane as well)
+  wig: number; // how far its chicane swings, if it becomes one
 }
 export interface Pad { x: number; z: number; h: number }
 export interface Obstacle { x: number; z: number; r: number; kind: string; s: number }
@@ -171,6 +178,8 @@ export interface Track {
   routes: Route[]; // the best few ways through that differ from each other, fastest first
   toGo: Float32Array; // estimated seconds from each node to the finish
   x0: number; x1: number; z0: number; z1: number; // the edge of the world
+  SP: number; // a tile's side, metres
+  walls: Float32Array; // closed tile sides, taped off: x0, z0, x1, z1 each
   cx: number; cz: number; rad: number;
   pads: Pad[]; obstacles: Obstacle[];
   land: (x: number, z: number) => number; // open ground height
@@ -180,9 +189,9 @@ export interface Track {
 interface LaneIndex { cell: number; w: number; h: number; lists: Int32Array[]; pe: Int32Array; pi: Int32Array } // lane points by map square
 
 const STEP = 2;
-const MARGIN = 46;
+const MARGIN = 40;
 const BIN = 24;
-export const NODE_R = 8; // junctions are round pads this big
+export const NODE_R = 8; // the start and finish are round pads this big
 export const MUD_K = 0.22; // mud is this much of the way from rough-ground speed to lane speed
 
 const smooth = (a: number, b: number, v: number) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
@@ -215,7 +224,7 @@ function bestRoute(nodes: Node[], edges: Edge[], adj: number[][], out: number[][
       for (let v = u; v !== START && v >= 0; v = prev[v]) { es.unshift(v >> 1); ds.unshift(v % 2 ? -1 : 1); }
       let time = 0;
       for (let k = 0; k < es.length; k++) {
-        time += edges[es[k]].len / PACE[edges[es[k]].kind];
+        time += edges[es[k]].len / PACE[edges[es[k]].kind] + edges[es[k]].turn * TURN_COST;
         if (k) time += Math.abs(wrapA(out[es[k]][ds[k] > 0 ? 0 : 1] - (out[es[k - 1]][ds[k - 1] > 0 ? 1 : 0] + Math.PI))) * TURN_COST;
       }
       return { edges: es, dirs: ds, time };
@@ -224,8 +233,12 @@ function bestRoute(nodes: Node[], edges: Edge[], adj: number[][], out: number[][
       if (u !== START && ei === u >> 1) continue; // no U-turns
       const e = edges[ei], fwd = e.a === node, v = ei * 2 + (fwd ? 0 : 1);
       if (done[v]) continue;
-      let c = (e.len / PACE[e.kind]) * (tax ? tax[ei] : 1);
-      if (u !== START) c += Math.abs(wrapA(out[ei][fwd ? 0 : 1] - (out[u >> 1][u % 2 ? 0 : 1] + Math.PI))) * TURN_COST;
+      let c = (e.len / PACE[e.kind] + e.turn * TURN_COST) * (tax ? tax[ei] : 1);
+      if (u !== START) {
+        const ang = Math.abs(wrapA(out[ei][fwd ? 0 : 1] - (out[u >> 1][u % 2 ? 0 : 1] + Math.PI)));
+        if (ang > 1.6) continue; // that would be doubling back inside the tile you just rode
+        c += ang * TURN_COST;
+      }
       if (dist[u] + c < dist[v]) { dist[v] = dist[u] + c; prev[v] = u; }
     }
   }
@@ -235,28 +248,30 @@ function bestRoute(nodes: Node[], edges: Edge[], adj: number[][], out: number[][
 /** The part of a track a run is checked against: where the junctions are, which are the gate and the finish, and the map's edge. */
 export type Gate = Pick<Track, 'nodes' | 'start' | 'fin' | 'x0' | 'x1' | 'z0' | 'z1'>;
 
-/** Junctions, gate, finish and bounds. Cheap, and all the server needs (balancing the lanes is the slow part). */
+/** Gates, start, finish and bounds. Cheap, and all the server needs (balancing the lanes is the slow part). */
 function layout(day: string) {
-  const r = rng(hash('mx/' + day));
+  const r = rng(hash('mx3/' + day));
   const between = (a: number, b: number) => a + r() * (b - a);
-  // 1. Junctions on a loose grid, four wide. The start gate sits below the bottom row, the finish above the top.
-  // (Four rows keeps a race under half a minute: about seven lanes from gate to finish.)
-  const C = 4, R = 4, SP = between(56, 64);
-  const nodes: Node[] = [];
+  // Four by four square tiles. A node is a gate: the middle of a side shared by two tiles. The start is the
+  // bottom side of a tile in the bottom row, the finish the top side of one in the top row.
+  // (Four rows keeps a race under half a minute.)
+  const C = 4, R = 4, SP = between(72, 80);
+  const TS = R * C, TF = R * C + 1; // the start and finish, as pretend tiles outside the grid
   const id = (c: number, row: number) => row * C + c;
-  for (let row = 0; row < R; row++) for (let c = 0; c < C; c++) {
-    nodes.push({ x: (c - (C - 1) / 2) * SP + between(-18, 18), z: (row - (R - 1) / 2) * SP + between(-18, 18), y: 0 });
-  }
+  const centre = (t: number) => ({ x: ((t % C) - (C - 1) / 2) * SP, z: (Math.floor(t / C) - (R - 1) / 2) * SP });
+  const nodes: Node[] = [];
+  for (let row = 0; row < R; row++) for (let c = 0; c + 1 < C; c++) nodes.push({ x: (c + 1 - C / 2) * SP, z: (row - (R - 1) / 2) * SP, y: 0 });
+  for (let row = 0; row + 1 < R; row++) for (let c = 0; c < C; c++) nodes.push({ x: (c - (C - 1) / 2) * SP, z: (row + 1 - R / 2) * SP, y: 0 });
   const sc = 1 + Math.floor(r() * 2), fc = 1 + Math.floor(r() * 2);
-  const start = nodes.length; nodes.push({ x: nodes[id(sc, 0)].x + between(-8, 8), z: nodes[id(sc, 0)].z - SP * 0.8, y: 0 });
-  const fin = nodes.length; nodes.push({ x: nodes[id(fc, R - 1)].x + between(-8, 8), z: nodes[id(fc, R - 1)].z + SP * 0.8, y: 0 });
-  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-  for (const n of nodes) { x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); z0 = Math.min(z0, n.z); z1 = Math.max(z1, n.z); }
-  x0 -= MARGIN; x1 += MARGIN; z0 -= MARGIN; z1 += MARGIN;
-  const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-  for (const n of nodes) { n.x -= mx; n.z -= mz; }
-  x0 -= mx; x1 -= mx; z0 -= mz; z1 -= mz;
-  return { r, between, C, R, id, sc, fc, nodes, start, fin, x0, x1, z0, z1 };
+  const start = nodes.length; nodes.push({ x: centre(sc).x, z: (-R / 2) * SP, y: 0 });
+  const fin = nodes.length; nodes.push({ x: centre(fc).x, z: (R / 2) * SP, y: 0 });
+  /** The gate between two neighbouring tiles. */
+  const gate = (a: number, b: number) => {
+    if (a > b) [a, b] = [b, a];
+    return b === TS ? start : b === TF ? fin : b === a + 1 ? Math.floor(a / C) * (C - 1) + (a % C) : R * (C - 1) + a;
+  };
+  const x1 = (C / 2) * SP + MARGIN, z1 = (R / 2) * SP + MARGIN, x0 = -x1, z0 = -z1;
+  return { r, between, C, R, SP, TS, TF, id, centre, gate, sc, fc, nodes, start, fin, x0, x1, z0, z1 };
 }
 export function genGate(day: string): Gate {
   const { nodes, start, fin, x0, x1, z0, z1 } = layout(day);
@@ -266,7 +281,7 @@ export function genGate(day: string): Gate {
 export function genTrack(day: string): Track {
   const num = trackNum(day);
   const theme = themeFor(num);
-  const { r, between, C, R, id, sc, fc, nodes, start, fin, x0, x1, z0, z1 } = layout(day);
+  const { r, C, R, SP, TS, TF, id, centre, gate, sc, fc, nodes, start, fin, x0, x1, z0, z1 } = layout(day);
 
   // 3. The country: gentle rolling ground (it's a park, not a mountain), ponds for the themes that have water.
   const n1 = makeNoise(hash('land/' + day)), n2 = makeNoise(hash('detail/' + day)), n5 = makeNoise(hash('ponds/' + day));
@@ -287,14 +302,14 @@ export function genTrack(day: string): Track {
   const dry = wet + 1.5; // lanes stay out of the water
   for (const n of nodes) n.y = Math.max(dry, land(n.x, n.z));
 
-  // 2-5. The lanes. Up to eight different lane layouts are tried over the same junctions (so the start, the
+  // 2-5. The tiles. Up to eight different mazes are tried over the same grid (so the start, the
   //      finish and the map's edge never depend on which one wins), and the first whose three best routes
   //      come out within 4% of each other is the day's park. If none does, the closest is.
   const tryPark = (attempt: number) => {
     const r = rng(hash(`mx-lanes/${day}/${attempt}`));
     const between = (a: number, b: number) => a + r() * (b - a);
-    // 2. Lanes. Start from a maze (a random tree over the grid: one way between any two junctions), then open
-    //    extra links so there are loops, then cut off every dead end. What's left is all through-routes.
+    // 2. Open sides. Start from a maze (a random tree over the grid: one way between any two tiles), then open
+    //    extra sides so there are loops, then close off every dead end. What's left is all through-routes.
     const links: [number, number][] = [];
     const all: [number, number][] = [];
     for (let row = 0; row < R; row++) for (let c = 0; c < C; c++) {
@@ -314,8 +329,8 @@ export function genTrack(day: string): Track {
     // shuffled, so the extra links (and any more the route check asks for later) open in no particular order
     const spare = all.filter(([a, b]) => !has(a, b));
     for (let i = spare.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [spare[i], spare[j]] = [spare[j], spare[i]]; }
-    for (let k = Math.round(spare.length * 0.45); k > 0; k--) links.push(spare.pop()!);
-    links.push([start, id(sc, 0)], [id(fc, R - 1), fin]);
+    for (let k = Math.round(spare.length * 0.3); k > 0; k--) links.push(spare.pop()!);
+    links.push([TS, id(sc, 0)], [id(fc, R - 1), TF]);
     /** The links with every dead end cut back: only lanes that lead somewhere. */
     const pruned = () => {
       const keep = links.slice();
@@ -329,26 +344,49 @@ export function genTrack(day: string): Track {
       return keep;
     };
 
-    // 4. Each lane's line: a gentle arc between its two junctions (twisty lanes get an S), a point every 2 m.
-    const bends = new Map<string, [number, number]>(); // each link keeps its bend however many times the park is rebuilt
-    const makeEdges = (): Edge[] => pruned().map(([a, b]) => {
-      const A = nodes[a], B = nodes[b], dx = B.x - A.x, dz = B.z - A.z, L = Math.hypot(dx, dz), nx = -dz / L, nz = dx / L;
-      const key = a + ':' + b;
-      if (!bends.has(key)) bends.set(key, [between(-0.23, 0.23), between(0.1, 0.15) * (r() < 0.5 ? 1 : -1)]);
-      const bulge = bends.get(key)![0] * L, wig = bends.get(key)![1] * L;
-      const n = Math.max(8, Math.round((L * 1.06) / STEP) + 1);
-      const px = new Float32Array(n), pz = new Float32Array(n), s = new Float32Array(n), base = new Float32Array(n);
-      // every lane carries both shapes; which one shows depends on its kind, set below
-      return { a, b, kind: 'flat' as Kind, n, px, pz, s, base, len: 0, arc: bulge, wig, nx, nz };
-    });
+    // 4. Each tile's lanes: one between every pair of its open sides. Opposite sides get a straight, sides that
+    //    meet at a corner get a quarter circle round that corner, so every lane crosses a gate square-on and
+    //    runs smoothly into whatever the next tile holds. A point every 2 m.
+    const wigs = new Map<string, number>(); // each lane keeps its chicane however many times the park is rebuilt
+    const makeEdges = (): Edge[] => {
+      const keep = pruned(), made: Edge[] = [];
+      for (let t = 0; t < R * C; t++) {
+        const gs = keep.filter(([a, b]) => a === t || b === t).map(([a, b]) => gate(a, b));
+        const ct = centre(t);
+        for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) {
+          const A = nodes[gs[i]], B = nodes[gs[j]];
+          const bend = Math.hypot(B.x - A.x, B.z - A.z) < SP * 0.9;
+          const L = bend ? (SP * Math.PI) / 4 : SP;
+          const key = t + ':' + gs[i] + ':' + gs[j];
+          if (!wigs.has(key)) wigs.set(key, between(0.2, 0.27) * SP * (r() < 0.5 ? 1 : -1));
+          const n = Math.max(8, Math.round((L * 1.06) / STEP) + 1);
+          made.push({
+            a: gs[i], b: gs[j], kind: 'flat', n, px: new Float32Array(n), pz: new Float32Array(n), s: new Float32Array(n), base: new Float32Array(n),
+            len: 0, cx: ct.x, cz: ct.z, bend, turn: bend ? Math.PI / 2 : 0, feat: bend || gs.length > 3 ? 0 : gs.length === 2 ? 2 : 1, wig: wigs.get(key)!,
+          });
+        }
+      }
+      return made;
+    };
     let edges = makeEdges();
     const shape = (e: Edge) => {
-      const A = nodes[e.a], B = nodes[e.b], x = e;
-      for (let i = 0; i < e.n; i++) {
-        const t = i / (e.n - 1);
-        const off = Math.sin(t * Math.PI) * x.arc * (e.kind === 'twisty' ? 0.3 : 1) + (e.kind === 'twisty' ? Math.sin(t * Math.PI * 2) * x.wig * 1.5 : 0);
-        e.px[i] = A.x + (B.x - A.x) * t + x.nx * off;
-        e.pz[i] = A.z + (B.z - A.z) * t + x.nz * off;
+      const A = nodes[e.a], B = nodes[e.b];
+      if (e.bend) {
+        const kx = A.x + B.x - e.cx, kz = A.z + B.z - e.cz; // the tile corner the lane curls round
+        for (let i = 0; i < e.n; i++) {
+          const th = (i / (e.n - 1)) * Math.PI * 0.5, ca = Math.cos(th), sa = Math.sin(th);
+          e.px[i] = kx + (A.x - kx) * ca + (B.x - kx) * sa;
+          e.pz[i] = kz + (A.z - kz) * ca + (B.z - kz) * sa;
+        }
+      } else {
+        const dx = B.x - A.x, dz = B.z - A.z, L = Math.hypot(dx, dz), nx = -dz / L, nz = dx / L;
+        for (let i = 0; i < e.n; i++) {
+          const t = i / (e.n - 1);
+          // a chicane swings one way then the other, and still meets both gates square-on
+          const off = e.kind === 'twisty' ? Math.sin(t * Math.PI * 2) * Math.sin(t * Math.PI) ** 2 * e.wig : 0;
+          e.px[i] = A.x + dx * t + nx * off;
+          e.pz[i] = A.z + dz * t + nz * off;
+        }
       }
       e.len = 0;
       for (let i = 0; i < e.n; i++) { if (i) e.len += Math.hypot(e.px[i] - e.px[i - 1], e.pz[i] - e.pz[i - 1]); e.s[i] = e.len; }
@@ -361,6 +399,8 @@ export function genTrack(day: string): Track {
     const wire = () => { adj = nodes.map(() => []); edges.forEach((e, i) => { adj[e.a].push(i); adj[e.b].push(i); }); };
     const reshape = () => { edges.forEach(shape); out = edges.map((e) => [leave(e, e.a), leave(e, e.b)]); };
     const fixed = (i: number) => edges[i].a === start || edges[i].b === fin || edges[i].b === start || edges[i].a === fin;
+    const lad = (e: Edge) => (e.feat === 2 ? LADDER : e.feat ? SPLIT : PLAIN);
+    const step = (e: Edge, by: number): Kind | undefined => lad(e)[lad(e).indexOf(e.kind) + by];
     /** The fastest route, then the fastest that mostly avoids it, then one that mostly avoids both. */
     const topRoutes = (): Route[] => {
       const found: Route[] = [];
@@ -386,8 +426,9 @@ export function genTrack(day: string): Track {
     //     slow a lane on the quickest that the slowest doesn't use, or quicken one on the slowest. Each change
     //     is one step along the ladder of kinds, and it picks the lane furthest from the middle of the ladder
     //     first, so the park doesn't end up all boost pads or all mud.
-    const deal: Kind[] = ['flat', 'flat', 'flat', 'table', 'table', 'twisty', 'rollers', 'mud', 'boost'];
-    edges.forEach((e, i) => { e.kind = fixed(i) ? 'flat' : deal[Math.floor(r() * deal.length)]; });
+    const deal: Kind[] = ['flat', 'table', 'table', 'jump', 'jump', 'rollers', 'rollers', 'mud', 'boost', 'twisty', 'twisty'];
+    const plain: Kind[] = ['flat', 'flat', 'flat', 'flat', 'mud', 'boost'];
+    edges.forEach((e, i) => { const d = e.feat ? deal : plain; e.kind = fixed(i) ? 'flat' : d[Math.floor(r() * (e.feat === 1 ? d.length - 2 : d.length))]; });
     reshape();
     routes = topRoutes();
     const spread = (rs: Route[]) => (rs.length < 3 ? 9 : (rs[2].time - rs[0].time) / rs[0].time);
@@ -397,24 +438,24 @@ export function genTrack(day: string): Track {
       // every one-step change that could close the gap: slow a lane the quickest route has to itself,
       // or quicken a lane on a slower route that the quickest doesn't use
       const moves: [number, number][] = [];
-      for (const e of fast.edges) if (!fixed(e) && edges[e].kind !== 'twisty' && !routes.slice(1).every((o) => o.edges.includes(e))) moves.push([e, 1]);
-      for (const o of routes.slice(1)) for (const e of o.edges) if (!fixed(e) && edges[e].kind !== 'boost' && !fast.edges.includes(e) && !moves.some((m) => m[0] === e)) moves.push([e, -1]);
+      for (const e of fast.edges) if (!fixed(e) && step(edges[e], 1) && !routes.slice(1).every((o) => o.edges.includes(e))) moves.push([e, 1]);
+      for (const o of routes.slice(1)) for (const e of o.edges) if (!fixed(e) && step(edges[e], -1) && !fast.edges.includes(e) && !moves.some((m) => m[0] === e)) moves.push([e, -1]);
       if (!moves.length) break;
       // try each, keep the one that leaves the routes closest (ties go to the lane furthest from the ladder's middle)
       let pick = -1, pickSpread = 9;
       for (let k = 0; k < moves.length; k++) {
         const e = edges[moves[k][0]], was = e.kind;
-        e.kind = LADDER[LADDER.indexOf(was) + moves[k][1]];
-        if (was === 'twisty' || e.kind === 'twisty') shape(e);
-        const sp = spread(topRoutes()) + Math.abs(LADDER.indexOf(e.kind) - 2) * 0.0006;
+        e.kind = step(e, moves[k][1])!;
+        shape(e);
+        const sp = spread(topRoutes()) + Math.abs(LADDER.indexOf(e.kind) - 3) * 0.0006;
         if (sp < pickSpread) { pickSpread = sp; pick = k; }
         e.kind = was;
-        if (was === 'twisty' || LADDER[LADDER.indexOf(was) + moves[k][1]] === 'twisty') shape(e);
+        shape(e);
       }
       // stuck on a plateau: take a random step rather than stop
       if (pickSpread >= spread(routes) - 1e-6) pick = Math.floor(r() * moves.length);
       const e = edges[moves[pick][0]];
-      e.kind = LADDER[LADDER.indexOf(e.kind) + moves[pick][1]];
+      e.kind = step(e, moves[pick][1])!;
       reshape();
       routes = topRoutes();
       if (spread(routes) < bestSpread) { bestSpread = spread(routes); bestKinds = edges.map((x) => x.kind); }
@@ -423,13 +464,14 @@ export function genTrack(day: string): Track {
     reshape();
     routes = topRoutes();
 
-    return { edges, routes, spread: spread(routes) };
+    return { edges, routes, spread: spread(routes), open: pruned() };
   };
-  // A race should be over in under half a minute, so a park whose quickest route is estimated past 25 s counts against it.
-  const score = (p: { routes: Route[]; spread: number }) => p.spread + Math.max(0, (p.routes[0]?.time ?? 99) - 25) / 25;
+  // A race should be over in under half a minute, but not in a blink: a park whose quickest route is estimated
+  // past 25 s, or under 16, counts against it.
+  const score = (p: { routes: Route[]; spread: number }) => { const t = p.routes[0]?.time ?? 99; return p.spread + Math.max(0, t - 25, 16 - t) / 25; };
   let park = tryPark(0);
   for (let k = 1; k < 8 && score(park) > 0.04; k++) { const p = tryPark(k); if (score(p) < score(park)) park = p; }
-  const { edges, routes } = park;
+  const { edges, routes, open } = park;
   const adj: number[][] = nodes.map(() => []);
   edges.forEach((e, i) => { adj[e.a].push(i); adj[e.b].push(i); });
 
@@ -451,7 +493,7 @@ export function genTrack(day: string): Track {
   const toGo = new Float32Array(nodes.length).fill(1e9);
   toGo[fin] = 0;
   for (let pass = 0; pass < nodes.length; pass++) for (const e of edges) {
-    const c = e.len / PACE[e.kind];
+    const c = e.len / PACE[e.kind] + e.turn * TURN_COST;
     if (toGo[e.b] + c < toGo[e.a]) toGo[e.a] = toGo[e.b] + c;
     if (toGo[e.a] + c < toGo[e.b]) toGo[e.b] = toGo[e.a] + c;
   }
@@ -466,12 +508,39 @@ export function genTrack(day: string): Track {
     return Math.sqrt(best);
   };
   const obstacles: Obstacle[] = [];
-  // hay bales on the outside of the bends at each junction, tyre stacks here and there along the lanes
+  // Closed sides: every side of a tile in use that isn't a gate is taped off, with hay bales along the tape.
+  const wallList: number[] = [];
+  {
+    const used = new Uint8Array(R * C), gates = new Set<string>(), done = new Set<string>();
+    for (const [a, b] of open) { if (a < R * C) used[a] = 1; if (b < R * C) used[b] = 1; gates.add(Math.min(a, b) + ':' + Math.max(a, b)); }
+    for (let t = 0; t < R * C; t++) {
+      if (!used[t]) continue;
+      const c = t % C, row = Math.floor(t / C), ct = centre(t), h = SP / 2;
+      const sides: [number, number, number, number, number][] = [ // the tile beyond, then the side's two ends
+        [c + 1 < C ? t + 1 : -1, ct.x + h, ct.z - h, ct.x + h, ct.z + h],
+        [c > 0 ? t - 1 : -2, ct.x - h, ct.z - h, ct.x - h, ct.z + h],
+        [row + 1 < R ? t + C : t === id(fc, R - 1) ? TF : -3, ct.x - h, ct.z + h, ct.x + h, ct.z + h],
+        [row > 0 ? t - C : t === id(sc, 0) ? TS : -4, ct.x - h, ct.z - h, ct.x + h, ct.z - h],
+      ];
+      for (const [nb, ax, az, bx, bz] of sides) {
+        const key = nb < 0 ? t + ':' + nb : Math.min(t, nb) + ':' + Math.max(t, nb);
+        if (gates.has(key) || done.has(key)) continue;
+        done.add(key);
+        wallList.push(ax, az, bx, bz);
+        for (let d = 3.5; d < SP - 3; d += 5.2) {
+          const ox = ax + ((bx - ax) * d) / SP, oz = az + ((bz - az) * d) / SP;
+          if (laneDist(ox, oz) > HALF_W + 2) obstacles.push({ x: ox, z: oz, r: 0.7, kind: r() < 0.8 ? 'bale' : 'tyres', s: 1 });
+        }
+      }
+    }
+  }
+  // hay bales and tyre stacks here and there beside the lanes (never where another lane runs)
   for (const e of edges) for (const t of [0.22, 0.5, 0.78]) {
     if (r() < 0.45) continue;
     const i = Math.round(t * (e.n - 1)), hx = e.px[i + 1] - e.px[i - 1], hz = e.pz[i + 1] - e.pz[i - 1], l = Math.hypot(hx, hz) || 1;
     const side = r() < 0.5 ? 1 : -1, off = HALF_W + 1.4;
-    obstacles.push({ x: e.px[i] - (hz / l) * off * side, z: e.pz[i] + (hx / l) * off * side, r: 0.7, kind: r() < 0.6 ? 'bale' : 'tyres', s: 1 });
+    const ox = e.px[i] - (hz / l) * off * side, oz = e.pz[i] + (hx / l) * off * side;
+    if (laneDist(ox, oz) > HALF_W + 0.9) obstacles.push({ x: ox, z: oz, r: 0.7, kind: r() < 0.6 ? 'bale' : 'tyres', s: 1 });
   }
   // trees and rocks out in the infield and round the outside, in clumps, clear of every lane
   const n4 = makeNoise(hash('woods/' + day));
@@ -488,8 +557,8 @@ export function genTrack(day: string): Track {
   }
 
   return {
-    day, num, theme, nodes, edges, start, fin, startH: leave(edges[adj[start][0]], start), routes, toGo,
-    x0, x1, z0, z1, cx: 0, cz: 0, rad: Math.max(x1 - x0, z1 - z0) / 2, pads, obstacles, land,
+    day, num, theme, nodes, edges, start, fin, startH: 0, routes, toGo,
+    x0, x1, z0, z1, SP, walls: Float32Array.from(wallList), cx: 0, cz: 0, rad: Math.max(x1 - x0, z1 - z0) / 2, pads, obstacles, land,
     grid: null, bins: null, lane: null,
   };
 }
@@ -556,10 +625,15 @@ function feature(e: Edge, s: number) {
     }
     return 0;
   }
+  if (e.kind === 'jump') {
+    // a double: two sharp humps with a gap between. Carry speed and you clear it; roll it and you ride both.
+    const u = Math.abs(Math.abs(s - e.len * 0.5) - 8.5);
+    return u < 6 ? 1.8 * (1 - u / 6) : 0;
+  }
   if (e.kind === 'rollers') {
-    const run = e.len - 30;
-    if (s < 15 || s > e.len - 15 || run < 12) return 0;
-    return 0.95 * (0.5 - 0.5 * Math.cos(((s - 15) / (run / Math.max(1, Math.round(run / 12)))) * Math.PI * 2));
+    const run = e.len - 44;
+    if (s < 22 || s > e.len - 22 || run < 12) return 0;
+    return 0.95 * (0.5 - 0.5 * Math.cos(((s - 22) / (run / Math.max(1, Math.round(run / 12)))) * Math.PI * 2));
   }
   return 0;
 }
@@ -568,9 +642,9 @@ const SH = { d: 0, k: 0 };
 /** Ground height with the lanes cut in: level across a lane, easing into open ground beside it. */
 function shaped(t: Track, x: number, z: number) {
   const ground = t.land(x, z);
-  // junction pads count as lane out to their rim
+  // the start and finish are round pads
   let pad = 1e9, padY = 0;
-  for (const n of t.nodes) {
+  for (const n of [t.nodes[t.start], t.nodes[t.fin]]) {
     const d = Math.hypot(n.x - x, n.z - z) - (NODE_R - HALF_W);
     if (d < pad) { pad = d; padY = n.y; }
   }
@@ -581,7 +655,7 @@ function shaped(t: Track, x: number, z: number) {
     const f = Math.min(e.n - 1.001, nr.s / (e.len / (e.n - 1))), i = Math.floor(f);
     lane = e.base[i] + (e.base[i + 1] - e.base[i]) * (f - i) + feature(e, nr.s) * (1 - smooth(HALF_W - 0.5, HALF_W + 2.5, nr.d));
     d = nr.d;
-    if (e.kind === 'mud') k = MUD_K + (1 - MUD_K) * smooth(0, 5, HALF_W - pad); // mud stops at the junction pad
+    if (e.kind === 'mud') k = MUD_K + (1 - MUD_K) * (1 - smooth(3, 9, Math.min(nr.s, e.len - nr.s))); // mud stops short of the gates
   }
   SH.d = Math.max(0, d);
   SH.k = k * (1 - smooth(HALF_W - 0.5, HALF_W + 3, d));

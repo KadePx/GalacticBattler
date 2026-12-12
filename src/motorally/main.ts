@@ -7,7 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { merge, paint, place } from '../rotwave/models';
 import {
   CELL, GEN, HALF_W, LAUNCH, NODE_R, type Kind, type Theme, type Track,
-  buildGrid, checkRun, dayKey, finishOf, genGate, genTrack, hash, heightAt, inWorld, remaining, rng, roadDist, routeLine, shiftDay, startOf, trackNum, waterLevel,
+  buildGrid, checkRun, dayKey, finishOf, genGate, genTrack, hash, heightAt, inWorld, near, remaining, rng, roadDist, routeLine, shiftDay, startOf, trackNum, waterLevel,
 } from './track';
 import { type Bike, type Ev, type Input, DT, SAMPLE_EVERY, newBike, noInput, speedOf, step, wrap } from './sim';
 import { type Sample, MAX_SAMPLES, SAMPLE_MS, decode, encode, stepsToMs } from './path';
@@ -154,6 +154,7 @@ const toon = (o: THREE.MeshToonMaterialParameters = {}) => new THREE.MeshToonMat
 const MAT = toon();
 // the road lies a hand's width above the ground it is draped on; the offset stops the two fighting
 const ROAD_MAT = toon({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+const TAPE_MAT = toon({ side: THREE.DoubleSide });
 const RAMP_MAT = toon({ side: THREE.DoubleSide });
 // Shared clock for everything that moves in a shader (grass and trees in the wind, water, lava).
 const uTime = { value: 0 };
@@ -710,7 +711,7 @@ function buildWorld(m: Track) {
     const mud = dirt.clone().multiplyScalar(0.55).lerp(new THREE.Color(0x2a3440), 0.25), lip = new THREE.Color(0xffb347);
     const offs = [-HALF_W, -HALF_W + 0.6, -2.7, -1.5, -0.6, 0.6, 1.5, 2.7, HALF_W - 0.6, HALF_W];
     const shade = [0, 0.94, 1.0, 0.86, 1.06, 0.86, 1.0, 0.94, 0];
-    for (const e of m.edges) {
+    m.edges.forEach((e, ei) => {
       const hd = (i: number) => { const a = Math.max(0, i - 1), b = Math.min(e.n - 1, i + 1); return Math.atan2(e.px[b] - e.px[a], e.pz[b] - e.pz[a]); };
       const pt = (i: number, off: number): [number, number, number] => {
         const h = hd(i), x = e.px[i] - Math.cos(h) * off, z = e.pz[i] + Math.sin(h) * off;
@@ -718,23 +719,24 @@ function buildWorld(m: Track) {
       };
       const base = e.kind === 'mud' ? mud : dirt;
       for (let i = 0; i < e.n - 1; i++) {
-        // stop short of the junction pads at each end: they're drawn as discs below
-        if (e.s[i + 1] < NODE_R - 1.5 || e.s[i] > e.len - NODE_R + 1.5) continue;
         // the faces of jumps and rollers are painted, so you can read them from a distance
         const rise = Math.abs(heightAt(m, e.px[i + 1], e.pz[i + 1]) - heightAt(m, e.px[i], e.pz[i])) / Math.max(0.5, e.s[i + 1] - e.s[i]);
-        const face = (e.kind === 'table' || e.kind === 'rollers') && rise > 0.07;
+        const face = (e.kind === 'table' || e.kind === 'jump' || e.kind === 'rollers') && rise > 0.07;
         for (let k = 0; k < offs.length - 1; k++) {
           if (shade[k] === 0) c.copy(berm);
           else if (face && Math.floor(e.s[i] / 2.5) % 2 === 0) c.copy(lip).multiplyScalar(shade[k]);
           else c.copy(base).multiplyScalar(shade[k] * (0.97 + r() * 0.06));
           const a = pt(i, offs[k]), b = pt(i, offs[k + 1]), d = pt(i + 1, offs[k]), f = pt(i + 1, offs[k + 1]);
+          // where lanes run together (leaving a gate into a split) each bit of ground belongs to the nearest lane
+          const mid = Math.abs(offs[k] + offs[k + 1]) / 2, nr = near(m, (a[0] + f[0]) / 2, (a[2] + f[2]) / 2);
+          if (nr.e !== ei && nr.d < mid - 0.25) continue;
           pos.push(...a, ...b, ...d, ...b, ...f, ...d);
           for (let q = 0; q < 6; q++) col.push(c.r, c.g, c.b);
         }
       }
-    }
-    // junction pads: a disc of packed dirt with a berm round the rim
-    for (const n of m.nodes) {
+    });
+    // the start and finish pads: a disc of packed dirt with a berm round the rim
+    for (const n of [m.nodes[m.start], m.nodes[m.fin]]) {
       const N = 22;
       const ring = (rad: number, k: number): [number, number, number] => { const a = (k / N) * Math.PI * 2, x = n.x + Math.sin(a) * rad, z = n.z + Math.cos(a) * rad; return [x, heightAt(m, x, z) + 0.075, z]; };
       for (let k = 0; k < N; k++) {
@@ -761,9 +763,7 @@ function buildWorld(m: Track) {
     world.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: boostTex, transparent: true, opacity: 0.95 })));
   }
   // Start and finish lines: a chequered strip and a gantry over each, and a gold beam you can see the finish by from anywhere.
-  const lastLane = m.edges.find((e) => e.a === m.fin || e.b === m.fin)!;
-  const into = lastLane.b === m.fin ? Math.atan2(lastLane.px[lastLane.n - 1] - lastLane.px[lastLane.n - 5], lastLane.pz[lastLane.n - 1] - lastLane.pz[lastLane.n - 5])
-    : Math.atan2(lastLane.px[0] - lastLane.px[4], lastLane.pz[0] - lastLane.pz[4]);
+  const into = 0; // every park runs south to north
   for (const [s0, banner] of [[startOf(m), 0x3fc1c9], [{ ...finishOf(m), h: into }, 0xffd166]] as const) {
     const fx = Math.sin(s0.h), fz = Math.cos(s0.h), y0 = heightAt(m, s0.x, s0.z);
     const corner = (u: number, v: number) => { const x = s0.x + fx * u - fz * v, z = s0.z + fz * u + fx * v; return [x, heightAt(m, x, z) + 0.14, z]; };
@@ -800,7 +800,29 @@ function buildWorld(m: Track) {
     for (const e of m.edges) for (let i = 6, side = 1; i < e.n - 6; i += 7, side = -side) {
       const hx = e.px[i + 1] - e.px[i - 1], hz = e.pz[i + 1] - e.pz[i - 1], l = Math.hypot(hx, hz) || 1, off = (HALF_W + 0.9) * side;
       const x = e.px[i] - (hz / l) * off, z = e.pz[i] + (hx / l) * off;
+      if (roadDist(m, x, z) < HALF_W + 0.4) continue; // another lane runs here
       for (const p of propParts('flag', 1, r)) parts.push(place(swayed(p, 0.5), [x, heightAt(m, x, z) - 0.1, z], [0, Math.atan2(hx, hz) + HALF, 0]));
+    }
+    // closed tile sides: course tape on posts, in two colours, following the ground
+    {
+      const pos: number[] = [], col: number[] = [];
+      const ca = new THREE.Color(th.edge), cb = new THREE.Color(0xff5a4a), c = new THREE.Color();
+      for (let w = 0; w < m.walls.length; w += 4) {
+        const ax = m.walls[w], az = m.walls[w + 1], bx = m.walls[w + 2], bz = m.walls[w + 3], N = 20;
+        const at = (k: number): [number, number, number] => { const x = ax + ((bx - ax) * k) / N, z = az + ((bz - az) * k) / N; return [x, heightAt(m, x, z), z]; };
+        for (let k = 0; k <= N; k++) {
+          const p0 = at(k);
+          if (p0[1] < waterY + 0.3) continue;
+          if (k % 2 === 0) parts.push(swayed(paint(place(box(0.2, 1.7, 0.2), [p0[0], p0[1] + 0.7, p0[2]]), 0x3a3146, 0.05, r), 0));
+          if (k === N) break;
+          const p1 = at(k + 1);
+          if (p1[1] < waterY + 0.3) continue;
+          c.copy(k % 2 ? cb : ca);
+          pos.push(p0[0], p0[1] + 0.8, p0[2], p1[0], p1[1] + 0.8, p1[2], p1[0], p1[1] + 1.35, p1[2], p0[0], p0[1] + 0.8, p0[2], p1[0], p1[1] + 1.35, p1[2], p0[0], p0[1] + 1.35, p0[2]);
+          for (let q = 0; q < 6; q++) col.push(c.r, c.g, c.b);
+        }
+      }
+      if (pos.length) world.add(triMesh(pos, col, TAPE_MAT));
     }
     // beyond the edge of the map: scenery only
     const reach = m.rad + 330;
@@ -1771,13 +1793,18 @@ function drawMini() {
   const X = (x: number) => wpx / 2 - (x - maze.cx) * sc, Z = (z: number) => hpx / 2 - (z - maze.cz) * sc;
   mg.lineJoin = 'round'; mg.lineCap = 'round';
   // every lane: a dark casing, then the dirt on top, tinted by kind (boost blue, jumps amber, mud dark)
-  const tint: Record<Kind, string> = { flat: 'rgba(255,244,232,0.9)', twisty: 'rgba(255,244,232,0.9)', rollers: 'rgba(255,214,150,0.95)', table: 'rgba(255,179,71,0.98)', boost: 'rgba(90,230,255,0.98)', mud: 'rgba(150,120,100,0.95)' };
+  const tint: Record<Kind, string> = { flat: 'rgba(255,244,232,0.9)', twisty: 'rgba(255,244,232,0.9)', rollers: 'rgba(255,214,150,0.95)', table: 'rgba(255,179,71,0.98)', jump: 'rgba(255,150,60,0.98)', boost: 'rgba(90,230,255,0.98)', mud: 'rgba(150,120,100,0.95)' };
   for (const wide of [true, false]) for (const e of maze.edges) {
     mg.beginPath();
     for (let i = 0; i < e.n; i += 2) mg.lineTo(X(e.px[i]), Z(e.pz[i]));
     mg.lineTo(X(e.px[e.n - 1]), Z(e.pz[e.n - 1]));
     mg.strokeStyle = wide ? 'rgba(20,12,26,0.65)' : tint[e.kind]; mg.lineWidth = wide ? 5.5 : 2.6; mg.stroke();
   }
+  // closed tile sides
+  mg.strokeStyle = 'rgba(255,244,232,0.3)'; mg.lineWidth = 1;
+  mg.beginPath();
+  for (let w = 0; w < maze.walls.length; w += 4) { mg.moveTo(X(maze.walls[w]), Z(maze.walls[w + 1])); mg.lineTo(X(maze.walls[w + 2]), Z(maze.walls[w + 3])); }
+  mg.stroke();
   mg.fillStyle = '#3fc1c9';
   mg.beginPath(); mg.arc(X(maze.nodes[maze.start].x), Z(maze.nodes[maze.start].z), 3.5, 0, Math.PI * 2); mg.fill();
   const pulse = 0.6 + Math.sin(performance.now() / 200) * 0.3;
