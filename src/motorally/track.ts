@@ -1,5 +1,5 @@
 // Moto Rally's daily track: a motocross park. A start gate, a finish arch, and between them a network of
-// dirt lanes with junctions every 80 m or so: the way through is yours to pick. Lanes differ (flat, tabletop
+// dirt lanes with junctions every 60 m or so: the way through is yours to pick. Lanes differ (flat, tabletop
 // jumps, rollers, mud, twisty, boost), and the generator trades those kinds about until a few clearly
 // different routes come out within a couple of percent of each other, so the best line is worth arguing over.
 //
@@ -143,10 +143,10 @@ function makeNoise(seed: number) {
 export type Kind = 'flat' | 'boost' | 'table' | 'twisty' | 'rollers' | 'mud';
 /** Rough speed down each kind of lane, metres a second: what route times are estimated from. */
 // (Measured: test riders ran hundreds of routes and these are the paces that best explain their times.)
-export const PACE: Record<Kind, number> = { boost: 50, table: 32, flat: 27, rollers: 26, twisty: 19.5, mud: 18 };
+export const PACE: Record<Kind, number> = { boost: 48, flat: 29, table: 27, rollers: 25.5, mud: 22, twisty: 19.5 };
 /** Fastest to slowest: balancing moves a lane one step along this. */
-const LADDER: Kind[] = ['boost', 'table', 'flat', 'rollers', 'twisty', 'mud'];
-const TURN_COST = 1.4; // seconds lost per radian of corner at a junction
+const LADDER: Kind[] = ['boost', 'flat', 'table', 'rollers', 'mud', 'twisty'];
+const TURN_COST = 1.1; // seconds lost per radian of corner at a junction
 
 export interface Node { x: number; z: number; y: number }
 export interface Edge {
@@ -240,7 +240,8 @@ function layout(day: string) {
   const r = rng(hash('mx/' + day));
   const between = (a: number, b: number) => a + r() * (b - a);
   // 1. Junctions on a loose grid, four wide. The start gate sits below the bottom row, the finish above the top.
-  const C = 4, R = 7 + Math.floor(r() * 2), SP = between(74, 84);
+  // (Four rows keeps a race under half a minute: about seven lanes from gate to finish.)
+  const C = 4, R = 4, SP = between(56, 64);
   const nodes: Node[] = [];
   const id = (c: number, row: number) => row * C + c;
   for (let row = 0; row < R; row++) for (let c = 0; c < C; c++) {
@@ -286,7 +287,7 @@ export function genTrack(day: string): Track {
   const dry = wet + 1.5; // lanes stay out of the water
   for (const n of nodes) n.y = Math.max(dry, land(n.x, n.z));
 
-  // 2-5. The lanes. Up to six different lane layouts are tried over the same junctions (so the start, the
+  // 2-5. The lanes. Up to eight different lane layouts are tried over the same junctions (so the start, the
   //      finish and the map's edge never depend on which one wins), and the first whose three best routes
   //      come out within 4% of each other is the day's park. If none does, the closest is.
   const tryPark = (attempt: number) => {
@@ -396,7 +397,7 @@ export function genTrack(day: string): Track {
       // every one-step change that could close the gap: slow a lane the quickest route has to itself,
       // or quicken a lane on a slower route that the quickest doesn't use
       const moves: [number, number][] = [];
-      for (const e of fast.edges) if (!fixed(e) && edges[e].kind !== 'mud' && !routes.slice(1).every((o) => o.edges.includes(e))) moves.push([e, 1]);
+      for (const e of fast.edges) if (!fixed(e) && edges[e].kind !== 'twisty' && !routes.slice(1).every((o) => o.edges.includes(e))) moves.push([e, 1]);
       for (const o of routes.slice(1)) for (const e of o.edges) if (!fixed(e) && edges[e].kind !== 'boost' && !fast.edges.includes(e) && !moves.some((m) => m[0] === e)) moves.push([e, -1]);
       if (!moves.length) break;
       // try each, keep the one that leaves the routes closest (ties go to the lane furthest from the ladder's middle)
@@ -424,8 +425,10 @@ export function genTrack(day: string): Track {
 
     return { edges, routes, spread: spread(routes) };
   };
+  // A race should be over in under half a minute, so a park whose quickest route is estimated past 25 s counts against it.
+  const score = (p: { routes: Route[]; spread: number }) => p.spread + Math.max(0, (p.routes[0]?.time ?? 99) - 25) / 25;
   let park = tryPark(0);
-  for (let k = 1; k < 6 && park.spread > 0.04; k++) { const p = tryPark(k); if (p.spread < park.spread) park = p; }
+  for (let k = 1; k < 8 && score(park) > 0.04; k++) { const p = tryPark(k); if (score(p) < score(park)) park = p; }
   const { edges, routes } = park;
   const adj: number[][] = nodes.map(() => []);
   edges.forEach((e, i) => { adj[e.a].push(i); adj[e.b].push(i); });

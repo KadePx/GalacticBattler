@@ -112,7 +112,12 @@ function hitObstacles(m: Track, b: Bike) {
     const d = Math.sqrt(d2) || 0.01, nx = dx / d, nz = dz / d;
     b.x = o.x + nx * rr; b.z = o.z + nz * rr;
     const vn = b.vx * nx + b.vz * nz;
-    if (vn < 0) { b.vx -= vn * nx * 1.2; b.vz -= vn * nz * 1.2; hit = Math.max(hit, -vn); }
+    if (vn < 0) {
+      b.vx -= vn * nx * 1.2; b.vz -= vn * nz * 1.2;
+      // hay bales and tyre stacks are there to be bumped: they cost speed, never a wipeout
+      if (o.kind === 'bale' || o.kind === 'tyres') { b.vx *= 0.8; b.vz *= 0.8; hit = Math.max(hit, Math.min(-vn, 8)); }
+      else hit = Math.max(hit, -vn);
+    }
   }
   return hit;
 }
