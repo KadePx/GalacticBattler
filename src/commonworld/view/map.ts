@@ -422,8 +422,8 @@ export class MapView {
       text: s,
       resolution: 2,
       style: {
-        // Names of peoples are lettered like the board's own print; towns stay plain.
-        fontFamily: size >= 16 ? "'Grenze Gotisch', Figtree, system-ui, serif" : 'Figtree, system-ui, sans-serif',
+        // Plain lettering on the map so every name reads at a glance.
+        fontFamily: 'Figtree, system-ui, sans-serif',
         fontSize: size,
         fontWeight: size >= 16 ? '700' : '600',
         fontStyle: italic ? 'italic' : 'normal',
