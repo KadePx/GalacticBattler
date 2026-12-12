@@ -1,7 +1,7 @@
-// Moto Rally's daily track: a motocross park laid out as a maze of square tiles, four by four. Each tile is a
+// Moto Rally's daily track: a motocross park laid out as a maze of square tiles, five by five. Each tile is a
 // piece of track: its sides are either open (a gate into the next tile) or closed (taped off), and inside it
-// lanes join its open sides: a straight, a corner, or a split. A straight-through tile can carry something to
-// ride: a tabletop, a double jump, rollers, mud, a chicane, boost pads. The generator trades those about until
+// lanes join its open sides: a corner, a split (all corners), or a straight. There are no plain straightaways:
+// a straight always carries a tabletop, a double jump, rollers, mud, a chicane or boost pads. The generator trades those about until
 // a few clearly different routes come out within a couple of percent of each other.
 //
 // Pure and seeded by the UTC date: everyone gets the same park and the server can rebuild it to check runs.
@@ -144,13 +144,15 @@ function makeNoise(seed: number) {
 export type Kind = 'flat' | 'boost' | 'table' | 'jump' | 'twisty' | 'rollers' | 'mud';
 /** Rough speed down each kind of lane, metres a second: what route times are estimated from. */
 // (Measured: test riders ran hundreds of routes and these are the paces that best explain their times.)
-export const PACE: Record<Kind, number> = { boost: 38.5, rollers: 31, jump: 30.5, table: 30, flat: 28.3, mud: 19, twisty: 15.5 };
+export const PACE: Record<Kind, number> = { boost: 27.3, table: 23.7, jump: 23.2, rollers: 22.6, flat: 21.7, mud: 18.8, twisty: 15.1 };
 /** Fastest to slowest: balancing moves a lane one step along this. */
-const LADDER: Kind[] = ['boost', 'rollers', 'jump', 'table', 'flat', 'mud', 'twisty'];
+const LADDER: Kind[] = ['boost', 'table', 'jump', 'rollers', 'flat', 'mud', 'twisty'];
 /** Corners and the lanes of a split can't carry a jump: they only get these. */
 const PLAIN: Kind[] = ['boost', 'flat', 'mud'];
-const SPLIT: Kind[] = LADDER.filter((k) => k !== 'twisty');
-const TURN_COST = 0.13; // seconds lost per radian of corner
+/** A straight always carries something: there are no plain straightaways. */
+const STRAIGHT: Kind[] = LADDER.filter((k) => k !== 'flat');
+const SPLIT: Kind[] = STRAIGHT.filter((k) => k !== 'twisty');
+const TURN_COST = 0; // seconds lost per radian of corner
 
 export interface Node { x: number; z: number; y: number }
 export interface Edge {
@@ -161,7 +163,8 @@ export interface Edge {
   len: number;
   cx: number; cz: number; // the middle of the tile it lies in
   bend: boolean; turn: number; // a quarter-circle corner (and how far it turns, radians) or a straight
-  feat: number; // what it can carry: 0 a corner or crossing (plain dirt, mud or boost), 1 a straight with lanes splitting off it (jumps and rollers too), 2 a tile's only lane, a straight (a chicane as well)
+  feat: number; // 0 a corner (dirt, mud or boost); 1 a straight with a lane splitting off it; 2 a tile's only lane, a straight.
+  // A straight always carries a jump, rollers, mud or boost (or, with the tile to itself, a chicane).
   wig: number; // how far its chicane swings, if it becomes one
 }
 export interface Pad { x: number; z: number; h: number }
@@ -178,7 +181,8 @@ export interface Track {
   routes: Route[]; // the best few ways through that differ from each other, fastest first
   toGo: Float32Array; // estimated seconds from each node to the finish
   x0: number; x1: number; z0: number; z1: number; // the edge of the world
-  SP: number; // a tile's side, metres
+  SP: number; C: number; // a tile's side, metres, and how many tiles across (and up) the park is
+  straight: Int32Array; // by tile: the straight lane in it, or -1
   walls: Float32Array; // closed tile sides, taped off: x0, z0, x1, z1 each
   cx: number; cz: number; rad: number;
   pads: Pad[]; obstacles: Obstacle[];
@@ -252,17 +256,16 @@ export type Gate = Pick<Track, 'nodes' | 'start' | 'fin' | 'x0' | 'x1' | 'z0' | 
 function layout(day: string) {
   const r = rng(hash('mx3/' + day));
   const between = (a: number, b: number) => a + r() * (b - a);
-  // Four by four square tiles. A node is a gate: the middle of a side shared by two tiles. The start is the
+  // Five by five square tiles. A node is a gate: the middle of a side shared by two tiles. The start is the
   // bottom side of a tile in the bottom row, the finish the top side of one in the top row.
-  // (Four rows keeps a race under half a minute.)
-  const C = 4, R = 4, SP = between(72, 80);
+  const C = 5, R = 5, SP = between(46, 50);
   const TS = R * C, TF = R * C + 1; // the start and finish, as pretend tiles outside the grid
   const id = (c: number, row: number) => row * C + c;
   const centre = (t: number) => ({ x: ((t % C) - (C - 1) / 2) * SP, z: (Math.floor(t / C) - (R - 1) / 2) * SP });
   const nodes: Node[] = [];
   for (let row = 0; row < R; row++) for (let c = 0; c + 1 < C; c++) nodes.push({ x: (c + 1 - C / 2) * SP, z: (row - (R - 1) / 2) * SP, y: 0 });
   for (let row = 0; row + 1 < R; row++) for (let c = 0; c < C; c++) nodes.push({ x: (c - (C - 1) / 2) * SP, z: (row + 1 - R / 2) * SP, y: 0 });
-  const sc = 1 + Math.floor(r() * 2), fc = 1 + Math.floor(r() * 2);
+  const sc = 1 + Math.floor(r() * 3), fc = 1 + Math.floor(r() * 3);
   const start = nodes.length; nodes.push({ x: centre(sc).x, z: (-R / 2) * SP, y: 0 });
   const fin = nodes.length; nodes.push({ x: centre(fc).x, z: (R / 2) * SP, y: 0 });
   /** The gate between two neighbouring tiles. */
@@ -329,7 +332,7 @@ export function genTrack(day: string): Track {
     // shuffled, so the extra links (and any more the route check asks for later) open in no particular order
     const spare = all.filter(([a, b]) => !has(a, b));
     for (let i = spare.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [spare[i], spare[j]] = [spare[j], spare[i]]; }
-    for (let k = Math.round(spare.length * 0.3); k > 0; k--) links.push(spare.pop()!);
+    for (let k = Math.round(spare.length * 0.1); k > 0; k--) links.push(spare.pop()!);
     links.push([TS, id(sc, 0)], [id(fc, R - 1), TF]);
     /** The links with every dead end cut back: only lanes that lead somewhere. */
     const pruned = () => {
@@ -356,13 +359,14 @@ export function genTrack(day: string): Track {
         for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) {
           const A = nodes[gs[i]], B = nodes[gs[j]];
           const bend = Math.hypot(B.x - A.x, B.z - A.z) < SP * 0.9;
+          if (!bend && gs.length > 3) continue; // a four-way is all corners: nobody rides straight across one
           const L = bend ? (SP * Math.PI) / 4 : SP;
           const key = t + ':' + gs[i] + ':' + gs[j];
           if (!wigs.has(key)) wigs.set(key, between(0.2, 0.27) * SP * (r() < 0.5 ? 1 : -1));
           const n = Math.max(8, Math.round((L * 1.06) / STEP) + 1);
           made.push({
             a: gs[i], b: gs[j], kind: 'flat', n, px: new Float32Array(n), pz: new Float32Array(n), s: new Float32Array(n), base: new Float32Array(n),
-            len: 0, cx: ct.x, cz: ct.z, bend, turn: bend ? Math.PI / 2 : 0, feat: bend || gs.length > 3 ? 0 : gs.length === 2 ? 2 : 1, wig: wigs.get(key)!,
+            len: 0, cx: ct.x, cz: ct.z, bend, turn: bend ? Math.PI / 2 : 0, feat: bend ? 0 : gs.length === 2 ? 2 : 1, wig: wigs.get(key)!,
           });
         }
       }
@@ -399,7 +403,7 @@ export function genTrack(day: string): Track {
     const wire = () => { adj = nodes.map(() => []); edges.forEach((e, i) => { adj[e.a].push(i); adj[e.b].push(i); }); };
     const reshape = () => { edges.forEach(shape); out = edges.map((e) => [leave(e, e.a), leave(e, e.b)]); };
     const fixed = (i: number) => edges[i].a === start || edges[i].b === fin || edges[i].b === start || edges[i].a === fin;
-    const lad = (e: Edge) => (e.feat === 2 ? LADDER : e.feat ? SPLIT : PLAIN);
+    const lad = (e: Edge) => (e.feat === 2 ? STRAIGHT : e.feat ? SPLIT : PLAIN);
     const step = (e: Edge, by: number): Kind | undefined => lad(e)[lad(e).indexOf(e.kind) + by];
     /** The fastest route, then the fastest that mostly avoids it, then one that mostly avoids both. */
     const topRoutes = (): Route[] => {
@@ -426,9 +430,9 @@ export function genTrack(day: string): Track {
     //     slow a lane on the quickest that the slowest doesn't use, or quicken one on the slowest. Each change
     //     is one step along the ladder of kinds, and it picks the lane furthest from the middle of the ladder
     //     first, so the park doesn't end up all boost pads or all mud.
-    const deal: Kind[] = ['flat', 'table', 'table', 'jump', 'jump', 'rollers', 'rollers', 'mud', 'boost', 'twisty', 'twisty'];
+    const deal: Kind[] = ['table', 'table', 'jump', 'jump', 'rollers', 'rollers', 'mud', 'boost', 'twisty', 'twisty'];
     const plain: Kind[] = ['flat', 'flat', 'flat', 'flat', 'mud', 'boost'];
-    edges.forEach((e, i) => { const d = e.feat ? deal : plain; e.kind = fixed(i) ? 'flat' : d[Math.floor(r() * (e.feat === 1 ? d.length - 2 : d.length))]; });
+    edges.forEach((e, i) => { const d = e.feat ? deal : plain; e.kind = fixed(i) && !e.feat ? 'flat' : d[Math.floor(r() * (e.feat === 1 ? d.length - 2 : d.length))]; });
     reshape();
     routes = topRoutes();
     const spread = (rs: Route[]) => (rs.length < 3 ? 9 : (rs[2].time - rs[0].time) / rs[0].time);
@@ -497,6 +501,8 @@ export function genTrack(day: string): Track {
     if (toGo[e.b] + c < toGo[e.a]) toGo[e.a] = toGo[e.b] + c;
     if (toGo[e.a] + c < toGo[e.b]) toGo[e.b] = toGo[e.a] + c;
   }
+  const straight = new Int32Array(R * C).fill(-1);
+  edges.forEach((e, i) => { if (!e.bend) straight[Math.round(e.cz / SP + (R - 1) / 2) * C + Math.round(e.cx / SP + (C - 1) / 2)] = i; });
   const pads: Pad[] = [];
   for (const e of edges) if (e.kind === 'boost') for (const t of [0.3, 0.7]) {
     const i = Math.round(t * (e.n - 1));
@@ -558,7 +564,7 @@ export function genTrack(day: string): Track {
 
   return {
     day, num, theme, nodes, edges, start, fin, startH: 0, routes, toGo,
-    x0, x1, z0, z1, SP, walls: Float32Array.from(wallList), cx: 0, cz: 0, rad: Math.max(x1 - x0, z1 - z0) / 2, pads, obstacles, land,
+    x0, x1, z0, z1, SP, C, straight, walls: Float32Array.from(wallList), cx: 0, cz: 0, rad: Math.max(x1 - x0, z1 - z0) / 2, pads, obstacles, land,
     grid: null, bins: null, lane: null,
   };
 }
@@ -631,9 +637,9 @@ function feature(e: Edge, s: number) {
     return u < 6 ? 1.8 * (1 - u / 6) : 0;
   }
   if (e.kind === 'rollers') {
-    const run = e.len - 44;
-    if (s < 22 || s > e.len - 22 || run < 12) return 0;
-    return 0.95 * (0.5 - 0.5 * Math.cos(((s - 22) / (run / Math.max(1, Math.round(run / 12)))) * Math.PI * 2));
+    const run = e.len - 20;
+    if (s < 10 || s > e.len - 10 || run < 12) return 0;
+    return 0.95 * (0.5 - 0.5 * Math.cos(((s - 10) / (run / Math.max(1, Math.round(run / 12)))) * Math.PI * 2));
   }
   return 0;
 }
@@ -653,9 +659,19 @@ function shaped(t: Track, x: number, z: number) {
   if (nr.e >= 0 && nr.d < pad) {
     const e = t.edges[nr.e];
     const f = Math.min(e.n - 1.001, nr.s / (e.len / (e.n - 1))), i = Math.floor(f);
-    lane = e.base[i] + (e.base[i + 1] - e.base[i]) * (f - i) + feature(e, nr.s) * (1 - smooth(HALF_W - 0.5, HALF_W + 2.5, nr.d));
-    d = nr.d;
-    if (e.kind === 'mud') k = MUD_K + (1 - MUD_K) * (1 - smooth(3, 9, Math.min(nr.s, e.len - nr.s))); // mud stops short of the gates
+    let lift = feature(e, nr.s) * (1 - smooth(HALF_W - 0.5, HALF_W + 2.5, nr.d));
+    const nd = nr.d, ns = nr.s;
+    // a jump keeps its whole shape even where a lane splitting off the straight runs closer
+    const ci = Math.floor(x / t.SP + t.C / 2), cj = Math.floor(z / t.SP + t.C / 2);
+    const si = ci >= 0 && cj >= 0 && ci < t.C && cj < t.C ? t.straight[cj * t.C + ci] : -1;
+    if (si >= 0 && si !== nr.e && t.edges[si].kind !== 'twisty') {
+      const e2 = t.edges[si], A = t.nodes[e2.a], B = t.nodes[e2.b], ux = (B.x - A.x) / e2.len, uz = (B.z - A.z) / e2.len;
+      const s2 = (x - A.x) * ux + (z - A.z) * uz, d2 = Math.abs((x - A.x) * uz - (z - A.z) * ux);
+      if (s2 > 0 && s2 < e2.len) lift = Math.max(lift, feature(e2, s2) * (1 - smooth(HALF_W - 0.5, HALF_W + 2.5, d2)));
+    }
+    lane = e.base[i] + (e.base[i + 1] - e.base[i]) * (f - i) + lift;
+    d = nd;
+    if (e.kind === 'mud') k = MUD_K + (1 - MUD_K) * (1 - smooth(3, 9, Math.min(ns, e.len - ns))); // mud stops short of the gates
   }
   SH.d = Math.max(0, d);
   SH.k = k * (1 - smooth(HALF_W - 0.5, HALF_W + 3, d));
