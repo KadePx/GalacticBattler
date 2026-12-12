@@ -1,4 +1,4 @@
-// Motorcycle physics. Arcade-style: grip, drifting, jumps with backflips, rough ground off the road and wipeouts.
+// Motorcycle physics. Arcade-style: grip, drifting, jumps, rough ground off the road and wipeouts.
 // Fixed 120 Hz step. Forward is (sin h, cos h) on the x/z ground plane; turning right lowers h.
 
 import { HALF_W, type Track, atFinish, heightAt, inWorld, near, obstaclesNear, roadDist, startOf, surfaceAt, waterLevel } from './track';
@@ -18,10 +18,9 @@ const DRIFT_GRIP = 2.2;
 const RADIUS = 0.65;
 const CRASH_V = 21;
 const LAUNCH_MAX = 9;
-const FLIP_TIME = 0.55;
-const CRASH_TIME = 0.7;
+const CRASH_TIME = 1.6; // long enough that wiping out on purpose to be put back on a lane never pays
 const SLOPE = 13; // how hard a hill pulls, per unit of gradient
-const RESPAWN_SPEED = 15; // back on the bike already rolling, not from a standstill
+const RESPAWN_SPEED = 7; // back on the bike just rolling: you build your speed again
 
 export interface Input { thr: number; brk: number; steer: number; drift: boolean }
 export const noInput = (): Input => ({ thr: 0, brk: 0, steer: 0, drift: false });
@@ -39,9 +38,6 @@ export interface Bike {
   boostT: number;
   charge: number; // drift held this long
   drifting: boolean;
-  flipT: number; // >0 while a backflip is under way
-  airPitch: number; // rotation done this jump
-  lastDrift: boolean;
   steps: number;
   finished: boolean;
   wheel: number; // wheel spin angle
@@ -49,14 +45,14 @@ export interface Bike {
   off: number; // metres past the road edge (0 on the road)
 }
 
-export type Ev = 'crash' | 'land' | 'flip' | 'jump' | 'boost' | 'driftBoost' | 'scrape' | 'finish' | 'respawn' | 'oob' | 'splash';
+export type Ev = 'crash' | 'land' | 'jump' | 'boost' | 'driftBoost' | 'scrape' | 'finish' | 'respawn' | 'oob' | 'splash';
 export type Emit = (e: Ev, v: number) => void;
 
 export function newBike(m: Track): Bike {
   const { x, z, h } = startOf(m);
   return {
     x, y: heightAt(m, x, z), z, vx: 0, vy: 0, vz: 0, h, pitch: 0, lean: 0, steer: 0, grounded: true,
-    crashT: 0, tumble: 0, boostT: 0, charge: 0, drifting: false, flipT: 0, airPitch: 0, lastDrift: false,
+    crashT: 0, tumble: 0, boostT: 0, charge: 0, drifting: false,
     steps: 0, finished: false, wheel: 0, safeX: x, safeZ: z, safeH: h, off: 0,
   };
 }
@@ -72,7 +68,6 @@ function slopePitch(m: Track, b: Bike) {
 function crash(b: Bike, emit: Emit, v: number) {
   b.crashT = CRASH_TIME;
   b.tumble = 0;
-  b.flipT = 0;
   b.boostT = 0;
   b.charge = 0;
   b.drifting = false;
@@ -125,8 +120,6 @@ function hitObstacles(m: Track, b: Bike) {
 export function step(m: Track, b: Bike, inp: Input, emit: Emit) {
   if (b.finished) return;
   b.steps++;
-  const fresh = inp.drift && !b.lastDrift;
-  b.lastDrift = inp.drift;
 
   if (b.crashT > 0) {
     b.crashT -= DT;
@@ -194,19 +187,9 @@ export function step(m: Track, b: Bike, inp: Input, emit: Emit) {
     const pT = slopePitch(m, b) + wheelie;
     b.pitch += (pT - b.pitch) * Math.min(1, 14 * DT);
   } else {
-    // In the air: a little steering and pitch to set up the landing, and a backflip on the drift button.
+    // In the air: a little steering, and gas or brake tips the nose down or up to set up the landing.
     b.h -= inp.steer * 1.0 * DT;
-    if (fresh && b.flipT <= 0 && Math.abs(b.airPitch) < 0.5) b.flipT = FLIP_TIME;
-    if (b.flipT > 0) {
-      const d = Math.min(b.flipT, DT);
-      b.flipT -= DT;
-      const rot = ((Math.PI * 2) / FLIP_TIME) * d;
-      b.pitch += rot;
-      b.airPitch += rot;
-    } else {
-      const pr = (inp.brk > 0 ? 1 : 0) - (inp.thr > 0 ? 1 : 0);
-      b.pitch += pr * 0.7 * DT;
-    }
+    b.pitch += ((inp.brk > 0 ? 1 : 0) - (inp.thr > 0 ? 1 : 0)) * 0.7 * DT;
     b.lean += (0 - b.lean) * Math.min(1, 4 * DT);
     b.vx *= 1 - 0.02 * DT;
     b.vz *= 1 - 0.02 * DT;
@@ -237,7 +220,6 @@ export function step(m: Track, b: Bike, inp: Input, emit: Emit) {
       b.grounded = false;
       b.y = yb;
       b.vy = Math.min(b.vy, LAUNCH_MAX);
-      b.airPitch = 0;
       if (b.vy > 2) emit('jump', b.vy);
     }
   } else {
@@ -251,12 +233,8 @@ export function step(m: Track, b: Bike, inp: Input, emit: Emit) {
       const pErr = wrap(b.pitch - slopePitch(m, b));
       const hs = speedOf(b);
       const yErr = hs > 3 ? wrap(b.h - Math.atan2(b.vx, b.vz)) : 0;
-      if (b.flipT > 0.05 || Math.abs(pErr) > 0.95 || Math.abs(yErr) > 1.2) { crash(b, emit, fall + hs * 0.3); return; }
+      if (Math.abs(pErr) > 0.95 || Math.abs(yErr) > 1.2) { crash(b, emit, fall + hs * 0.3); return; }
       b.pitch = slopePitch(m, b);
-      const flips = Math.round(Math.abs(b.airPitch) / (Math.PI * 2));
-      b.airPitch = 0;
-      b.flipT = 0;
-      if (flips > 0) { b.boostT = Math.max(b.boostT, 1.4); emit('flip', flips); }
       emit('land', fall);
     }
   }

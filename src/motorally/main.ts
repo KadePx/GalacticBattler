@@ -1016,7 +1016,6 @@ class Sfx {
   boost() { this.burst(0.6, 400, 'bandpass', 0.5, 3000); }
   jump() { this.burst(0.35, 1200, 'bandpass', 0.15, 400); }
   beep(hi: boolean) { this.tone(hi ? 880 : 440, hi ? 0.45 : 0.18, 'square', 0.1); }
-  flip() { [523, 659, 784].forEach((f, i) => this.tone(f, 0.15, 'square', 0.08, i * 0.07)); }
   finish() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.3, 'square', 0.09, i * 0.11)); }
 }
 const sfx = new Sfx();
@@ -1426,7 +1425,6 @@ function onEv(e: Ev, v: number) {
       if (v > 5) { sfx.land(v); burst(b.x, b.y + 0.2, b.z, 12, maze.theme.dust, 5, false); shake = Math.max(shake, Math.min(0.3, v * 0.025)); }
       break;
     case 'jump': sfx.jump(); squashV = 3.2; break;
-    case 'flip': sfx.flip(); sfx.boost(); toast(v > 1 ? 'DOUBLE FLIP!' : 'BACKFLIP!', '+ BOOST'); break;
     case 'boost': sfx.boost(); break;
     case 'driftBoost': sfx.boost(); toast('DRIFT BOOST', '', 700); break;
     case 'respawn': break;
