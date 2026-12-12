@@ -1,5 +1,5 @@
 // Who you are on the daily leaderboards, and the board as it shows in the result card.
-// One id and name for every daily game; a Moto Maze rider's id and name carry over.
+// One id and name for every daily game; a Moto Rally (once Moto Maze) rider's id and name carry over.
 import { iconize } from './icons';
 
 const KEY = 'daily:me';
