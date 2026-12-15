@@ -1,119 +1,192 @@
-// Rampart rules. Pure code: no DOM, so it can be run headless to test the waves.
-// World units: the map is W x H with y pointing down. The field is above the wall, the courtyard below.
+// Rampart rules. Pure code (no DOM, no three.js), so it runs headless for testing.
+// World: metres. x across, z towards the river behind the castle; the army comes from -z. y is up.
+// A concentric castle: an outer ring with a barbican before its gate, an inner ring, the keep in the middle.
 
-export const W = 900;
-export const H = 800;
-export const WALL_FRONT = 480; // the outer face of the wall
-export const WALK_Y = 503; // where people stand on the wall
-export const WALL_BACK = 530;
-export const BASE_Y = 444; // where attackers stand at the foot of the wall (the sloped base runs from here to the merlons)
-export const YARD_Y = 568; // the foot of the stairs, inside
-export const KEEP = { x: W / 2, y: 712, r: 54 };
-export const BARRACKS = { x: 150, y: 690 };
-export const COVER = 0.5; // merlons stop half of what is shot at the wall
+// ================================================================ the castle
 
-// ---------------------------------------------------------------- sections
-
-export type SecKind = 'tower' | 'wall' | 'gate';
-export const SEC_N = 7;
-export const SEC_W = W / SEC_N;
-export const SEC_KIND: SecKind[] = ['tower', 'wall', 'wall', 'gate', 'wall', 'wall', 'tower'];
-export const SEC_NAME = ['West tower', 'West wall', 'Gate wall', 'Gatehouse', 'Gate wall', 'East wall', 'East tower'];
-export const SEC_MAX_HP: Record<SecKind, number> = { tower: 420, wall: 300, gate: 320 };
-export const SEC_CAP: Record<SecKind, number> = { tower: 3, wall: 4, gate: 4 };
-export const GATE_HP = 420;
-export const secX = (s: number) => (s + 0.5) * SEC_W;
-export const secAt = (x: number) => Math.max(0, Math.min(SEC_N - 1, Math.floor(x / SEC_W)));
-/** Standing spots along a section, left to right. */
-export function slotX(s: number, k: number, cap: number) {
-  return s * SEC_W + ((k + 0.5) / cap) * SEC_W * 0.84 + SEC_W * 0.08;
+export type SegKind = 'wall' | 'tower' | 'gate';
+export type Ring = 'outer' | 'inner' | 'barbican';
+export interface Seg {
+  id: number; name: string; kind: SegKind; ring: Ring;
+  cx: number; cz: number; ux: number; uz: number; // centre, and the direction it runs in
+  nx: number; nz: number; // outward: the side the attackers come from
+  len: number; wid: number; h: number; // length along u, width across, walkway height
+  hp: number; max: number; breached: boolean;
+  links: number[];
+  stair: { x: number; z: number } | null; // the foot of its stairs, inside
+  equip: Equip | null; cd: number; fired: number;
+  gate: number; // the gate in it, or -1
 }
+export interface Gate { id: number; name: string; seg: number; hp: number; max: number; x: number; z: number }
+
+export const RING_C = { outer: { x: 0, z: 23 }, inner: { x: 0, z: 24 }, barbican: { x: 0, z: -7 } };
+export const KEEP = { x: 0, z: 24, half: 6.5, h: 17 };
+export const BARRACKS = { x: -42, z: 32 };
+export const RIVER_Z = 50;
+export const SPAWN_Z = -105;
+export const PASSAGE = 2.4; // half the width of a gate passage
+
+function makeCastle() {
+  const segs: Seg[] = [];
+  const byName = new Map<string, number>();
+  const add = (name: string, kind: SegKind, ring: Ring, ax: number, az: number, bx: number, bz: number, wid: number, h: number, hp: number, out: [number, number]) => {
+    const len = Math.hypot(bx - ax, bz - az);
+    const ux = (bx - ax) / len, uz = (bz - az) / len;
+    const s: Seg = {
+      id: segs.length, name, kind, ring, cx: (ax + bx) / 2, cz: (az + bz) / 2, ux, uz, nx: out[0], nz: out[1], len, wid, h,
+      hp, max: hp, breached: false, links: [], stair: null, equip: null, cd: 0, fired: 0, gate: -1,
+    };
+    segs.push(s); byName.set(name, s.id);
+    return s;
+  };
+  // --- outer ring: towers, the gatehouse, and the walls between their faces
+  const T = 9;
+  const tower = (name: string, x: number, z: number, out: [number, number]) => add(name, 'tower', 'outer', x - T / 2, z, x + T / 2, z, T, 9.5, 1200, out);
+  tower('West corner tower', -56, 0, [-0.7, -0.7]);
+  tower('Front tower, west', -28, 0, [0, -1]);
+  tower('Front tower, east', 28, 0, [0, -1]);
+  tower('East corner tower', 56, 0, [0.7, -0.7]);
+  tower('West flank tower', -56, 24, [-1, 0]);
+  tower('East flank tower', 56, 24, [1, 0]);
+  tower('Northwest tower', -56, 46, [-0.7, 0.7]);
+  tower('Northeast tower', 56, 46, [0.7, 0.7]);
+  tower('River tower', 0, 46, [0, 1]);
+  add('Gatehouse', 'gate', 'outer', -7, 0, 7, 0, 9, 8, 1400, [0, -1]);
+  const W = (name: string, ax: number, az: number, bx: number, bz: number, out: [number, number]) => add(name, 'wall', 'outer', ax, az, bx, bz, 3, 6, 700, out);
+  W('Front wall, far west', -51.5, 0, -32.5, 0, [0, -1]);
+  W('Front wall, west', -23.5, 0, -7, 0, [0, -1]);
+  W('Front wall, east', 7, 0, 23.5, 0, [0, -1]);
+  W('Front wall, far east', 32.5, 0, 51.5, 0, [0, -1]);
+  W('West wall, south', -56, 4.5, -56, 19.5, [-1, 0]);
+  W('West wall, north', -56, 28.5, -56, 41.5, [-1, 0]);
+  W('East wall, south', 56, 4.5, 56, 19.5, [1, 0]);
+  W('East wall, north', 56, 28.5, 56, 41.5, [1, 0]);
+  W('River wall, west', -51.5, 46, -4.5, 46, [0, 1]);
+  W('River wall, east', 4.5, 46, 51.5, 46, [0, 1]);
+  // --- the barbican: two short walls out from the gatehouse, and a gate of its own
+  add('Barbican, west', 'wall', 'barbican', -6.5, -3, -6.5, -10, 2.5, 5, 500, [-1, 0]);
+  add('Barbican, east', 'wall', 'barbican', 6.5, -3, 6.5, -10, 2.5, 5, 500, [1, 0]);
+  add('Barbican gate', 'gate', 'barbican', -7.75, -12.5, 7.75, -12.5, 5, 5.5, 900, [0, -1]);
+  // --- inner ring: taller and thicker
+  const IT = (name: string, x: number, z: number, out: [number, number]) => add(name, 'tower', 'inner', x - 5, z, x + 5, z, 10, 12, 1600, out);
+  IT('Inner tower, southwest', -24, 12, [-0.7, -0.7]);
+  IT('Inner tower, southeast', 24, 12, [0.7, -0.7]);
+  IT('Inner tower, northwest', -24, 36, [-0.7, 0.7]);
+  IT('Inner tower, northeast', 24, 36, [0.7, 0.7]);
+  add('Inner gatehouse', 'gate', 'inner', -6, 12, 6, 12, 9, 10, 1600, [0, -1]);
+  const I = (name: string, ax: number, az: number, bx: number, bz: number, out: [number, number]) => add(name, 'wall', 'inner', ax, az, bx, bz, 3.5, 8.5, 1100, out);
+  I('Inner wall, southwest', -19, 12, -6, 12, [0, -1]);
+  I('Inner wall, southeast', 6, 12, 19, 12, [0, -1]);
+  I('Inner wall, west', -24, 17, -24, 31, [-1, 0]);
+  I('Inner wall, east', 24, 17, 24, 31, [1, 0]);
+  I('Inner wall, north', -19, 36, 19, 36, [0, 1]);
+
+  const link = (a: string, b: string) => { const A = byName.get(a)!, B = byName.get(b)!; segs[A].links.push(B); segs[B].links.push(A); };
+  const chain = (...names: string[]) => { for (let i = 0; i + 1 < names.length; i++) link(names[i], names[i + 1]); };
+  chain('West corner tower', 'Front wall, far west', 'Front tower, west', 'Front wall, west', 'Gatehouse', 'Front wall, east', 'Front tower, east', 'Front wall, far east', 'East corner tower');
+  chain('West corner tower', 'West wall, south', 'West flank tower', 'West wall, north', 'Northwest tower', 'River wall, west', 'River tower', 'River wall, east', 'Northeast tower', 'East wall, north', 'East flank tower', 'East wall, south', 'East corner tower');
+  chain('Gatehouse', 'Barbican, west', 'Barbican gate', 'Barbican, east', 'Gatehouse');
+  chain('Inner tower, southwest', 'Inner wall, southwest', 'Inner gatehouse', 'Inner wall, southeast', 'Inner tower, southeast', 'Inner wall, east', 'Inner tower, northeast', 'Inner wall, north', 'Inner tower, northwest', 'Inner wall, west', 'Inner tower, southwest');
+  // stairs: every tower and gatehouse of the two rings goes down inside its ring
+  for (const s of segs) {
+    if (s.kind === 'wall' || s.ring === 'barbican') continue;
+    const c = RING_C[s.ring], dx = c.x - s.cx, dz = c.z - s.cz, L = Math.hypot(dx, dz);
+    const off = s.wid / 2 + 2.5;
+    s.stair = s.kind === 'gate' ? { x: s.cx + 5, z: s.cz + off } : { x: s.cx + (dx / L) * off, z: s.cz + (dz / L) * off };
+  }
+  const gates: Gate[] = [];
+  for (const [name, gname, hp] of [['Barbican gate', 'the barbican gate', 900], ['Gatehouse', 'the main gate', 1400], ['Inner gatehouse', 'the inner gate', 1600]] as const) {
+    const s = segs[byName.get(name)!];
+    s.gate = gates.length;
+    gates.push({ id: gates.length, name: gname, seg: s.id, hp, max: hp, x: s.cx, z: s.cz });
+  }
+  return { segs, gates };
+}
+
+// ================================================================ the ground grid
+
+export const GX0 = -100, GZ0 = -115, GW = 200, GH = 170; // 1 m cells
+const FREE = 0, WALL = 1, WATER = 2, GATE = 3, SOLID = 4;
+export const cellOf = (x: number, z: number) => {
+  const i = Math.floor(x - GX0), j = Math.floor(z - GZ0);
+  return i < 0 || j < 0 || i >= GW || j >= GH ? -1 : j * GW + i;
+};
+const cellX = (c: number) => (c % GW) + GX0 + 0.5;
+const cellZ = (c: number) => Math.floor(c / GW) + GZ0 + 0.5;
+
+// ================================================================ soldiers
+
+export type DefKind = 'archer' | 'xbow' | 'spear' | 'sword';
+export type FoeKind = 'levy' | 'foot' | 'bow' | 'knight';
+export type Kind = DefKind | FoeKind;
+interface Stats { hp: number; melee: number; rate: number; armor: number; speed: number; range?: number; dmg?: number; fire?: number }
+export const STATS: Record<Kind, Stats> = {
+  archer: { hp: 55, melee: 4, rate: 1.1, armor: 0, speed: 4.2, range: 52, dmg: 12, fire: 1.7 },
+  xbow: { hp: 65, melee: 5, rate: 1.1, armor: 0.1, speed: 4, range: 58, dmg: 26, fire: 3.8 },
+  spear: { hp: 110, melee: 12, rate: 1.1, armor: 0.2, speed: 4.2 },
+  sword: { hp: 140, melee: 17, rate: 1.0, armor: 0.35, speed: 4 },
+  levy: { hp: 45, melee: 7, rate: 1.2, armor: 0, speed: 4.4 },
+  foot: { hp: 90, melee: 11, rate: 1.1, armor: 0.25, speed: 4 },
+  bow: { hp: 45, melee: 4, rate: 1.2, armor: 0, speed: 4.2, range: 46, dmg: 6, fire: 2.5 },
+  knight: { hp: 230, melee: 22, rate: 1.0, armor: 0.45, speed: 3.8 },
+};
+export const SQUAD: Record<DefKind, { name: string; size: number; cost: number; desc: string }> = {
+  archer: { name: 'Archers', size: 20, cost: 160, desc: 'Longbows. They reach far from the walls, and farther from the towers.' },
+  xbow: { name: 'Crossbows', size: 16, cost: 200, desc: 'Slow to load, but each bolt goes through armour.' },
+  spear: { name: 'Spearmen', size: 20, cost: 140, desc: 'Hold the wall walk and shove the ladders off it.' },
+  sword: { name: 'Men-at-arms', size: 16, cost: 220, desc: 'Armoured swordsmen, for wherever the fighting is thickest.' },
+};
+export const BOUNTY: Record<FoeKind, number> = { levy: 1, foot: 2, bow: 2, knight: 6 };
+
+export type Step = { k: 'ground'; x: number; z: number } | { k: 'wall'; x: number; z: number; seg: number } | { k: 'up'; seg: number; x: number; z: number } | { k: 'down'; x: number; z: number };
+
+export interface Unit {
+  id: number; team: 0 | 1; kind: Kind; hp: number; max: number;
+  x: number; z: number; y: number;
+  lvl: 'ground' | 'wall' | 'climb' | 'stair';
+  seg: number; // the section underfoot, on a wall
+  sq: number; // squad (yours) or company (theirs)
+  path: Step[];
+  slot: { x: number; z: number; seg: number } | null; // a defender's post
+  cd: number; think: number; tgt: Unit | null;
+  carry: boolean; // carrying a ladder
+  ladder: Ladder | null; stair: Step | null; reroute: boolean;
+  t: number; t0: number; fx: number; fz: number; fy: number; // climbing or on the stairs: from where, over t0 seconds
+  burn: number; hit: number; face: number; moving: boolean; swing: number;
+  dead: boolean; shots: number; pow: number;
+}
+export type Order = { seg: number } | { x: number; z: number };
+export interface Squad { id: number; kind: DefKind; name: string; size: number; order: Order | null; members: Unit[]; vet: number }
+export interface Company { id: number; kind: FoeKind; aim: 'ladder' | 'gate' | 'shoot'; seg: number; x: number; z: number; members: Unit[]; quiet: number }
+export interface Ladder { id: number; seg: number; x: number; z: number; tx: number; tz: number; push: number; climbing: number; last: number; siege: Engine | null }
+export type EngineKind = 'ram' | 'siege' | 'trebuchet';
+export interface Engine { id: number; kind: EngineKind; x: number; z: number; hp: number; max: number; state: 'move' | 'work' | 'docked' | 'leave'; seg: number; gx: number; gz: number; carry: number; cd: number; ammo: number; face: number; hit: number; dead: boolean }
+export interface Shot { kind: 'arrow' | 'bolt' | 'fire' | 'stone' | 'foe' | 'ballista'; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; t: number; dur: number; hit: (() => void) | null }
+export interface Fx { kind: 'oil' | 'dust' | 'smash' | 'text'; x: number; y: number; z: number; t: number; dur: number; text?: string; color?: string }
+export interface Corpse { x: number; y: number; z: number; team: 0 | 1; kind: Kind; rot: number }
 
 export type Equip = 'ballista' | 'oil' | 'brazier';
-export const EQUIP: Record<Equip, { name: string; cost: number; on: SecKind[]; desc: string }> = {
-  ballista: { name: 'Ballista', cost: 120, on: ['tower'], desc: 'A heavy bolt through everything in a line. Wrecks rams, towers and catapults.' },
-  oil: { name: 'Boiling oil', cost: 90, on: ['wall', 'gate'], desc: 'Pours on whoever is at the foot of the wall or on its ladders.' },
-  brazier: { name: 'Braziers', cost: 70, on: ['tower', 'wall', 'gate'], desc: 'Fire arrows: archers here hit half again as hard and set fire.' },
+export const EQUIP: Record<Equip, { name: string; cost: number; on: SegKind[]; desc: string }> = {
+  ballista: { name: 'Ballista', cost: 220, on: ['tower'], desc: 'A heavy bolt through a whole file of men. Wrecks rams, siege towers and trebuchets.' },
+  oil: { name: 'Boiling oil', cost: 160, on: ['wall', 'gate'], desc: 'Pours on whoever crowds the foot of this wall, its ladders or its gate.' },
+  brazier: { name: 'Braziers', cost: 120, on: ['wall', 'tower', 'gate'], desc: 'Fire arrows: bows here hit harder and set men alight.' },
 };
-
-// ---------------------------------------------------------------- defenders
-
-export type DefKind = 'archer' | 'spear' | 'engineer';
-export const DEF: Record<DefKind, { name: string; cost: number; hp: number; melee: number; desc: string }> = {
-  archer: { name: 'Archer', cost: 30, hp: 60, melee: 4, desc: 'Shoots anything in range. Best on the towers.' },
-  spear: { name: 'Spearman', cost: 25, hp: 110, melee: 18, desc: 'Holds the wall and pushes ladders off.' },
-  engineer: { name: 'Engineer', cost: 40, hp: 70, melee: 6, desc: 'Repairs the stone and works the oil and ballista faster.' },
-};
-const ARCHER = { range: 270, towerRange: 340, dmg: 11, every: 1.15 };
-const SPEED = 75; // defenders, along the wall and across the yard
-
-export interface Defender {
-  id: number; kind: DefKind; hp: number; max: number;
-  x: number; y: number;
-  sec: number; // the section they are posted to, or -1 for the courtyard
-  path: { x: number; y: number }[]; // waypoints still to walk
-  cd: number; // until the next shot or blow
-  face: number; // which way they last looked, radians
-  hit: number; // flash after taking a hit
-}
-
-// ---------------------------------------------------------------- attackers
-
-export type FoeKind = 'raider' | 'ladder' | 'archer' | 'ram' | 'siege' | 'catapult' | 'brute';
-export const FOE: Record<FoeKind, { hp: number; speed: number; r: number; dmg: number; gold: number; big?: boolean }> = {
-  raider: { hp: 38, speed: 34, r: 7, dmg: 8, gold: 3 },
-  ladder: { hp: 60, speed: 26, r: 9, dmg: 6, gold: 5 },
-  archer: { hp: 34, speed: 30, r: 7, dmg: 6, gold: 4 },
-  ram: { hp: 420, speed: 13, r: 16, dmg: 30, gold: 25, big: true },
-  siege: { hp: 650, speed: 10, r: 22, dmg: 0, gold: 40, big: true },
-  catapult: { hp: 260, speed: 14, r: 16, dmg: 45, gold: 30, big: true },
-  brute: { hp: 150, speed: 26, r: 10, dmg: 20, gold: 9 },
-};
-
-/** Where an attacker is in its plan. */
-export type FoeState = 'leave' | 'march' | 'wait' | 'plant' | 'climb' | 'wall' | 'yard' | 'shoot' | 'bash' | 'docked' | 'through';
-
-export interface Foe {
-  id: number; kind: FoeKind; hp: number; max: number;
-  x: number; y: number;
-  state: FoeState;
-  sec: number; // the section they're going for
-  tx: number; // where along the wall they're heading
-  t: number; // timer for the current state
-  cd: number;
-  burn: number;
-  ladder: number; // the ladder they are on, or -1
-  carry: number; // a siege tower's crew still inside
-  hit: number;
-}
-
-export interface Ladder { id: number; sec: number; x: number; push: number; climbers: number }
-export interface Shot { kind: 'arrow' | 'foeArrow' | 'bolt' | 'stone' | 'fire'; x0: number; y0: number; x1: number; y1: number; t: number; dur: number; sec?: number; dmg?: number }
-export interface Fx { kind: 'oil' | 'dust' | 'blood' | 'text' | 'smash' | 'fall'; x: number; y: number; t: number; dur: number; text?: string; color?: string }
-
-export interface Section {
-  hp: number; max: number;
-  equip: Equip | null;
-  cd: number; // equipment cooldown
-  taken: number; // how long attackers have held it unopposed
-}
 
 export type Phase = 'build' | 'wave' | 'lost';
-
 export interface Game {
-  wave: number; phase: Phase;
-  gold: number; keep: number; keepMax: number;
-  gate: number; gateMax: number;
-  secs: Section[];
-  defs: Defender[]; foes: Foe[]; ladders: Ladder[];
-  shots: Shot[]; fx: Fx[];
-  queue: { at: number; kind: FoeKind; x: number }[];
-  clock: number; // seconds into the wave
-  nextId: number;
-  kills: number;
+  wave: number; phase: Phase; gold: number;
+  keep: number; keepMax: number;
+  segs: Seg[]; gates: Gate[];
+  grid: Uint8Array; gateOf: Int8Array;
+  units: Unit[]; squads: Squad[]; companies: Company[]; ladders: Ladder[]; engines: Engine[];
+  shots: Shot[]; fx: Fx[]; corpses: Corpse[];
+  queue: { at: number; fn: () => void }[];
+  clock: number; nextId: number; kills: number; lost: number; gridVer: number;
   rnd: () => number;
-  /** Things the page plays a sound for, drained each frame. */
   events: string[];
+  fields: Map<string, Int32Array>; // flow fields, cleared when the ground changes
+  budget: number; // new fields still allowed this tick
+  hash: Map<number, Unit[]>;
 }
 
 export function rng(seed: number) {
@@ -127,117 +200,342 @@ export function rng(seed: number) {
   };
 }
 
+// ================================================================ setting up
+
 export function newGame(seed = Date.now()): Game {
+  const { segs, gates } = makeCastle();
   const g: Game = {
-    wave: 0, phase: 'build', gold: 200, keep: 600, keepMax: 600, gate: GATE_HP, gateMax: GATE_HP,
-    secs: SEC_KIND.map((k) => ({ hp: SEC_MAX_HP[k], max: SEC_MAX_HP[k], equip: null, cd: 0, taken: 0 })),
-    defs: [], foes: [], ladders: [], shots: [], fx: [], queue: [], clock: 0, nextId: 1, kills: 0, rnd: rng(seed), events: [],
+    wave: 0, phase: 'build', gold: 600, keep: 3000, keepMax: 3000, segs, gates,
+    grid: new Uint8Array(GW * GH), gateOf: new Int8Array(GW * GH).fill(-1),
+    units: [], squads: [], companies: [], ladders: [], engines: [], shots: [], fx: [], corpses: [], queue: [],
+    clock: 0, nextId: 1, kills: 0, lost: 0, gridVer: 0, rnd: rng(seed), events: [], fields: new Map(), hash: new Map(), budget: 99,
   };
-  // a starting garrison: archers on both towers, spearmen on the walls either side of the gate
-  for (const [k, s] of [['archer', 0], ['archer', 6], ['archer', 3], ['spear', 2], ['spear', 4]] as [DefKind, number][]) {
-    const d = addDefender(g, k);
-    placeOn(g, d, s);
+  paintGrid(g);
+  // the garrison: bows on the front walls, spears beside them, men-at-arms behind the gate
+  const start: [DefKind, string][] = [
+    ['archer', 'Front wall, west'], ['archer', 'Front wall, east'], ['spear', 'Front wall, far west'], ['spear', 'Front wall, far east'], ['sword', ''],
+  ];
+  for (const [k, where] of start) {
+    const s = raise(g, k);
+    if (where) orderSquad(g, s, { seg: segs.find((q) => q.name === where)!.id }, true);
+    else orderSquad(g, s, { x: -14, z: 4 }, true);
   }
   return g;
 }
 
-export function addDefender(g: Game, kind: DefKind): Defender {
-  const d: Defender = {
-    id: g.nextId++, kind, hp: DEF[kind].hp, max: DEF[kind].hp, x: BARRACKS.x + (g.rnd() - 0.5) * 50, y: BARRACKS.y + (g.rnd() - 0.5) * 30,
-    sec: -1, path: [], cd: g.rnd(), face: -Math.PI / 2, hit: 0,
-  };
-  g.defs.push(d);
-  return d;
-}
-
-/** Put a defender on a section at once (the starting garrison). */
-function placeOn(g: Game, d: Defender, s: number) {
-  d.sec = s;
-  const k = posted(g, s).indexOf(d);
-  d.x = slotX(s, k, SEC_CAP[SEC_KIND[s]]);
-  d.y = WALK_Y;
-}
-
-export const breached = (g: Game, s: number) => g.secs[s].hp <= 0;
-export const gateOpen = (g: Game) => g.gate <= 0 || breached(g, 3);
-/** Everyone posted to a section, walking there or not. */
-export const posted = (g: Game, s: number) => g.defs.filter((d) => d.sec === s);
-/** Those actually standing on it. */
-export const onWall = (g: Game, s: number) => g.defs.filter((d) => d.sec === s && !d.path.length);
-export const room = (g: Game, s: number) => (breached(g, s) ? 0 : SEC_CAP[SEC_KIND[s]] - posted(g, s).length);
-export const foesOnWall = (g: Game, s: number) => g.foes.filter((f) => f.state === 'wall' && f.sec === s);
-
-/** Send a defender to a section (or -1, the courtyard). False if there's no room. */
-export function send(g: Game, d: Defender, s: number): boolean {
-  if (s === d.sec) return true;
-  if (s >= 0 && room(g, s) <= 0) return false;
-  const was = d.sec;
-  d.sec = s;
-  d.path = [];
-  const onTop = Math.abs(d.y - WALK_Y) < 6;
-  if (s >= 0) {
-    const k = posted(g, s).indexOf(d), tx = slotX(s, k, SEC_CAP[SEC_KIND[s]]);
-    if (onTop && was >= 0) d.path.push({ x: tx, y: WALK_Y }); // along the wall walk
-    else d.path.push({ x: d.x, y: YARD_Y }, { x: tx, y: YARD_Y }, { x: tx, y: WALK_Y }); // down, across, up the stairs
-  } else {
-    const tx = BARRACKS.x + (g.rnd() - 0.5) * 70, ty = BARRACKS.y + (g.rnd() - 0.5) * 40;
-    if (onTop) d.path.push({ x: d.x, y: YARD_Y });
-    d.path.push({ x: tx, y: ty });
+function paintGrid(g: Game) {
+  const { grid, gateOf } = g;
+  grid.fill(FREE); gateOf.fill(-1);
+  for (let c = 0; c < GW * GH; c++) if (cellZ(c) > RIVER_Z) grid[c] = WATER;
+  for (const s of g.segs) {
+    const halfL = s.len / 2 + (s.kind === 'wall' ? 0.6 : 0), halfW = s.wid / 2;
+    const r = Math.ceil(Math.max(halfL, halfW)) + 1;
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      const c = cellOf(s.cx + dx, s.cz + dz);
+      if (c < 0) continue;
+      const px = cellX(c) - s.cx, pz = cellZ(c) - s.cz;
+      const a = px * s.ux + pz * s.uz, b = px * -s.uz + pz * s.ux;
+      if (Math.abs(a) > halfL || Math.abs(b) > halfW) continue;
+      if (s.kind === 'gate' && Math.abs(a) < PASSAGE) { grid[c] = GATE; gateOf[c] = s.gate; continue; }
+      if (s.breached && Math.abs(a) < Math.min(5, s.len / 2 - 1)) { if (grid[c] !== WALL) grid[c] = FREE; continue; } // rubble you can scramble over
+      grid[c] = WALL;
+    }
   }
-  // everyone left on the old section closes up
-  if (was >= 0) restack(g, was);
+  for (let c = 0; c < GW * GH; c++) {
+    if (Math.abs(cellX(c) - KEEP.x) < KEEP.half && Math.abs(cellZ(c) - KEEP.z) < KEEP.half) grid[c] = SOLID;
+  }
+  g.fields.clear();
+  g.gridVer++;
+}
+
+// ================================================================ flow fields
+
+/** Can a team walk this cell? Yours go through your own gates; theirs only through broken ones. */
+function walkable(g: Game, c: number, team: number) {
+  const v = g.grid[c];
+  if (v === FREE) return true;
+  if (v === GATE) return team === 0 || g.gates[g.gateOf[c]].hp <= 0;
+  return false;
+}
+const DI8 = [1, -1, 0, 0, 1, 1, -1, -1], DJ8 = [0, 0, 1, -1, 1, -1, 1, -1];
+/** Distance to the goal from every cell (tenths of a metre). With gateCost, closed gates count as passable at a price: that's where to batter.
+ *  Null when this tick has already spent its budget of new fields; the caller then walks straight. */
+function field(g: Game, team: number, key: string, goals: number[], gateCost = 0): Int32Array | null {
+  const id = team + ':' + key;
+  const have = g.fields.get(id);
+  if (have) return have;
+  if (g.budget <= 0) return null;
+  g.budget--;
+  if (g.fields.size > 60) g.fields.delete(g.fields.keys().next().value!);
+  const cost = new Int32Array(GW * GH).fill(BIG);
+  // Dial's algorithm: a bucket per cost
+  const buckets: number[][] = [];
+  const push = (c: number, v: number) => { (buckets[v] ??= []).push(c); };
+  for (const c of goals) { cost[c] = 0; push(c, 0); }
+  const gatePrice = gateCost * 10;
+  for (let v = 0; v < buckets.length; v++) {
+    const b = buckets[v];
+    if (!b) continue;
+    for (let q = 0; q < b.length; q++) {
+      const c = b[q];
+      if (cost[c] !== v) continue;
+      const i = c % GW, j = (c / GW) | 0;
+      for (let d = 0; d < 8; d++) {
+        const di = DI8[d], dj = DJ8[d], ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= GW || nj >= GH) continue;
+        const n = nj * GW + ni;
+        if (!pass(g, n, team, gateCost)) continue;
+        if (di && dj && (!pass(g, j * GW + ni, team, gateCost) || !pass(g, nj * GW + i, team, gateCost))) continue; // no cutting corners
+        const nv = v + (di && dj ? 14 : 10) + (g.grid[n] === GATE && !walkable(g, n, team) ? gatePrice : 0);
+        if (nv < cost[n]) { cost[n] = nv; push(n, nv); }
+      }
+    }
+    buckets[v] = undefined as unknown as number[];
+  }
+  g.fields.set(id, cost);
+  return cost;
+}
+const BIG = 1 << 30;
+const pass = (g: Game, c: number, team: number, gateCost: number) => walkable(g, c, team) || (gateCost > 0 && g.grid[c] === GATE);
+/** The attackers' way to the keep: round the walls, through the gates (battering them) or a breach. */
+function keepField(g: Game) {
+  const goals: number[] = [];
+  for (let dz = -KEEP.half - 1; dz <= KEEP.half + 1; dz++) for (let dx = -KEEP.half - 1; dx <= KEEP.half + 1; dx++) {
+    const c = cellOf(KEEP.x + dx, KEEP.z + dz);
+    if (c >= 0 && g.grid[c] === FREE) goals.push(c);
+  }
+  return field(g, 1, 'keep', goals, 40);
+}
+function nearestFree(g: Game, c: number, team: number) {
+  if (c >= 0 && walkable(g, c, team)) return c;
+  const i0 = c % GW, j0 = (c / GW) | 0;
+  for (let r = 1; r < 14; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+    if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+    const i = i0 + di, j = j0 + dj;
+    if (i < 0 || j < 0 || i >= GW || j >= GH) continue;
+    if (walkable(g, j * GW + i, team)) return j * GW + i;
+  }
+  return c;
+}
+/** A field towards a point, snapped to a coarse grid so that a crowd shares a few fields. */
+function pointField(g: Game, team: number, x: number, z: number) {
+  const c = nearestFree(g, cellOf(Math.round(x / 3) * 3, Math.round(z / 3) * 3), team);
+  return field(g, team, 'p' + c, [c]);
+}
+/** Which way is downhill on a field from (x, z). */
+function downhill(f: Int32Array | null, x: number, z: number): { dx: number; dz: number; next: number } | null {
+  const c = cellOf(x, z);
+  if (c < 0 || !f) return null;
+  const i = c % GW, j = (c / GW) | 0;
+  let best = -1, bv = f[c];
+  for (let d = 0; d < 8; d++) {
+    const ni = i + DI8[d], nj = j + DJ8[d];
+    if (ni < 0 || nj < 0 || ni >= GW || nj >= GH) continue;
+    const n = nj * GW + ni;
+    if (f[n] < bv) { bv = f[n]; best = n; }
+  }
+  if (best < 0) return null;
+  const tx = cellX(best) - x, tz = cellZ(best) - z, L = Math.hypot(tx, tz) || 1;
+  return { dx: tx / L, dz: tz / L, next: best };
+}
+
+// ================================================================ your squads
+
+function makeUnit(g: Game, team: 0 | 1, kind: Kind, x: number, z: number, sq: number): Unit {
+  const st = STATS[kind], tough = team === 1 ? 1 + (g.wave - 1) * 0.07 : 1;
+  const hp = Math.round(st.hp * tough);
+  const u: Unit = {
+    id: g.nextId++, team, kind, hp, max: hp, x, z, y: 0, lvl: 'ground', seg: -1, sq, path: [], slot: null,
+    cd: g.rnd() * st.rate, think: g.rnd() * 0.5, tgt: null, carry: false, ladder: null, stair: null, reroute: false,
+    t: 0, t0: 1, fx: 0, fz: 0, fy: 0, burn: 0, hit: 0, face: team ? 0 : Math.PI, moving: false, swing: 0, dead: false, shots: 0, pow: 1,
+  };
+  g.units.push(u);
+  return u;
+}
+
+const SQUAD_NAMES: Record<DefKind, string[]> = {
+  archer: ['Greenhill Bows', 'Ashford Bows', 'Marsh Bows', 'Highmoor Bows', 'Wren Valley Bows', 'Oakshaw Bows', 'Fenwick Bows', 'Kestrel Bows'],
+  xbow: ['Gilded Bolts', 'Iron Bolts', 'Harbour Bolts', 'Stonegate Bolts', 'Black Bolts', 'Riverside Bolts'],
+  spear: ['Old Guard', 'Mill Spears', 'Thornfield Spears', 'Bridge Spears', 'Hollow Spears', 'Crow Spears', 'Long Spears', 'Saltmarsh Spears'],
+  sword: ["Lord's Own", 'Grey Company', 'Oath Company', 'Lion Company', 'Iron Company', 'Red Company'],
+};
+export function raise(g: Game, kind: DefKind): Squad {
+  const used = new Set(g.squads.map((s) => s.name));
+  const name = SQUAD_NAMES[kind].find((n) => !used.has(n)) ?? `${SQUAD[kind].name} ${g.squads.length + 1}`;
+  const s: Squad = { id: g.nextId++, kind, name, size: SQUAD[kind].size, order: null, members: [], vet: 0 };
+  g.squads.push(s);
+  for (let i = 0; i < s.size; i++) s.members.push(makeUnit(g, 0, kind, BARRACKS.x + 2 + (g.rnd() - 0.5) * 6, BARRACKS.z - 8 + (g.rnd() - 0.5) * 5, s.id));
+  return s;
+}
+export const MAX_SQUADS = 14;
+export function hire(g: Game, kind: DefKind): Squad | null {
+  if (g.gold < SQUAD[kind].cost || g.phase === 'lost' || g.squads.length >= MAX_SQUADS) return null;
+  g.gold -= SQUAD[kind].cost;
+  const s = raise(g, kind);
+  const n = g.squads.filter((q) => q.order && !('seg' in q.order)).length;
+  orderSquad(g, s, { x: -44 + (n % 3) * 11, z: 14 + Math.floor(n / 3) % 3 * 7 }, false);
+  g.events.push('coin');
+  return s;
+}
+/** Drill a squad: each level is a fifth more toughness and punch. */
+export const MAX_VET = 3;
+export const drillCost = (s: Squad) => (s.vet >= MAX_VET ? 0 : Math.round(SQUAD[s.kind].cost * (0.8 + s.vet * 0.6)));
+export function drill(g: Game, s: Squad): boolean {
+  const c = drillCost(s);
+  if (!c || g.gold < c || g.phase !== 'build') return false;
+  g.gold -= c; s.vet++;
+  for (const u of s.members) veteran(u, s.vet);
+  g.events.push('build');
   return true;
 }
+function veteran(u: Unit, vet: number) {
+  u.pow = 1 + vet * 0.2;
+  u.max = Math.round(STATS[u.kind].hp * u.pow); u.hp = u.max;
+}
+export const refillCost = (s: Squad) => Math.ceil(((s.size - s.members.length) * SQUAD[s.kind].cost) / s.size * 0.8);
+export function refill(g: Game, s: Squad): boolean {
+  const c = refillCost(s);
+  if (!c || g.gold < c || g.phase !== 'build') return false;
+  g.gold -= c;
+  while (s.members.length < s.size) { const u = makeUnit(g, 0, s.kind, BARRACKS.x + 2 + (g.rnd() - 0.5) * 6, BARRACKS.z - 8 + (g.rnd() - 0.5) * 5, s.id); veteran(u, s.vet); s.members.push(u); }
+  if (s.order) orderSquad(g, s, s.order, false);
+  g.events.push('coin');
+  return true;
+}
+export function disband(g: Game, s: Squad) {
+  for (const u of s.members) u.dead = true;
+  g.units = g.units.filter((u) => !u.dead);
+  g.squads.splice(g.squads.indexOf(s), 1);
+  if (s.order && 'seg' in s.order) restack(g, s.order.seg, false);
+}
 
-function restack(g: Game, s: number) {
-  const cap = SEC_CAP[SEC_KIND[s]];
-  posted(g, s).forEach((d, k) => {
-    const tx = slotX(s, k, cap);
-    if (!d.path.length) { if (Math.abs(d.x - tx) > 1) d.path = [{ x: tx, y: WALK_Y }]; }
-    else d.path[d.path.length - 1].x = tx;
+export const postedOn = (g: Game, seg: number) => g.squads.filter((s) => s.order && 'seg' in s.order && s.order.seg === seg);
+const ranged = (k: Kind) => STATS[k].range !== undefined;
+
+/** Give a squad an order and work out everyone's post. */
+export function orderSquad(g: Game, s: Squad, order: Order | null, instant = false) {
+  const was = s.order && 'seg' in s.order ? s.order.seg : -1;
+  if (order && 'seg' in order && g.segs[order.seg].breached) return;
+  s.order = order;
+  if (order && 'seg' in order) restack(g, order.seg, instant);
+  else if (order) {
+    // a loose block round the point, eight wide
+    const n = s.members.length, cols = Math.min(8, n);
+    s.members.forEach((u, k) => {
+      const r = Math.floor(k / cols), c = k % cols;
+      const cell = nearestFree(g, cellOf(order.x + (c - (cols - 1) / 2) * 1.3, order.z + (r - 1) * 1.3), 0);
+      const slot = { x: cellX(cell) + (g.rnd() - 0.5) * 0.4, z: cellZ(cell) + (g.rnd() - 0.5) * 0.4, seg: -1 };
+      u.slot = slot;
+      if (instant) { u.x = slot.x; u.z = slot.z; u.y = 0; u.lvl = 'ground'; u.seg = -1; u.path = []; } else route(g, u, slot);
+    });
+  }
+  if (was >= 0 && !(order && 'seg' in order && order.seg === was)) restack(g, was, false);
+}
+/** Spread everyone posted to a section over it, bows in the front rank. */
+function restack(g: Game, seg: number, instant: boolean) {
+  const s = g.segs[seg];
+  const people = postedOn(g, seg).flatMap((q) => q.members);
+  people.sort((a, b) => (ranged(b.kind) ? 1 : 0) - (ranged(a.kind) ? 1 : 0));
+  const spots: { a: number; b: number }[] = []; // a along the section, b across it (negative = outward)
+  if (s.kind === 'wall') {
+    const per = Math.max(1, Math.floor(s.len / 1.05));
+    for (let r = 0; spots.length < people.length; r++)
+      for (let k = 0; k < per && spots.length < people.length; k++) spots.push({ a: -s.len / 2 + (k + 0.5) * (s.len / per) + (r > 1 ? 0.5 : 0), b: r === 0 ? -0.6 : r === 1 ? 0.6 : 0 });
+  } else {
+    const cols = Math.max(1, Math.floor((s.len - 1.5) / 1.2)), rows = Math.max(1, Math.floor((s.wid - 1.5) / 1.2));
+    for (let k = 0; spots.length < people.length; k++) {
+      const r = Math.floor(k / cols) % rows, c = k % cols, layer = Math.floor(k / (cols * rows));
+      spots.push({ a: -((cols - 1) / 2) * 1.2 + c * 1.2 + layer * 0.4, b: -((rows - 1) / 2) * 1.2 + r * 1.2 + layer * 0.4 });
+    }
+  }
+  // across: the outward normal for walls; for a square tower, whichever of its sides faces out the most
+  let px = s.nx, pz = s.nz;
+  if (s.kind !== 'wall') { px = -s.uz; pz = s.ux; if (px * s.nx + pz * s.nz < 0) { px = -px; pz = -pz; } }
+  people.forEach((u, k) => {
+    const p = spots[k];
+    const slot = { x: s.cx + s.ux * p.a - px * p.b, z: s.cz + s.uz * p.a - pz * p.b, seg };
+    u.slot = slot;
+    if (instant) { u.x = slot.x; u.z = slot.z; u.y = s.h; u.lvl = 'wall'; u.seg = seg; u.path = []; } else route(g, u, slot);
   });
 }
 
-// ---------------------------------------------------------------- money
+// --- getting about: along the wall walks, up and down stairs, over the ground
 
-export const repairCost = (g: Game, s: number) => {
-  const sec = g.secs[s];
-  if (sec.hp >= sec.max) return 0;
-  return sec.hp <= 0 ? 140 : Math.ceil((sec.max - sec.hp) / 3);
-};
-export const gateCost = (g: Game) => Math.ceil((g.gateMax - g.gate) / 3);
-export const keepCost = (g: Game) => Math.ceil((g.keepMax - g.keep) / 2);
+const net = (g: Game, s: number) => (g.segs[s].ring === 'barbican' ? 'outer' : g.segs[s].ring);
+const sameNet = (g: Game, a: number, b: number) => net(g, a) === net(g, b);
+function wallPath(g: Game, from: number, to: number): number[] | null {
+  if (from === to) return [from];
+  const prev = new Map<number, number>([[from, -1]]), q = [from];
+  for (let k = 0; k < q.length; k++) {
+    const s = q[k];
+    for (const n of g.segs[s].links) {
+      if (prev.has(n) || g.segs[n].breached) continue;
+      prev.set(n, s);
+      if (n === to) { const out = [n]; for (let p = s; p >= 0; p = prev.get(p)!) out.unshift(p); return out; }
+      q.push(n);
+    }
+  }
+  return null;
+}
+const stairsOf = (g: Game, ofSeg: number) => g.segs.filter((s) => s.stair && sameNet(g, s.id, ofSeg));
+/** Plan someone's way to a post on a wall, or a spot on the ground. */
+function route(g: Game, u: Unit, slot: { x: number; z: number; seg: number }) {
+  if (u.lvl === 'stair' || u.lvl === 'climb') { u.reroute = true; return; }
+  u.path = [];
+  u.tgt = null;
+  const along = (from: number, to: number) => {
+    const p = wallPath(g, from, to) ?? [from, to];
+    for (let i = 1; i < p.length - 1; i++) { const s = g.segs[p[i]]; u.path.push({ k: 'wall', x: s.cx, z: s.cz, seg: s.id }); }
+  };
+  let fromSeg = u.lvl === 'wall' ? u.seg : -1;
+  if (fromSeg >= 0 && slot.seg >= 0 && sameNet(g, fromSeg, slot.seg) && wallPath(g, fromSeg, slot.seg)) {
+    along(fromSeg, slot.seg);
+    u.path.push({ k: 'wall', x: slot.x, z: slot.z, seg: slot.seg });
+    return;
+  }
+  let ax = u.x, az = u.z;
+  if (fromSeg >= 0) {
+    // down the nearest stairs first
+    const st = stairsOf(g, fromSeg).filter((s) => wallPath(g, fromSeg, s.id)).sort((a, b) => Math.hypot(a.cx - u.x, a.cz - u.z) - Math.hypot(b.cx - u.x, b.cz - u.z))[0];
+    if (!st) return;
+    along(fromSeg, st.id);
+    u.path.push({ k: 'wall', x: st.cx, z: st.cz, seg: st.id }, { k: 'down', x: st.stair!.x, z: st.stair!.z });
+    ax = st.stair!.x; az = st.stair!.z; fromSeg = -1;
+  }
+  if (slot.seg >= 0) {
+    // to the stairs that leave the shortest walk overall, then up and along
+    const t = g.segs[slot.seg];
+    const cost = (s: Seg) => Math.hypot(s.stair!.x - ax, s.stair!.z - az) + Math.hypot(s.cx - t.cx, s.cz - t.cz) * 1.3;
+    const st = stairsOf(g, slot.seg).filter((s) => wallPath(g, s.id, slot.seg)).sort((a, b) => cost(a) - cost(b))[0];
+    if (!st) return;
+    u.path.push({ k: 'ground', x: st.stair!.x, z: st.stair!.z }, { k: 'up', seg: st.id, x: st.cx, z: st.cz });
+    along(st.id, slot.seg);
+    u.path.push({ k: 'wall', x: slot.x, z: slot.z, seg: slot.seg });
+  } else u.path.push({ k: 'ground', x: slot.x, z: slot.z });
+}
 
-export function hire(g: Game, kind: DefKind, to = -1): Defender | null {
-  if (g.gold < DEF[kind].cost || g.phase === 'lost') return null;
-  g.gold -= DEF[kind].cost;
-  const d = addDefender(g, kind);
-  if (to >= 0 && room(g, to) > 0) send(g, d, to);
-  g.events.push('coin');
-  return d;
-}
-export function buy(g: Game, s: number, e: Equip): boolean {
-  const sec = g.secs[s];
-  if (sec.equip || breached(g, s) || g.gold < EQUIP[e].cost || !EQUIP[e].on.includes(SEC_KIND[s])) return false;
-  g.gold -= EQUIP[e].cost;
-  sec.equip = e;
-  g.events.push('build');
-  return true;
-}
-export function repair(g: Game, s: number): boolean {
-  const c = repairCost(g, s);
+// ================================================================ money
+
+export const repairCost = (s: Seg) => (s.hp >= s.max && !s.breached ? 0 : s.breached ? 350 : Math.ceil((s.max - s.hp) / 4));
+export const gateCost = (gt: Gate) => Math.ceil((gt.max - gt.hp) / 3);
+export const keepCost = (g: Game) => Math.ceil((g.keepMax - g.keep) / 3);
+export function repair(g: Game, s: Seg): boolean {
+  const c = repairCost(s);
   if (!c || g.gold < c || g.phase !== 'build') return false;
   g.gold -= c;
-  const wasDown = g.secs[s].hp <= 0;
-  g.secs[s].hp = g.secs[s].max;
-  if (wasDown) g.secs[s].equip = null; // what was mounted went down with it
+  const was = s.breached;
+  s.hp = s.max; s.breached = false;
+  if (was) { paintGrid(g); for (const u of g.units) unstick(g, u); }
   g.events.push('build');
   return true;
 }
-export function repairGate(g: Game): boolean {
-  const c = gateCost(g);
+export function repairGate(g: Game, gt: Gate): boolean {
+  const c = gateCost(gt);
   if (!c || g.gold < c || g.phase !== 'build') return false;
-  g.gold -= c; g.gate = g.gateMax; g.events.push('build');
+  g.gold -= c;
+  if (gt.hp <= 0) g.fields.clear();
+  gt.hp = gt.max;
+  g.events.push('build');
   return true;
 }
 export function repairKeep(g: Game): boolean {
@@ -246,522 +544,717 @@ export function repairKeep(g: Game): boolean {
   g.gold -= c; g.keep = g.keepMax; g.events.push('build');
   return true;
 }
-
-// ---------------------------------------------------------------- waves
-
-/** Who comes in wave n (1 is the first). */
-export function waveList(n: number): FoeKind[] {
-  const out: FoeKind[] = [];
-  const add = (k: FoeKind, c: number) => { for (let i = 0; i < c; i++) out.push(k); };
-  add('raider', 6 + Math.round(n * 2.6));
-  add('ladder', Math.min(7, 1 + Math.floor(n / 2)));
-  if (n >= 2) add('archer', Math.round((n - 1) * 1.3));
-  if (n >= 3) add('ram', n % 3 === 0 ? 1 + Math.floor(n / 9) : n >= 7 ? 1 : 0);
-  if (n >= 4) add('catapult', Math.min(4, Math.floor((n - 1) / 3)));
-  if (n >= 5) add('siege', n % 2 ? 1 + Math.floor(n / 10) : 0);
-  if (n >= 6) add('brute', Math.floor((n - 3) / 1.5));
-  return out;
+export function buy(g: Game, s: Seg, e: Equip): boolean {
+  if (s.equip || s.breached || g.gold < EQUIP[e].cost || !EQUIP[e].on.includes(s.kind)) return false;
+  g.gold -= EQUIP[e].cost; s.equip = e; g.events.push('build');
+  return true;
 }
-/** Attackers get tougher as the waves go on. */
-const toughness = (n: number) => 1 + (n - 1) * 0.07;
+function unstick(g: Game, u: Unit) {
+  if (u.lvl !== 'ground') return;
+  const c = cellOf(u.x, u.z);
+  if (c >= 0 && walkable(g, c, u.team)) return;
+  const n = nearestFree(g, c, u.team);
+  u.x = cellX(n); u.z = cellZ(n);
+}
+
+// ================================================================ the attacking army
+
+/** Who comes in wave n: companies of men, and engines. */
+export function waveList(n: number) {
+  return {
+    levy: Math.min(14, 2 + Math.floor(n * 0.7)), foot: n >= 2 ? Math.min(10, Math.floor(n / 2)) : 0, bow: Math.min(8, 1 + Math.floor(n / 3)), knight: n >= 5 ? Math.min(8, Math.floor((n - 3) / 2)) : 0,
+    ram: n >= 2 ? (n >= 12 ? 3 : n >= 7 ? 2 : 1) : 0, siege: n >= 4 ? Math.min(4, Math.floor((n - 2) / 2)) : 0, trebuchet: n >= 3 ? Math.min(4, Math.floor((n - 1) / 3)) : 0,
+  };
+}
+export const CO_SIZE: Record<FoeKind, number> = { levy: 24, foot: 20, bow: 16, knight: 10 };
+/** Stretches the army can put ladders to: the outer ring's front and flanks, and the barbican. */
+const assaultable = (s: Seg) => s.kind === 'wall' && !s.breached && (s.ring === 'barbican' || (s.ring === 'outer' && s.nz <= 0));
 
 export function startWave(g: Game) {
   if (g.phase !== 'build') return;
-  g.wave++;
-  g.phase = 'wave';
-  g.clock = 0;
-  const list = waveList(g.wave);
-  // shuffle, then send them in bunches over 25-45 s, the heavy engines early so they arrive mid-fight
-  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(g.rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
-  const span = Math.min(45, 22 + g.wave * 2);
-  const bunches = 3 + Math.floor(g.wave / 3);
-  list.forEach((k, i) => {
-    const b = Math.floor((i / list.length) * bunches);
-    const heavy = FOE[k].big ? 0.25 : 1;
-    const at = (b / bunches) * span * heavy + g.rnd() * 4;
-    const x = k === 'ram' ? secX(3) + (g.rnd() - 0.5) * 60 : 40 + g.rnd() * (W - 80);
-    g.queue.push({ at, kind: k, x });
-  });
+  g.wave++; g.phase = 'wave'; g.clock = 0; g.queue = [];
+  const w = waveList(g.wave), r = g.rnd;
+  const targets = g.segs.filter(assaultable);
+  const pickWall = () => {
+    const ws = targets.map((s) => ({ s, w: s.nz < -0.5 ? 3 : s.ring === 'barbican' ? 1 : 1.3 }));
+    let t = r() * ws.reduce((a, b) => a + b.w, 0);
+    for (const x of ws) { t -= x.w; if (t <= 0) return x.s; }
+    return ws[0].s;
+  };
+  const at = (t: number, fn: () => void) => g.queue.push({ at: t, fn });
+  const spread = 24 + g.wave * 3;
+  for (let i = 0; i < w.trebuchet; i++) at(r() * 6, () => engine(g, 'trebuchet', pickWall()));
+  for (let i = 0; i < w.siege; i++) at(2 + r() * 12, () => engine(g, 'siege', pickWall()));
+  for (let i = 0; i < w.ram; i++) at(4 + i * 20 + r() * 6, () => engine(g, 'ram', null));
+  for (const [k, n] of [['bow', w.bow], ['levy', w.levy], ['foot', w.foot], ['knight', w.knight]] as [FoeKind, number][]) for (let i = 0; i < n; i++) {
+    const t = (k === 'bow' ? 0 : 4) + r() * spread;
+    const aim: Company['aim'] = k === 'bow' ? 'shoot' : k === 'knight' || (k === 'foot' && r() < 0.35) ? 'gate' : 'ladder';
+    at(t, () => company(g, k, aim, pickWall()));
+  }
   g.queue.sort((a, b) => a.at - b.at);
   g.events.push('horn');
 }
 
-function spawn(g: Game, kind: FoeKind, x: number) {
-  const st = FOE[kind], hp = Math.round(st.hp * toughness(g.wave));
-  const f: Foe = {
-    id: g.nextId++, kind, hp, max: hp, x, y: -30 - g.rnd() * 30, state: 'march', sec: -1, tx: x, t: 0, cd: g.rnd() * 2, burn: 0, ladder: -1,
-    carry: kind === 'siege' ? 4 + Math.floor(g.wave / 5) : 0, hit: 0,
-  };
-  aim(g, f);
-  g.foes.push(f);
-}
-
-/** Pick what an attacker is going for. */
-function aim(g: Game, f: Foe) {
+function company(g: Game, kind: FoeKind, aim: Company['aim'], seg: Seg) {
   const r = g.rnd;
-  const walls = [1, 2, 4, 5].filter((s) => !breached(g, s));
-  switch (f.kind) {
-    case 'ram':
-      f.sec = 3; f.tx = secX(3) + (r() - 0.5) * 20; break;
-    case 'ladder': case 'siege': {
-      const opts = walls.length ? walls : [1, 2, 4, 5];
-      // the nearest wall stretch, more or less
-      opts.sort((a, b) => Math.abs(secX(a) - f.x) - Math.abs(secX(b) - f.x));
-      f.sec = opts[Math.min(opts.length - 1, Math.floor(r() * r() * opts.length))];
-      f.tx = secX(f.sec) + (r() - 0.5) * SEC_W * 0.5;
-      break;
-    }
-    case 'archer': case 'catapult':
-      f.sec = secAt(f.x); f.tx = f.x; break;
-    default: {
-      const e = nearestEntry(g, f.x);
-      f.sec = e ?? secAt(f.x + (r() - 0.5) * 200);
-      f.tx = entryX(g, f.sec, f.x);
-    }
+  const co: Company = { id: g.nextId++, kind, aim, seg: seg.id, x: 0, z: 0, members: [], quiet: 0 };
+  // they form up far out in the field in front of their target
+  const fx = Math.max(-85, Math.min(85, seg.cx + seg.nx * 110 + (r() - 0.5) * 30)), fz = Math.max(SPAWN_Z, Math.min(-60, seg.cz + seg.nz * 110));
+  if (aim === 'shoot') { co.x = seg.cx + seg.nx * 38 + (r() - 0.5) * 12; co.z = seg.cz + seg.nz * 38 - 4; }
+  for (let i = 0; i < CO_SIZE[kind]; i++) co.members.push(makeUnit(g, 1, kind, fx + (r() - 0.5) * 16, fz + (r() - 0.5) * 10, co.id));
+  if (aim === 'ladder') { const n = 3 + (r() < 0.5 ? 1 : 0); for (let i = 0; i < n; i++) co.members[i].carry = true; }
+  g.companies.push(co);
+}
+
+function engine(g: Game, kind: EngineKind, seg: Seg | null) {
+  const r = g.rnd;
+  const e: Engine = {
+    id: g.nextId++, kind, x: (r() - 0.5) * 30, z: SPAWN_Z, hp: 0, max: 0, state: 'move', seg: seg?.id ?? -1, gx: 0, gz: 0,
+    carry: kind === 'siege' ? 20 + g.wave : 0, cd: 3, ammo: kind === 'trebuchet' ? 14 : 0, face: 0, hit: 0, dead: false,
+  };
+  e.max = e.hp = Math.round((kind === 'ram' ? 900 : kind === 'siege' ? 1600 : 700) * (1 + (g.wave - 1) * 0.05));
+  if (seg) {
+    e.x = Math.max(-85, Math.min(85, seg.cx + seg.nx * 100));
+    if (kind === 'trebuchet') { e.gx = Math.max(-88, Math.min(88, seg.cx + seg.nx * 80 + (r() - 0.5) * 20)); e.gz = Math.max(-95, Math.min(-58, seg.cz + seg.nz * 80)); }
+    else { const a = (r() - 0.5) * Math.max(0, seg.len - 8); e.gx = seg.cx + seg.ux * a + seg.nx * (seg.wid / 2 + 2.8); e.gz = seg.cz + seg.uz * a + seg.nz * (seg.wid / 2 + 2.8); }
+  }
+  g.engines.push(e);
+  if (kind === 'ram') {
+    // a ram comes with an escort
+    const co: Company = { id: g.nextId++, kind: 'foot', aim: 'gate', seg: -1, x: 0, z: 0, members: [], quiet: 0 };
+    for (let i = 0; i < 12; i++) co.members.push(makeUnit(g, 1, 'foot', e.x + (r() - 0.5) * 8, e.z - 4 - r() * 6, co.id));
+    g.companies.push(co);
   }
 }
 
-/** Ways in: planted ladders, docked siege towers, an open gate, rubble. Returns the nearest section, or null. */
-function nearestEntry(g: Game, x: number): number | null {
-  let best: number | null = null, bd = 1e9;
-  const consider = (s: number) => { const d = Math.abs(secX(s) - x); if (d < bd) { bd = d; best = s; } };
-  for (const l of g.ladders) consider(l.sec);
-  for (const f of g.foes) if (f.kind === 'siege' && f.state === 'docked') consider(f.sec);
-  if (gateOpen(g)) consider(3);
-  for (let s = 0; s < SEC_N; s++) if (breached(g, s)) consider(s);
-  return best;
+// ================================================================ hurting things
+
+function hurt(g: Game, u: Unit, dmg: number, pierce = 0) {
+  if (u.dead) return;
+  u.hp -= dmg * (1 - STATS[u.kind].armor * (1 - pierce));
+  u.hit = 0.2;
+  if (u.hp <= 0) die(g, u);
 }
-function entryX(g: Game, s: number, x: number) {
-  const l = g.ladders.find((q) => q.sec === s);
-  if (l) return l.x;
-  const t = g.foes.find((f) => f.kind === 'siege' && f.state === 'docked' && f.sec === s);
-  if (t) return t.x;
-  if (s === 3 && gateOpen(g)) return secX(3);
-  if (breached(g, s)) return secX(s);
-  return Math.max(s * SEC_W + 12, Math.min((s + 1) * SEC_W - 12, x));
+function die(g: Game, u: Unit) {
+  if (u.dead) return;
+  u.dead = true;
+  if (u.ladder) u.ladder.climbing = Math.max(0, u.ladder.climbing - 1);
+  if (u.carry) {
+    const heir = g.companies.find((c) => c.id === u.sq)?.members.find((m) => !m.dead && !m.carry && m.lvl === 'ground');
+    if (heir) heir.carry = true;
+  }
+  const fell = u.lvl === 'climb';
+  g.corpses.push({ x: u.x, y: fell ? 0 : u.y, z: fell ? u.z - 1 : u.z, team: u.team, kind: u.kind, rot: g.rnd() * 6.28 });
+  if (g.corpses.length > 1500) g.corpses.splice(0, g.corpses.length - 1500);
+  if (u.team === 1) { g.kills++; g.gold += BOUNTY[u.kind as FoeKind]; if (g.rnd() < 0.3) g.events.push('die'); }
+  else { g.lost++; g.events.push('ouch'); }
 }
-
-// ---------------------------------------------------------------- the tick
-
-const near = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-
-function hurtFoe(g: Game, f: Foe, dmg: number) {
-  if (f.hp <= 0) return;
-  f.hp -= dmg; f.hit = 0.15;
-  if (f.hp <= 0) {
-    g.gold += FOE[f.kind].gold; g.kills++;
-    g.fx.push({ kind: FOE[f.kind].big ? 'smash' : 'blood', x: f.x, y: f.y, t: 0, dur: FOE[f.kind].big ? 1.2 : 0.8 });
-    g.fx.push({ kind: 'text', x: f.x, y: f.y - 12, t: 0, dur: 0.9, text: '+' + FOE[f.kind].gold, color: '#f4cf6a' });
-    if (f.ladder >= 0) { const l = g.ladders.find((q) => q.id === f.ladder); if (l) l.climbers--; }
-    g.events.push(FOE[f.kind].big ? 'crash' : 'die');
+function hurtEngine(g: Game, e: Engine, dmg: number) {
+  if (e.dead) return;
+  e.hp -= dmg; e.hit = 0.2;
+  if (e.hp > 0) return;
+  e.dead = true;
+  const bounty = e.kind === 'ram' ? 25 : e.kind === 'siege' ? 40 : 50;
+  g.gold += bounty;
+  g.fx.push({ kind: 'smash', x: e.x, y: 1, z: e.z, t: 0, dur: 1.6 });
+  g.fx.push({ kind: 'text', x: e.x, y: 7, z: e.z, t: 0, dur: 1.5, text: `+${bounty}`, color: '#f4cf6a' });
+  g.events.push('crash');
+  if (e.kind === 'siege' && e.state !== 'docked') {
+    // the men inside tumble out, not all of them whole
+    const co: Company = { id: g.nextId++, kind: 'foot', aim: 'gate', seg: -1, x: 0, z: 0, members: [], quiet: 0 };
+    for (let i = 0; i < Math.floor(e.carry / 2); i++) co.members.push(makeUnit(g, 1, 'foot', e.x + (g.rnd() - 0.5) * 4, e.z + (g.rnd() - 0.5) * 4, co.id));
+    g.companies.push(co);
+  }
+  for (const l of g.ladders) if (l.siege === e) l.siege = null;
+}
+function hurtSeg(g: Game, s: Seg, dmg: number) {
+  if (s.breached) return;
+  s.hp -= dmg;
+  if (s.hp > 0) return;
+  if (s.kind !== 'wall') { s.hp = 1; return; } // towers and gatehouses don't come down, they just look awful
+  s.hp = 0; s.breached = true; s.equip = null;
+  g.fx.push({ kind: 'smash', x: s.cx, y: s.h * 0.6, z: s.cz, t: 0, dur: 2.2 });
+  g.fx.push({ kind: 'text', x: 0, y: 0, z: 0, t: 0, dur: 2.5, text: `The ${s.name.toLowerCase()} is breached!`, color: '#ff8a6a' });
+  g.events.push('collapse');
+  // whoever stood on it comes down with it
+  for (const u of g.units) if (!u.dead && (u.lvl === 'wall' || u.lvl === 'climb') && u.seg === s.id) {
+    hurt(g, u, 45);
+    if (!u.dead) { u.lvl = 'ground'; u.y = 0; u.seg = -1; u.path = []; u.ladder = null; u.x -= s.nx * 2.5; u.z -= s.nz * 2.5; }
+  }
+  for (const l of g.ladders.filter((q) => q.seg === s.id)) dropLadder(g, l);
+  paintGrid(g);
+  for (const u of g.units) unstick(g, u);
+  for (const sq of g.squads) if (sq.order && 'seg' in sq.order && sq.order.seg === s.id) {
+    const c = RING_C[s.ring === 'inner' ? 'inner' : 'outer'];
+    orderSquad(g, sq, { x: s.cx + (c.x - s.cx) * 0.25, z: s.cz + (c.z - s.cz) * 0.25 }, false);
   }
 }
-function hurtDef(g: Game, d: Defender, dmg: number) {
-  if (d.hp <= 0) return;
-  d.hp -= dmg; d.hit = 0.15;
-  if (d.hp <= 0) { g.fx.push({ kind: 'blood', x: d.x, y: d.y, t: 0, dur: 1 }); g.events.push('ouch'); }
+function dropLadder(g: Game, l: Ladder) {
+  const i = g.ladders.indexOf(l);
+  if (i < 0) return;
+  g.ladders.splice(i, 1);
+  for (const u of g.units) if (u.ladder === l && !u.dead) {
+    u.ladder = null;
+    if (u.lvl === 'climb') { hurt(g, u, 25 + u.y * 8); if (!u.dead) { u.lvl = 'ground'; u.y = 0; u.x = l.x; u.z = l.z; } }
+  }
+  g.events.push('ladder');
 }
-function hurtSec(g: Game, s: number, dmg: number) {
-  const sec = g.secs[s];
-  if (sec.hp <= 0) return;
-  sec.hp -= dmg;
-  g.fx.push({ kind: 'dust', x: secX(s) + (g.rnd() - 0.5) * SEC_W * 0.7, y: WALL_FRONT + 10, t: 0, dur: 0.9 });
-  if (sec.hp <= 0) {
-    sec.hp = 0; sec.equip = null;
-    g.fx.push({ kind: 'smash', x: secX(s), y: WALK_Y, t: 0, dur: 1.6 });
-    g.events.push('collapse');
-    // whoever was up there falls back to the courtyard, hurt
-    for (const d of posted(g, s)) { hurtDef(g, d, 25); if (d.hp > 0) send(g, d, -1); }
-    for (const l of g.ladders.filter((q) => q.sec === s)) dropLadder(g, l, false);
-    for (const f of g.foes) if (f.state === 'wall' && f.sec === s) { f.state = 'yard'; }
+
+// ================================================================ the tick
+
+const HB = 4; // hash bucket size, metres
+const hkey = (bx: number, bz: number) => ((bz + 100) << 10) | (bx + 100);
+function rehash(g: Game) {
+  g.hash.clear();
+  for (const u of g.units) {
+    if (u.dead) continue;
+    const k = hkey(Math.floor(u.x / HB), Math.floor(u.z / HB));
+    let b = g.hash.get(k);
+    if (!b) { b = []; g.hash.set(k, b); }
+    b.push(u);
+  }
+}
+/** Everyone within r of (x, z), at any height. */
+function near(g: Game, x: number, z: number, r: number, fn: (u: Unit) => void) {
+  const x0 = Math.floor((x - r) / HB), x1 = Math.floor((x + r) / HB), z0 = Math.floor((z - r) / HB), z1 = Math.floor((z + r) / HB);
+  for (let bz = z0; bz <= z1; bz++) for (let bx = x0; bx <= x1; bx++) {
+    const b = g.hash.get(hkey(bx, bz));
+    if (b) for (const u of b) if (!u.dead) fn(u);
   }
 }
 
-function dropLadder(g: Game, l: Ladder, kill: boolean) {
-  g.ladders.splice(g.ladders.indexOf(l), 1);
-  g.fx.push({ kind: 'fall', x: l.x, y: BASE_Y - 10, t: 0, dur: 0.8 });
-  for (const f of g.foes) if (f.ladder === l.id) {
-    f.ladder = -1;
-    if (kill) hurtFoe(g, f, 999);
-    else { f.state = 'wait'; f.y = BASE_Y; }
-  }
-  if (kill) g.events.push('ladder');
-  // everyone waiting there looks for another way up
-  for (const f of g.foes) if (f.state === 'wait' && f.sec === l.sec) { f.state = 'march'; aim(g, f); }
+function shoot(g: Game, u: Unit, tgt: Unit | Engine, isEngine: boolean) {
+  const st = STATS[u.kind];
+  const sec = u.lvl === 'wall' ? g.segs[u.seg] : null;
+  const fire = !!sec && sec.equip === 'brazier' && u.team === 0;
+  const tx = tgt.x, tz = tgt.z, ty = isEngine ? 2 : (tgt as Unit).y + 1.1;
+  const d = Math.hypot(tx - u.x, tz - u.z);
+  let chance = Math.max(0.25, 0.95 - d / 110);
+  if (!isEngine && (tgt as Unit).lvl === 'wall') chance *= 0.5; // merlons
+  const pierce = u.kind === 'xbow' ? 0.8 : 0.1;
+  const dmg = (st.dmg ?? 5) * u.pow * (fire ? 1.4 : 1) * (isEngine ? 0.25 : 1);
+  const hits = g.rnd() < chance;
+  const jx = hits ? 0 : (g.rnd() - 0.5) * 5, jz = hits ? 0 : (g.rnd() - 0.5) * 5;
+  g.shots.push({
+    kind: fire ? 'fire' : u.team === 1 ? 'foe' : u.kind === 'xbow' ? 'bolt' : 'arrow',
+    x0: u.x, y0: u.y + 1.5, z0: u.z, x1: tx + jx, y1: hits ? ty : 0, z1: tz + jz, t: 0, dur: d / (u.kind === 'xbow' ? 60 : 40) + 0.15,
+    hit: hits ? () => {
+      if (isEngine) hurtEngine(g, tgt as Engine, dmg);
+      else { hurt(g, tgt as Unit, dmg, pierce); if (fire && !(tgt as Unit).dead) (tgt as Unit).burn = 3; }
+    } : null,
+  });
+  u.face = Math.atan2(tx - u.x, tz - u.z);
+  u.shots++;
+  if (g.rnd() < 0.08) g.events.push(u.team ? 'bow2' : 'bow');
 }
-
-function shoot(g: Game, s: Shot) { g.shots.push(s); }
 
 export function tick(g: Game, dt: number) {
   if (g.phase === 'lost') { ageFx(g, dt); return; }
-  const r = g.rnd;
   if (g.phase === 'wave') {
     g.clock += dt;
-    while (g.queue.length && g.queue[0].at <= g.clock) { const q = g.queue.shift()!; spawn(g, q.kind, q.x); }
+    while (g.queue.length && g.queue[0].at <= g.clock) g.queue.shift()!.fn();
   }
+  g.budget = 2;
+  rehash(g);
+  for (const u of g.units) if (!u.dead) step(g, u, dt);
+  for (const e of g.engines) if (!e.dead) stepEngine(g, e, dt);
 
-  // ---- defenders
-  for (const d of g.defs) {
-    d.hit = Math.max(0, d.hit - dt);
-    d.cd -= dt;
-    if (d.path.length) {
-      const p = d.path[0], dx = p.x - d.x, dy = p.y - d.y, L = Math.hypot(dx, dy), mv = SPEED * dt;
-      if (L <= mv) { d.x = p.x; d.y = p.y; d.path.shift(); } else { d.x += (dx / L) * mv; d.y += (dy / L) * mv; d.face = Math.atan2(dy, dx); }
-      continue;
-    }
-    if (g.phase !== 'wave') { d.hp = Math.min(d.max, d.hp + dt * 12); continue; }
-    if (d.sec >= 0) {
-      const here = foesOnWall(g, d.sec);
-      const sec = g.secs[d.sec];
-      if (d.kind === 'archer') {
-        if (d.cd > 0) continue;
-        const range = SEC_KIND[d.sec] === 'tower' ? ARCHER.towerRange : ARCHER.range;
-        let tgt: Foe | null = here[0] ?? null;
-        if (!tgt) {
-          let best = 1e9;
-          for (const f of g.foes) {
-            if (f.hp <= 0 || f.state === 'yard' || f.state === 'wall') continue;
-            const dist = near(d, f);
-            if (dist > range) continue;
-            // climbers first, then whoever is closest to the wall
-            const score = dist - (f.state === 'climb' ? 200 : 0) - (f.kind === 'ladder' ? 60 : 0) + (FOE[f.kind].big ? 120 : 0);
-            if (score < best) { best = score; tgt = f; }
-          }
-        }
-        if (tgt) {
-          const fire = sec.equip === 'brazier';
-          const dmg = ARCHER.dmg * (fire ? 1.5 : 1) * (FOE[tgt.kind].big ? 0.35 : 1);
-          d.cd = ARCHER.every * (0.85 + r() * 0.3);
-          d.face = Math.atan2(tgt.y - d.y, tgt.x - d.x);
-          const dur = near(d, tgt) / 520;
-          shoot(g, { kind: fire ? 'fire' : 'arrow', x0: d.x, y0: d.y, x1: tgt.x, y1: tgt.y, t: 0, dur });
-          const id = tgt.id;
-          later(g, dur, () => { const f = g.foes.find((q) => q.id === id); if (f) { hurtFoe(g, f, dmg); if (fire) f.burn = Math.max(f.burn, 2.5); } });
-          g.events.push('bow');
-        }
-      } else if (here.length) {
-        if (d.cd > 0) continue;
-        const f = here[Math.floor(r() * here.length)];
-        d.cd = 0.9 + r() * 0.3;
-        d.face = Math.atan2(f.y - d.y, f.x - d.x);
-        hurtFoe(g, f, DEF[d.kind].melee * (0.8 + r() * 0.4));
-        g.events.push('clash');
-      } else if (d.kind === 'spear') {
-        // push the ladders on this section off the wall
-        for (const l of g.ladders) if (l.sec === d.sec) l.push += dt * 0.32;
-      } else if (d.kind === 'engineer') {
-        if (sec.hp > 0 && sec.hp < sec.max) sec.hp = Math.min(sec.max, sec.hp + dt * 4);
-        if (d.sec === 3 && g.gate > 0 && g.gate < g.gateMax) g.gate = Math.min(g.gateMax, g.gate + dt * 3);
-      }
-    } else {
-      // the courtyard guard: go for anyone who got in
-      let tgt: Foe | null = null, best = 330;
-      for (const f of g.foes) if (f.state === 'yard' && f.hp > 0) { const dist = near(d, f); if (dist < best) { best = dist; tgt = f; } }
-      if (!tgt) continue;
-      if (best > 16) {
-        const mv = SPEED * dt;
-        d.x += ((tgt.x - d.x) / best) * mv; d.y += ((tgt.y - d.y) / best) * mv; d.face = Math.atan2(tgt.y - d.y, tgt.x - d.x);
-      } else if (d.cd <= 0) {
-        d.cd = 0.9 + r() * 0.3;
-        hurtFoe(g, tgt, Math.max(DEF[d.kind].melee, 7) * (0.8 + r() * 0.4));
-        g.events.push('clash');
-      }
-    }
-  }
-
-  // ---- ladders: pushed off once a spearman has leaned on one long enough, if nobody is on the wall to stop him
+  // ladders: shoved off by whoever on the wall has nobody to fight
   for (const l of g.ladders.slice()) {
-    if (foesOnWall(g, l.sec).length) l.push = Math.max(0, l.push - dt * 0.5);
-    if (l.push >= 1) dropLadder(g, l, true);
+    if (l.siege) continue;
+    let shove = 0, foes = 0;
+    near(g, l.tx, l.tz, 3.5, (u) => {
+      if (u.lvl !== 'wall') return;
+      if (u.team === 1) foes++;
+      else if (!u.path.length && !u.tgt) shove += u.kind === 'spear' ? 0.14 : 0.05;
+    });
+    if (foes) l.push = Math.max(0, l.push - dt * 0.5);
+    else l.push += shove * dt;
+    if (l.push >= 1) dropLadder(g, l);
   }
 
-  // ---- equipment
-  for (let s = 0; s < SEC_N; s++) {
-    const sec = g.secs[s];
-    if (!sec.equip || g.phase !== 'wave') continue;
-    const crew = onWall(g, s);
-    if (!crew.length) continue;
-    const eng = crew.some((d) => d.kind === 'engineer') ? 1.7 : 1;
-    sec.cd -= dt * eng;
-    if (sec.cd > 0) continue;
-    if (sec.equip === 'oil') {
-      const x0 = s * SEC_W - 6, x1 = (s + 1) * SEC_W + 6;
-      const under = g.foes.filter((f) => f.x > x0 && f.x < x1 && f.y > BASE_Y - 34 && (f.state === 'wait' || f.state === 'climb' || f.state === 'plant' || f.state === 'bash' || f.state === 'through' || f.state === 'march'));
-      if (under.length >= 2 || under.some((f) => f.kind === 'ram' || f.state === 'climb')) {
-        sec.cd = 9;
-        for (const f of under) { hurtFoe(g, f, FOE[f.kind].big ? 90 : 70); f.burn = Math.max(f.burn, 3); }
-        g.fx.push({ kind: 'oil', x: secX(s), y: BASE_Y - 6, t: 0, dur: 1.4 });
-        g.events.push('oil');
-      }
-    } else if (sec.equip === 'ballista') {
-      // the biggest thing in range, else the thickest crowd in a line
-      let tgt: Foe | null = null, best = -1;
-      const ox = secX(s), oy = WALL_FRONT - 8;
-      for (const f of g.foes) {
-        if (f.hp <= 0 || f.state === 'wall' || f.state === 'yard') continue;
-        const dist = Math.hypot(f.x - ox, f.y - oy);
-        if (dist > 620 || f.y > BASE_Y + 4 || f.y < -10) continue;
-        const v = (FOE[f.kind].big ? 1000 : 0) + f.hp - dist * 0.1;
-        if (v > best) { best = v; tgt = f; }
-      }
-      if (tgt) {
-        sec.cd = 3.6;
-        const ang = Math.atan2(tgt.y - oy, tgt.x - ox), ex = ox + Math.cos(ang) * 560, ey = oy + Math.sin(ang) * 560;
-        shoot(g, { kind: 'bolt', x0: ox, y0: oy, x1: ex, y1: ey, t: 0, dur: 0.45 });
-        for (const f of g.foes) {
-          if (f.state === 'wall' || f.state === 'yard') continue;
-          // distance from the bolt's line
-          const px = f.x - ox, py = f.y - oy, along = px * Math.cos(ang) + py * Math.sin(ang), off = Math.abs(-px * Math.sin(ang) + py * Math.cos(ang));
-          if (along > 0 && along < 560 && off < FOE[f.kind].r + 5) hurtFoe(g, f, FOE[f.kind].big ? 120 : 75);
-        }
-        g.events.push('ballista');
-      }
-    } else sec.cd = 0; // braziers need no crew time
+  if (g.phase === 'wave') equipment(g, dt);
+
+  // the dead go
+  if (g.units.some((u) => u.dead)) {
+    g.units = g.units.filter((u) => !u.dead);
+    for (const sq of g.squads) sq.members = sq.members.filter((u) => !u.dead);
+    for (const co of g.companies) co.members = co.members.filter((u) => !u.dead);
+    g.companies = g.companies.filter((c) => c.members.length);
   }
+  g.engines = g.engines.filter((e) => !e.dead);
 
-  // ---- attackers
-  for (const f of g.foes) {
-    f.hit = Math.max(0, f.hit - dt);
-    if (f.burn > 0) { f.burn -= dt; hurtFoe(g, f, dt * 7); }
-    if (f.hp <= 0) continue;
-    f.cd -= dt;
-    const st = FOE[f.kind];
-    switch (f.state) {
-      case 'march': {
-        let stopY = BASE_Y;
-        if (f.kind === 'archer') stopY = 292 + (f.id % 7) * 4;
-        if (f.kind === 'catapult') stopY = 130 + (f.id % 5) * 8;
-        if (f.kind === 'siege') stopY = BASE_Y - 22;
-        if (f.kind === 'ram') stopY = BASE_Y - 10;
-        const dx = f.tx - f.x, dy = stopY - f.y, L = Math.hypot(dx, dy), mv = st.speed * dt;
-        if (L <= mv) {
-          f.x = f.tx; f.y = stopY;
-          if (f.kind === 'archer' || f.kind === 'catapult') f.state = 'shoot';
-          else if (f.kind === 'ram') f.state = 'bash';
-          else if (f.kind === 'ladder') { f.state = breached(g, f.sec) ? 'through' : 'plant'; f.t = 2.2; }
-          else if (f.kind === 'siege') { f.state = 'docked'; f.t = 1.5; g.events.push('dock'); }
-          else if (f.sec === 3 && !gateOpen(g) && !g.ladders.some((l) => l.sec === 3)) { f.state = 'bash'; f.cd = 1 + r(); }
-          else arrive(g, f);
-        } else { f.x += (dx / L) * mv; f.y += (dy / L) * mv; }
-        break;
-      }
-      case 'wait': {
-        // mill about at the foot of the wall, and look for a way up now and then
-        f.t -= dt;
-        if (f.t <= 0) {
-          f.t = 1.5 + r(); f.cd -= 1.5;
-          const e = nearestEntry(g, f.x);
-          if (e !== null) { f.sec = e; f.tx = entryX(g, e, f.x); f.state = 'march'; }
-          // no way up for a while: go and hack at the gate
-          else if (f.cd < -8 && !gateOpen(g)) { f.sec = 3; f.tx = secX(3) + (r() - 0.5) * 50; f.state = 'march'; f.cd = 0; }
-        }
-        break;
-      }
-      case 'plant': {
-        f.t -= dt;
-        if (f.t <= 0) {
-          if (breached(g, f.sec)) { f.state = 'through'; break; }
-          const l: Ladder = { id: g.nextId++, sec: f.sec, x: f.x, push: 0, climbers: 0 };
-          g.ladders.push(l);
-          g.events.push('ladderUp');
-          // the crew are the first up it
-          climbOn(g, f, l);
-          for (const o of g.foes) if (o.state === 'wait' && Math.abs(o.x - l.x) < SEC_W * 1.5) { o.sec = l.sec; o.tx = l.x; o.state = 'march'; }
-        }
-        break;
-      }
-      case 'climb': {
-        f.t -= dt;
-        f.y = BASE_Y - (1 - Math.max(0, f.t) / 2.6) * (BASE_Y - WALL_FRONT + 4) - 4;
-        if (f.t <= 0) {
-          const l = g.ladders.find((q) => q.id === f.ladder);
-          if (l) l.climbers--;
-          f.ladder = -1;
-          onTop(g, f);
-        }
-        break;
-      }
-      case 'wall': {
-        const defs = onWall(g, f.sec);
-        if (defs.length) {
-          g.secs[f.sec].taken = 0;
-          if (f.cd <= 0) {
-            f.cd = 1 + r() * 0.3;
-            const d = defs[Math.floor(r() * defs.length)];
-            hurtDef(g, d, st.dmg * (0.8 + r() * 0.4));
-            g.events.push('clash');
-          }
-        } else {
-          // nobody to stop them: they hold the stretch a moment, then go down into the courtyard
-          f.t -= dt;
-          if (f.t <= 0) { f.state = 'yard'; f.y = YARD_Y; }
-        }
-        break;
-      }
-      case 'through': {
-        // in through the gate or the rubble
-        const ty = YARD_Y + 10, dy = ty - f.y, mv = st.speed * dt;
-        if (Math.abs(dy) <= mv) { f.y = ty; f.state = 'yard'; } else f.y += Math.sign(dy) * mv;
-        break;
-      }
-      case 'yard': {
-        if (f.kind === 'siege' || f.kind === 'catapult' || f.kind === 'archer') break;
-        // fight any guard in the way, else go for the keep
-        let foe: Defender | null = null, bd = 20;
-        for (const d of g.defs) if (d.sec < 0 && !d.path.length) { const dd = near(d, f); if (dd < bd) { bd = dd; foe = d; } }
-        if (foe) {
-          if (f.cd <= 0) { f.cd = 1 + r() * 0.3; hurtDef(g, foe, st.dmg * (0.8 + r() * 0.4)); g.events.push('clash'); }
-          break;
-        }
-        const L = near(f, KEEP) - KEEP.r - st.r;
-        if (L > 2) {
-          const mv = st.speed * dt;
-          f.x += ((KEEP.x - f.x) / (L + KEEP.r + st.r)) * mv; f.y += ((KEEP.y - f.y) / (L + KEEP.r + st.r)) * mv;
-        } else if (f.cd <= 0) {
-          f.cd = 1.2;
-          g.keep -= st.dmg * (f.kind === 'ram' ? 1 : 0.5);
-          g.fx.push({ kind: 'dust', x: f.x, y: f.y - 6, t: 0, dur: 0.6 });
-          g.events.push('keepHit');
-        }
-        break;
-      }
-      case 'shoot': {
-        if (f.cd > 0) break;
-        if (f.kind === 'archer') {
-          // at the nearest defender on the wall within range
-          let tgt: Defender | null = null, bd = 300;
-          for (const d of g.defs) if (d.sec >= 0 && !d.path.length) { const dd = near(d, f); if (dd < bd) { bd = dd; tgt = d; } }
-          f.cd = 2 + r() * 0.6;
-          // out of arrows (or nothing to shoot at for long): they draw knives and go for the wall
-          if (++f.carry >= 18 || (!tgt && f.carry++ > 8)) { f.kind = 'raider'; f.state = 'march'; aim(g, f); break; }
-          if (tgt) {
-            const dur = bd / 480, id = tgt.id;
-            shoot(g, { kind: 'foeArrow', x0: f.x, y0: f.y, x1: tgt.x + (r() - 0.5) * 6, y1: tgt.y, t: 0, dur });
-            later(g, dur, () => { const d = g.defs.find((q) => q.id === id); if (d && r() < 0.8) hurtDef(g, d, st.dmg * COVER); });
-          }
-        } else {
-          // a catapult: at whichever stretch of wall in front of it has the most people on it
-          const opts = [-1, 0, 1].map((k) => secAt(f.x) + k).filter((s) => s >= 0 && s < SEC_N && !breached(g, s));
-          if (!opts.length) { f.cd = 3; break; }
-          opts.sort((a, b) => onWall(g, b).length - onWall(g, a).length);
-          const s = opts[0], tx = secX(s) + (r() - 0.5) * SEC_W * 0.7;
-          f.cd = 6.5 + r() * 1.5;
-          // a catapult has a dozen stones; then it is hauled away
-          if (++f.carry >= 12) { f.state = 'leave'; }
-          shoot(g, { kind: 'stone', x0: f.x, y0: f.y, x1: tx, y1: WALK_Y - 4, t: 0, dur: 1.8 });
-          later(g, 1.8, () => {
-            hurtSec(g, s, st.dmg);
-            for (const d of onWall(g, s)) if (Math.abs(d.x - tx) < 30) hurtDef(g, d, 22);
-          });
-          g.events.push('throw');
-        }
-        break;
-      }
-      case 'leave': {
-        f.y -= st.speed * dt;
-        if (f.y < -40) f.hp = 0;
-        break;
-      }
-      case 'bash': {
-        if (gateOpen(g)) { if (f.kind !== 'ram') f.state = 'through'; break; } // a ram stays in the gateway it broke
-        if (f.cd <= 0) {
-          f.cd = 2.2;
-          g.gate = Math.max(0, g.gate - st.dmg * (f.kind === 'ram' ? 1 : 0.25));
-          g.fx.push({ kind: 'dust', x: secX(3), y: BASE_Y + 4, t: 0, dur: 0.7 });
-          if (f.kind === 'ram' || g.gate <= 0) g.events.push(g.gate <= 0 ? 'gateDown' : 'ram');
-          if (g.gate <= 0) for (const o of g.foes) if (o.state === 'wait' || (o.state === 'march' && o.kind !== 'archer' && o.kind !== 'catapult' && o.kind !== 'ladder' && o.kind !== 'siege')) { o.state = 'march'; aim(g, o); }
-        }
-        break;
-      }
-      case 'docked': {
-        // the drawbridge is down: the crew come out onto the wall one by one
-        if (breached(g, f.sec)) break;
-        f.t -= dt;
-        if (f.t <= 0 && f.carry > 0) {
-          f.t = 1.4; f.carry--;
-          const o: Foe = { ...spawnLike(g, 'raider'), x: f.x + (r() - 0.5) * 16, y: WALL_FRONT, sec: f.sec };
-          g.foes.push(o);
-          onTop(g, o);
-        }
-        if (f.t <= 0 && f.carry <= 0) f.t = 99;
-        break;
-      }
-    }
-  }
-
-  // ---- the dead go
-  g.foes = g.foes.filter((f) => f.hp > 0);
-  for (const d of g.defs) if (d.hp <= 0 && d.sec >= 0) { d.sec = -2; }
-  g.defs = g.defs.filter((d) => d.hp > 0);
-  for (let s = 0; s < SEC_N; s++) restackIfGaps(g, s);
-
-  // ---- timers queued with later()
-  for (const p of pending.get(g) ?? []) p.t -= dt;
-  const due = (pending.get(g) ?? []).filter((p) => p.t <= 0);
-  pending.set(g, (pending.get(g) ?? []).filter((p) => p.t > 0));
-  for (const p of due) p.fn();
-
-  for (const s of g.shots) s.t += dt;
+  for (const s of g.shots) { s.t += dt; if (s.t >= s.dur && s.hit) { const h = s.hit; s.hit = null; h(); } }
   g.shots = g.shots.filter((s) => s.t < s.dur);
   ageFx(g, dt);
 
   if (g.keep <= 0) { g.keep = 0; g.phase = 'lost'; g.events.push('lost'); return; }
-  // the wave is over once nobody is left but empty siege towers and catapults out of stones
-  if (g.phase === 'wave' && !g.queue.length && g.foes.every((f) => (f.kind === 'siege' && f.state === 'docked' && f.carry <= 0) || (f.kind === 'ram' && gateOpen(g)) || f.state === 'leave')) {
-    for (const f of g.foes) if (FOE[f.kind].big) g.fx.push({ kind: 'smash', x: f.x, y: f.y, t: 0, dur: 1.5 });
-    g.foes = [];
+  if (g.phase === 'wave' && g.clock > 300 && !g.queue.length) {
+    const left = g.units.filter((u) => u.team === 1);
+    if (left.length < 25 && left.every((u) => !isInside(u.x, u.z) && u.lvl === 'ground')) {
+      for (const u of left) u.dead = true;
+      g.units = g.units.filter((u) => !u.dead);
+      g.companies = [];
+      for (const e of g.engines) e.state = 'leave';
+      g.fx.push({ kind: 'text', x: 0, y: 0, z: 0, t: 0, dur: 2.5, text: 'The last of them flee', color: '#f4cf6a' });
+    }
+  }
+  if (g.phase === 'wave' && !g.queue.length && !g.units.some((u) => u.team === 1) && g.engines.every((e) => e.state === 'docked' || e.state === 'leave')) {
     g.phase = 'build';
-    const bonus = 60 + g.wave * 15;
+    const bonus = 200 + g.wave * 40;
     g.gold += bonus;
-    g.ladders = [];
-    for (const s of g.secs) s.taken = 0;
-    g.fx.push({ kind: 'text', x: W / 2, y: 380, t: 0, dur: 2.5, text: `Wave ${g.wave} held  +${bonus} gold`, color: '#f4cf6a' });
+    g.engines = []; g.ladders = []; g.companies = [];
+    for (const u of g.units) { u.hp = u.max; u.burn = 0; }
+    g.fx.push({ kind: 'text', x: 0, y: 0, z: 0, t: 0, dur: 3, text: `Wave ${g.wave} held  +${bonus} gold`, color: '#f4cf6a' });
     g.events.push('won');
   }
 }
-
-function restackIfGaps(g: Game, s: number) {
-  const cap = SEC_CAP[SEC_KIND[s]];
-  const list = posted(g, s);
-  if (list.some((d, k) => !d.path.length && Math.abs(d.x - slotX(s, k, cap)) > 1)) restack(g, s);
-}
-
 function ageFx(g: Game, dt: number) {
   for (const f of g.fx) f.t += dt;
   g.fx = g.fx.filter((f) => f.t < f.dur);
 }
 
-function spawnLike(g: Game, kind: FoeKind): Foe {
-  const hp = Math.round(FOE[kind].hp * toughness(g.wave));
-  return { id: g.nextId++, kind, hp, max: hp, x: 0, y: 0, state: 'march', sec: -1, tx: 0, t: 0, cd: 1, burn: 0, ladder: -1, carry: 0, hit: 0 };
+function equipment(g: Game, dt: number) {
+  for (const s of g.segs) {
+    if (!s.equip || s.breached) continue;
+    s.fired += dt;
+    let crew = 0;
+    for (const sq of postedOn(g, s.id)) for (const u of sq.members) if (u.lvl === 'wall' && u.seg === s.id) crew++;
+    if (!crew) continue;
+    s.cd -= dt;
+    if (s.cd > 0) continue;
+    if (s.equip === 'oil') {
+      // whoever crowds the foot of the wall, its ladders or its gate
+      const bx = s.cx + s.nx * (s.wid / 2 + 2.5), bz = s.cz + s.nz * (s.wid / 2 + 2.5);
+      const under: Unit[] = [];
+      near(g, bx, bz, s.len / 2 + 2, (u) => {
+        if (u.team !== 1 || (u.lvl !== 'ground' && u.lvl !== 'climb')) return;
+        const across = (u.x - bx) * s.nx + (u.z - bz) * s.nz, along = (u.x - bx) * s.ux + (u.z - bz) * s.uz;
+        if (Math.abs(across) < 3.5 && Math.abs(along) < s.len / 2) under.push(u);
+      });
+      const ram = s.gate >= 0 ? g.engines.find((e) => e.kind === 'ram' && e.state === 'work' && Math.hypot(e.x - bx, e.z - bz) < 8) : undefined;
+      if (under.length >= 6 || ram) {
+        s.cd = 12; s.fired = 0;
+        for (const u of under) { hurt(g, u, 80); u.burn = 3; }
+        if (ram) hurtEngine(g, ram, 220);
+        g.fx.push({ kind: 'oil', x: bx, y: s.h, z: bz, t: 0, dur: 1.8, text: String(s.len) });
+        g.events.push('oil');
+      } else s.cd = 0.4;
+    } else if (s.equip === 'ballista') {
+      // engines first; else the thickest crowd of men in reach
+      let tx = 0, tz = 0, best: Engine | null = null, bd = 100;
+      for (const e of g.engines) if (e.state !== 'leave' || e.kind === 'trebuchet') { const d = Math.hypot(e.x - s.cx, e.z - s.cz); if (d < bd) { bd = d; best = e; } }
+      if (best) { tx = best.x; tz = best.z; }
+      else {
+        let most = 3;
+        for (const [k, b] of g.hash) {
+          let n = 0;
+          for (const u of b) if (u.team === 1 && u.lvl === 'ground') n++;
+          if (n <= most) continue;
+          const x = ((k & 1023) - 100 + 0.5) * HB, z = ((k >> 10) - 100 + 0.5) * HB;
+          const d = Math.hypot(x - s.cx, z - s.cz);
+          if (d > 85 || d < 8 || (x - s.cx) * s.nx + (z - s.cz) * s.nz < 0) continue;
+          most = n; tx = x; tz = z;
+        }
+        if (most === 3) { s.cd = 0.5; continue; }
+      }
+      s.cd = 4; s.fired = 0;
+      const ang = Math.atan2(tx - s.cx, tz - s.cz), sx = Math.sin(ang), cz = Math.cos(ang);
+      const reach = Math.hypot(tx - s.cx, tz - s.cz) + 25;
+      g.shots.push({ kind: 'ballista', x0: s.cx, y0: s.h + 1.5, z0: s.cz, x1: s.cx + sx * reach, y1: 0.3, z1: s.cz + cz * reach, t: 0, dur: reach / 90, hit: null });
+      near(g, s.cx + sx * reach / 2, s.cz + cz * reach / 2, reach / 2 + 2, (u) => {
+        if (u.team !== 1 || u.lvl !== 'ground') return;
+        const px = u.x - s.cx, pz = u.z - s.cz, along = px * sx + pz * cz, off = Math.abs(px * cz - pz * sx);
+        if (along > 4 && along < reach && off < 1.0) hurt(g, u, 100, 0.8);
+      });
+      if (best) hurtEngine(g, best, 170);
+      g.events.push('ballista');
+    } else s.cd = 1;
+  }
 }
 
-/** At the foot of the wall: climb if there's a way, else wait. */
-function arrive(g: Game, f: Foe) {
-  if (breached(g, f.sec) || (f.sec === 3 && gateOpen(g))) { f.state = 'through'; return; }
-  const l = g.ladders.find((q) => q.sec === f.sec && Math.abs(q.x - f.x) < 30);
-  if (l) { climbOn(g, f, l); return; }
-  const t = g.foes.find((o) => o.kind === 'siege' && o.state === 'docked' && o.sec === f.sec);
-  if (t) { f.x = t.x; f.state = 'climb'; f.t = 1.4; return; }
-  f.state = 'wait'; f.t = 0.5 + g.rnd(); f.y = BASE_Y + (g.rnd() - 0.5) * 14;
-}
-function climbOn(g: Game, f: Foe, l: Ladder) {
-  f.state = 'climb'; f.ladder = l.id; f.x = l.x; f.y = BASE_Y;
-  // one after another, not all at once
-  f.t = 2.6 + l.climbers * 1.1;
-  l.climbers++;
-}
-function onTop(g: Game, f: Foe) {
-  if (breached(g, f.sec)) { f.state = 'yard'; f.y = YARD_Y; return; }
-  f.state = 'wall'; f.y = WALK_Y + (g.rnd() - 0.5) * 8; f.t = 2.5; f.cd = 1.3; // a moment to find their feet
-  f.x = Math.max(f.sec * SEC_W + 8, Math.min((f.sec + 1) * SEC_W - 8, f.x));
-  g.events.push('onWall');
+// --- one soldier
+
+function step(g: Game, u: Unit, dt: number) {
+  const st = STATS[u.kind];
+  u.hit = Math.max(0, u.hit - dt);
+  u.swing = Math.max(0, u.swing - dt);
+  u.cd -= dt; u.think -= dt;
+  u.moving = false;
+  if (u.burn > 0) { u.burn -= dt; hurt(g, u, dt * 9); if (u.dead) return; }
+
+  // on a ladder or the stairs: carry on till the top (or bottom)
+  if (u.lvl === 'climb') {
+    const l = u.ladder;
+    if (!l) { u.lvl = 'ground'; u.y = 0; return; }
+    u.t += dt;
+    const k = Math.min(1, u.t / u.t0), h = g.segs[l.seg].h;
+    u.x = l.x + (l.tx - l.x) * k; u.z = l.z + (l.tz - l.z) * k; u.y = h * k; u.seg = l.seg;
+    u.moving = true;
+    if (k >= 1) { l.climbing = Math.max(0, l.climbing - 1); u.ladder = null; u.lvl = 'wall'; u.think = 0; u.path = []; g.events.push('onWall'); }
+    return;
+  }
+  if (u.lvl === 'stair') {
+    const p = u.stair as { k: 'up' | 'down'; x: number; z: number; seg?: number };
+    u.t += dt;
+    const k = Math.min(1, u.t / u.t0);
+    u.x = u.fx + (p.x - u.fx) * k; u.z = u.fz + (p.z - u.fz) * k;
+    const top = p.k === 'up' ? g.segs[p.seg!].h : 0;
+    u.y = u.fy + (top - u.fy) * k;
+    u.moving = true;
+    if (k >= 1) {
+      u.stair = null;
+      if (p.k === 'up') { u.lvl = 'wall'; u.seg = p.seg!; } else { u.lvl = 'ground'; u.seg = -1; u.y = 0; }
+      if (u.reroute && u.slot) { u.reroute = false; route(g, u, u.slot); }
+    }
+    return;
+  }
+
+  // a fight within reach comes first
+  if (u.think <= 0 || (u.tgt && u.tgt.dead)) {
+    u.think = 0.35 + g.rnd() * 0.3;
+    u.tgt = findFoe(g, u);
+  }
+  const t = u.tgt;
+  if (t && !t.dead) {
+    const d = Math.hypot(t.x - u.x, t.z - u.z), level = Math.abs(t.y - u.y) < 1.4;
+    if (st.range && !(level && d < 2.5) && !(u.team === 1 && u.shots > 36)) {
+      if (u.cd <= 0 && d <= rangeOf(g, u)) { u.cd = st.fire! * (0.85 + g.rnd() * 0.3); shoot(g, u, t, false); }
+      if (u.team === 1 || !u.path.length) return; // bows hold their ground while there's something to shoot
+    } else if (level && d < 1.6) {
+      if (u.cd <= 0) {
+        u.cd = st.rate * (0.85 + g.rnd() * 0.3); u.swing = 0.35;
+        hurt(g, t, st.melee * u.pow * (0.8 + g.rnd() * 0.4));
+        if (g.rnd() < 0.12) g.events.push('clash');
+      }
+      u.face = Math.atan2(t.x - u.x, t.z - u.z);
+      return;
+    } else if (level && d < chaseRange(u) && !(u.team === 0 && u.path.length)) {
+      moveToward(g, u, t.x, t.z, st.speed, dt);
+      return;
+    }
+  } else if (!st.range && u.team === 0 && u.lvl === 'ground' && g.engines.length) {
+    const e = g.engines.find((q) => q.state !== 'leave' && Math.hypot(q.x - u.x, q.z - u.z) < chaseRange(u) + 2);
+    if (e && !u.path.length) {
+      const d = Math.hypot(e.x - u.x, e.z - u.z);
+      if (d < 3.2) { if (u.cd <= 0) { u.cd = st.rate; u.swing = 0.35; hurtEngine(g, e, st.melee * u.pow); if (g.rnd() < 0.1) g.events.push('clash'); } u.face = Math.atan2(e.x - u.x, e.z - u.z); }
+      else moveToward(g, u, e.x, e.z, st.speed, dt);
+      return;
+    }
+  } else if (st.range && u.team === 0 && u.cd <= 0 && g.engines.length) {
+    // nobody to shoot: an engine will do
+    const R = rangeOf(g, u);
+    const e = g.engines.find((q) => q.state !== 'leave' && Math.hypot(q.x - u.x, q.z - u.z) < R);
+    if (e) { u.cd = st.fire! * (0.85 + g.rnd() * 0.3); shoot(g, u, e, true); }
+  }
+
+  if (u.team === 0) defender(g, u, dt);
+  else attacker(g, u, dt);
 }
 
-// small delayed effects (arrows landing, stones falling), kept beside the game rather than in it
-const pending = new WeakMap<Game, { t: number; fn: () => void }[]>();
-function later(g: Game, t: number, fn: () => void) {
-  const l = pending.get(g) ?? [];
-  l.push({ t, fn });
-  pending.set(g, l);
+const rangeOf = (g: Game, u: Unit) => (STATS[u.kind].range ?? 0) + (u.lvl === 'wall' ? Math.min(14, g.segs[u.seg].h * 1.3) : 0);
+const chaseRange = (u: Unit) => (u.lvl === 'wall' ? 9 : u.team === 0 ? (u.slot && u.slot.seg < 0 ? 14 : 4) : 9);
+
+function findFoe(g: Game, u: Unit): Unit | null {
+  let best: Unit | null = null, bv = Infinity;
+  if (STATS[u.kind].range && !(u.team === 1 && u.shots > 36)) {
+    const R = rangeOf(g, u);
+    near(g, u.x, u.z, R, (o) => {
+      if (o.team === u.team || o.lvl === 'stair') return;
+      if (u.lvl === 'ground' && o.lvl === 'ground' && isInside(u.x, u.z) !== isInside(o.x, o.z)) return;
+      const d = Math.hypot(o.x - u.x, o.z - u.z);
+      if (d > R) return;
+      let v = d + (o.id % 7) * 2; // a little spread so a whole company doesn't pick the same man
+      if (u.team === 0) { if (o.lvl === 'climb') v -= 30; if (o.lvl === 'wall') v -= 20; if (o.carry) v -= 4; }
+      else if (o.lvl !== 'wall') v += 25; // their bows aim at the battlements
+      if (Math.abs(o.y - u.y) < 1.4 && d < 2.5) v -= 100; // someone in my face
+      if (v < bv) { bv = v; best = o; }
+    });
+    return best;
+  }
+  const R = chaseRange(u);
+  near(g, u.x, u.z, R, (o) => {
+    if (o.team === u.team || Math.abs(o.y - u.y) > 1.4 || o.lvl === 'climb' || o.lvl === 'stair') return;
+    const d = Math.hypot(o.x - u.x, o.z - u.z);
+    if (d < R && d < bv) { bv = d; best = o; }
+  });
+  return best;
 }
+
+/** Walk towards a point: straight along a wall walk; on the ground straight if the way is clear, else by a flow field. */
+function moveToward(g: Game, u: Unit, x: number, z: number, speed: number, dt: number): boolean {
+  const dx = x - u.x, dz = z - u.z, L = Math.hypot(dx, dz);
+  if (L < 0.08) return true;
+  const mv = Math.min(L, speed * dt);
+  u.face = Math.atan2(dx, dz); u.moving = true;
+  if (u.lvl === 'wall') {
+    u.x += (dx / L) * mv; u.z += (dz / L) * mv;
+    const s = g.segs[u.seg];
+    if (!inSeg(s, u.x, u.z)) { const n = s.links.find((k) => inSeg(g.segs[k], u.x, u.z) && !g.segs[k].breached); if (n !== undefined) u.seg = n; }
+    u.y = g.segs[u.seg].h;
+    return L <= mv;
+  }
+  let vx = dx / L, vz = dz / L;
+  const look = Math.min(L, 1.5);
+  if (!walkableFor(g, u.x + vx * look, u.z + vz * look, u.team) || (L > 3 && !walkableFor(g, u.x + vx * Math.min(L, 5), u.z + vz * Math.min(L, 5), u.team))) {
+    const h = downhill(pointField(g, u.team, x, z), u.x, u.z);
+    if (h) { vx = h.dx; vz = h.dz; }
+  }
+  walk(g, u, vx, vz, mv);
+  return L <= mv;
+}
+function inSeg(s: Seg, x: number, z: number) {
+  const px = x - s.cx, pz = z - s.cz, a = px * s.ux + pz * s.uz, b = px * -s.uz + pz * s.ux;
+  return Math.abs(a) <= s.len / 2 + 0.4 && Math.abs(b) <= s.wid / 2 + 0.4;
+}
+/** A step on the ground, shouldering past friends and never into a wall. */
+function walk(g: Game, u: Unit, vx: number, vz: number, dist: number) {
+  let sx = 0, sz = 0;
+  near(g, u.x, u.z, 1, (o) => {
+    if (o === u || o.lvl !== 'ground') return;
+    const ox = u.x - o.x, oz = u.z - o.z, d = Math.hypot(ox, oz);
+    if (d < 0.8 && d > 0.001) { sx += (ox / d) * (0.8 - d); sz += (oz / d) * (0.8 - d); }
+  });
+  vx += sx * 2; vz += sz * 2;
+  const L = Math.hypot(vx, vz) || 1;
+  vx /= L; vz /= L;
+  const nx = u.x + vx * dist, nz = u.z + vz * dist;
+  if (walkableFor(g, nx, nz, u.team)) { u.x = nx; u.z = nz; }
+  else if (walkableFor(g, nx, u.z, u.team)) u.x = nx;
+  else if (walkableFor(g, u.x, nz, u.team)) u.z = nz;
+  u.moving = true;
+}
+function followField(g: Game, u: Unit, f: Int32Array | null, speed: number, dt: number) {
+  const h = downhill(f, u.x, u.z);
+  if (!h) return null;
+  u.face = Math.atan2(h.dx, h.dz);
+  walk(g, u, h.dx, h.dz, speed * dt);
+  return h;
+}
+
+function defender(g: Game, u: Unit, dt: number) {
+  const st = STATS[u.kind];
+  if (u.path.length) {
+    const p = u.path[0];
+    if (p.k === 'up' || p.k === 'down') {
+      if ((p.k === 'up') !== (u.lvl === 'ground')) { u.path = []; return; }
+      u.path.shift(); u.stair = p;
+      u.lvl = 'stair'; u.t = 0; u.t0 = p.k === 'up' ? g.segs[p.seg].h * 0.3 + 1 : 2.4; u.fx = u.x; u.fz = u.z; u.fy = u.y;
+      return;
+    }
+    if ((p.k === 'wall') !== (u.lvl === 'wall')) { u.path = []; return; }
+    const speed = u.lvl === 'wall' ? st.speed * 0.85 : st.speed;
+    if (moveToward(g, u, p.x, p.z, speed, dt) || (p.k === 'ground' && Math.hypot(p.x - u.x, p.z - u.z) < 0.5)) u.path.shift();
+    return;
+  }
+  if (!u.slot) return;
+  // at the post, or drifting back to it after a scuffle
+  const d = Math.hypot(u.slot.x - u.x, u.slot.z - u.z);
+  if (u.slot.seg >= 0 && u.lvl === 'ground') { route(g, u, u.slot); return; }
+  if (u.slot.seg < 0 && u.lvl === 'wall') { route(g, u, u.slot); return; }
+  if (d > 0.15) {
+    if (u.lvl === 'wall' && (d > 6 || !sameNet(g, u.seg, u.slot.seg))) { route(g, u, u.slot); return; }
+    moveToward(g, u, u.slot.x, u.slot.z, st.speed * 0.7, dt);
+  } else if (u.lvl === 'wall') { const s = g.segs[u.seg]; u.face = Math.atan2(s.nx, s.nz); }
+  else u.face = Math.PI;
+}
+
+function attacker(g: Game, u: Unit, dt: number) {
+  const st = STATS[u.kind];
+  // on the wall with nobody to fight: along to the nearest stairs and down into the bailey
+  if (u.lvl === 'wall') {
+    if (!u.path.length) {
+      const stairs = stairsOf(g, u.seg).filter((q) => wallPath(g, u.seg, q.id));
+      const sd = stairs.sort((a, b) => Math.hypot(a.cx - u.x, a.cz - u.z) - Math.hypot(b.cx - u.x, b.cz - u.z))[0];
+      if (!sd) return;
+      const p = wallPath(g, u.seg, sd.id)!;
+      for (let i = 1; i < p.length; i++) u.path.push({ k: 'wall', x: g.segs[p[i]].cx, z: g.segs[p[i]].cz, seg: p[i] });
+      u.path.push({ k: 'down', x: sd.stair!.x, z: sd.stair!.z });
+    }
+    const p = u.path[0];
+    if (p.k === 'down') { u.path.shift(); u.stair = p; u.lvl = 'stair'; u.t = 0; u.t0 = 2.2; u.fx = u.x; u.fz = u.z; u.fy = u.y; return; }
+    if (moveToward(g, u, p.x, p.z, st.speed * 0.85, dt)) u.path.shift();
+    return;
+  }
+  const co = g.companies.find((c) => c.id === u.sq);
+  if (!co || co.aim === 'gate' || isInside(u.x, u.z)) { toKeep(g, u, dt); return; }
+  if (co.aim === 'shoot') {
+    // stand off and shoot; out of arrows, join the assault
+    if (u.shots > 36) { toKeep(g, u, dt); return; }
+    const k = co.members.indexOf(u), fx = co.x + ((k % 10) - 4.5) * 1.4, fz = co.z - Math.floor(k / 10) * 1.6;
+    if (Math.hypot(fx - u.x, fz - u.z) > 0.6) moveToward(g, u, fx, fz, st.speed, dt);
+    else if (!u.tgt) {
+      co.quiet += dt / co.members.length;
+      if (co.quiet > 5) { co.quiet = 0; const s = g.segs[co.seg]; co.x -= s.nx * 5; co.z -= s.nz * 5; }
+    } else u.face = Math.atan2(g.segs[co.seg].cx - u.x, g.segs[co.seg].cz - u.z);
+    return;
+  }
+  // a ladder company
+  const s = g.segs[co.seg];
+  const ls = g.ladders.filter((l) => l.seg === co.seg);
+  if (s.breached) { co.aim = 'gate'; return; }
+  if (!ls.length && !co.members.some((m) => m.carry)) {
+    // our ladders are gone: try another close by, else make for the gate
+    const alt = g.ladders.filter((l) => Math.hypot(l.x - u.x, l.z - u.z) < 45).sort((a, b) => Math.hypot(a.x - u.x, a.z - u.z) - Math.hypot(b.x - u.x, b.z - u.z))[0];
+    if (alt) co.seg = alt.seg; else co.aim = 'gate';
+    return;
+  }
+  if (u.carry) {
+    // carry it to its spot along the wall, and set it up
+    const carriers = co.members.filter((m) => m.carry), k = carriers.indexOf(u);
+    const a = ((k + 0.5) / carriers.length - 0.5) * Math.max(0, s.len - 5) + ((co.id * 7) % 5 - 2) * 0.6;
+    const fx = s.cx + s.ux * a + s.nx * (s.wid / 2 + 3), fz = s.cz + s.uz * a + s.nz * (s.wid / 2 + 3);
+    if (Math.hypot(fx - u.x, fz - u.z) > 0.7) { u.t = 0; moveToward(g, u, fx, fz, st.speed * 0.8, dt); return; }
+    u.t += dt; u.face = Math.atan2(-s.nx, -s.nz);
+    if (u.t > 2) {
+      u.carry = false; u.t = 0;
+      g.ladders.push({ id: g.nextId++, seg: s.id, x: fx, z: fz, tx: s.cx + s.ux * a + s.nx * 0.4, tz: s.cz + s.uz * a + s.nz * 0.4, push: 0, climbing: 0, last: 0, siege: null });
+      g.events.push('ladderUp');
+    }
+    return;
+  }
+  if (!ls.length) {
+    // waiting for the ladders: hang back short of the wall
+    const k = co.members.indexOf(u);
+    const wx = s.cx + s.nx * 13 + s.ux * ((k % 12) - 6) * 1.2, wz = s.cz + s.nz * 13 + s.uz * ((k % 12) - 6) * 1.2 + s.nz * Math.floor(k / 12) * 1.3;
+    if (Math.hypot(wx - u.x, wz - u.z) > 1) moveToward(g, u, wx, wz, st.speed, dt);
+    return;
+  }
+  // up the nearest ladder in turn
+  const l = ls.reduce((a, b) => (Math.hypot(a.x - u.x, a.z - u.z) + a.climbing * 3 < Math.hypot(b.x - u.x, b.z - u.z) + b.climbing * 3 ? a : b));
+  const d = Math.hypot(l.x - u.x, l.z - u.z);
+  if (d > 1.3) { moveToward(g, u, l.x, l.z, st.speed, dt); return; }
+  if (g.clock - l.last > (l.siege ? 0.45 : 1.1) && l.climbing < 4) {
+    l.last = g.clock; l.climbing++;
+    u.lvl = 'climb'; u.ladder = l; u.t = 0; u.t0 = l.siege ? 1.4 : 3 + g.segs[l.seg].h * 0.2;
+  }
+}
+/** Inside the outer ring, or the barbican? */
+export const isInside = (x: number, z: number) => (x > -54.5 && x < 54.5 && z > 1.5 && z < 44.5) || (x > -5.3 && x < 5.3 && z > -10 && z < -4.5);
+
+function toKeep(g: Game, u: Unit, dt: number) {
+  const st = STATS[u.kind];
+  const kd = Math.max(Math.abs(u.x - KEEP.x) - KEEP.half, Math.abs(u.z - KEEP.z) - KEEP.half);
+  if (kd < 1.4) {
+    // at the keep: hack at it
+    if (u.cd <= 0) { u.cd = st.rate; u.swing = 0.35; g.keep -= st.melee * 0.2; if (g.rnd() < 0.05) g.events.push('keepHit'); }
+    u.face = Math.atan2(KEEP.x - u.x, KEEP.z - u.z);
+    return;
+  }
+  const f = keepField(g);
+  if (!f) { walk(g, u, KEEP.x - u.x, KEEP.z - u.z, st.speed * dt); return; }
+  const h = downhill(f, u.x, u.z);
+  if (!h) return;
+  if (g.grid[h.next] === GATE && !walkable(g, h.next, 1)) {
+    // a shut gate in the way: batter it
+    const gt = g.gates[g.gateOf[h.next]];
+    if (u.cd <= 0) { u.cd = st.rate * 1.3; u.swing = 0.35; gt.hp -= st.melee * 0.05; if (gt.hp <= 0) gateDown(g, gt); }
+    u.face = Math.atan2(h.dx, h.dz);
+    return;
+  }
+  followField(g, u, f, st.speed, dt);
+}
+function gateDown(g: Game, gt: Gate) {
+  if (gt.hp < 0) gt.hp = 0;
+  g.fields.clear();
+  g.fx.push({ kind: 'smash', x: gt.x, y: 2, z: gt.z, t: 0, dur: 1.6 });
+  g.fx.push({ kind: 'text', x: 0, y: 0, z: 0, t: 0, dur: 2.5, text: `They're through ${gt.name}!`, color: '#ff8a6a' });
+  g.events.push('gateDown');
+}
+
+// --- engines
+
+function stepEngine(g: Game, e: Engine, dt: number) {
+  e.hit = Math.max(0, e.hit - dt);
+  e.cd -= dt;
+  const r = g.rnd;
+  const moveTo = (x: number, z: number, speed: number) => {
+    const d = Math.hypot(x - e.x, z - e.z);
+    if (d < 0.8) return true;
+    let vx = (x - e.x) / d, vz = (z - e.z) / d;
+    if (!walkableFor(g, e.x + vx * 3, e.z + vz * 3, 1)) { const h = downhill(pointField(g, 1, x, z), e.x, e.z); if (h) { vx = h.dx; vz = h.dz; } }
+    e.x += vx * speed * dt; e.z += vz * speed * dt; e.face = Math.atan2(vx, vz);
+    return false;
+  };
+  if (e.state === 'leave') {
+    if (e.kind !== 'trebuchet') { e.z -= 2 * dt; e.face = Math.PI; }
+    if (e.z < SPAWN_Z - 5) e.dead = true;
+    return;
+  }
+  if (e.kind === 'trebuchet') {
+    if (e.state === 'move') { if (moveTo(e.gx, e.gz, 1.5)) { e.state = 'work'; e.cd = 4; } return; }
+    if (e.cd > 0) return;
+    // at a stretch of wall that faces it: the most crowded of the nearer ones
+    const opts = g.segs.filter((s) => s.kind === 'wall' && !s.breached && s.ring !== 'inner' && Math.hypot(s.cx - e.x, s.cz - e.z) < 130 && (s.cx - e.x) * s.nx + (s.cz - e.z) * s.nz < 0);
+    if (!opts.length || e.ammo <= 0) { e.state = 'leave'; return; }
+    const score = (s: Seg) => postedOn(g, s.id).reduce((a, q) => a + q.members.length, 0) * 2 - Math.hypot(s.cx - e.x, s.cz - e.z) * 0.5 + (s.hp < s.max ? 10 : 0);
+    const pick = opts.sort((a, b) => score(b) - score(a))[r() < 0.7 ? 0 : Math.floor(r() * opts.length)];
+    const a = (r() - 0.5) * pick.len * 0.8, tx = pick.cx + pick.ux * a + (r() - 0.5) * 2, tz = pick.cz + pick.uz * a + (r() - 0.5) * 2;
+    e.cd = 9 + r() * 3; e.face = Math.atan2(tx - e.x, tz - e.z); e.ammo--;
+    g.shots.push({
+      kind: 'stone', x0: e.x, y0: 7, z0: e.z, x1: tx, y1: pick.h * 0.8, z1: tz, t: 0, dur: 3.4,
+      hit: () => {
+        hurtSeg(g, pick, 75);
+        g.fx.push({ kind: 'dust', x: tx, y: pick.h * 0.8, z: tz, t: 0, dur: 1.3 });
+        near(g, tx, tz, 2.5, (u) => { if (u.team === 0 && u.lvl === 'wall') hurt(g, u, 40); });
+        g.events.push('crash');
+      },
+    });
+    g.events.push('throw');
+    return;
+  }
+  if (e.kind === 'siege') {
+    if (e.state === 'move') {
+      const s = g.segs[e.seg];
+      if (s.breached) { e.state = 'leave'; return; }
+      if (moveTo(e.gx, e.gz, 1.3)) {
+        e.state = 'docked'; e.cd = 1.5; e.face = Math.atan2(-s.nx, -s.nz);
+        const a = (e.x - s.cx) * s.ux + (e.z - s.cz) * s.uz;
+        g.ladders.push({ id: g.nextId++, seg: s.id, x: e.x, z: e.z, tx: s.cx + s.ux * a, tz: s.cz + s.uz * a, push: 0, climbing: 0, last: 0, siege: e });
+        g.events.push('dock');
+      }
+      return;
+    }
+    if (e.state === 'docked' && e.carry > 0 && e.cd <= 0) {
+      // men pour over the drawbridge onto the wall
+      const s = g.segs[e.seg];
+      if (s.breached) { e.carry = 0; return; }
+      e.cd = 0.6; e.carry--;
+      const a = (e.x - s.cx) * s.ux + (e.z - s.cz) * s.uz;
+      let co = g.companies.find((c) => c.id === -e.id);
+      if (!co) { co = { id: -e.id, kind: 'foot', aim: 'gate', seg: s.id, x: 0, z: 0, members: [], quiet: 0 }; g.companies.push(co); }
+      const u = makeUnit(g, 1, 'foot', s.cx + s.ux * (a + (r() - 0.5) * 2), s.cz + s.uz * (a + (r() - 0.5) * 2), co.id);
+      u.lvl = 'wall'; u.seg = s.id; u.y = s.h;
+      co.members.push(u);
+    }
+    return;
+  }
+  // a ram: down the attackers' way to the keep, stopping to batter each gate
+  if (!g.queue.length && !g.units.some((u) => u.team === 1)) { e.state = 'leave'; return; }
+  const f = keepField(g), h = downhill(f, e.x, e.z);
+  if (!h) return;
+  let gi = -1;
+  for (const k of [1, 2, 3]) { const c = cellOf(e.x + h.dx * k, e.z + h.dz * k); if (c >= 0 && g.grid[c] === GATE && g.gates[g.gateOf[c]].hp > 0) { gi = g.gateOf[c]; break; } }
+  if (gi >= 0) {
+    e.state = 'work'; e.face = Math.atan2(h.dx, h.dz);
+    if (e.cd <= 0) {
+      e.cd = 2.6;
+      const gt = g.gates[gi];
+      gt.hp -= 40;
+      g.fx.push({ kind: 'dust', x: e.x + h.dx * 3, y: 2, z: e.z + h.dz * 3, t: 0, dur: 0.8 });
+      g.events.push('ram');
+      if (gt.hp <= 0) gateDown(g, gt);
+    }
+    return;
+  }
+  const kd = Math.max(Math.abs(e.x - KEEP.x) - KEEP.half, Math.abs(e.z - KEEP.z) - KEEP.half);
+  if (kd < 3.5) { e.state = 'work'; if (e.cd <= 0) { e.cd = 2.4; g.keep -= 60; g.events.push('ram'); } return; }
+  e.state = 'move';
+  e.x += h.dx * 1.8 * dt; e.z += h.dz * 1.8 * dt; e.face = Math.atan2(h.dx, h.dz);
+}
+
+// ================================================================ for the page
+
+export const segAt = (g: Game, x: number, z: number) => g.segs.find((s) => inSeg(s, x, z));
+export const squadOf = (g: Game, u: Unit) => (u.team === 0 ? g.squads.find((s) => s.id === u.sq) ?? null : null);
+export function walkableFor(g: Game, x: number, z: number, team: number) { const c = cellOf(x, z); return c >= 0 && walkable(g, c, team); }

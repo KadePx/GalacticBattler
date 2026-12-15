@@ -364,3 +364,113 @@ export function cauldronModel(): THREE.Group {
 export function brazierModel(): THREE.Group {
   return bake([cyl(0.35, 0.2, 0.4, 0, 0.9, 0, 0x2f2b28, 6), cyl(0.06, 0.06, 0.8, 0, 0.4, 0, COL.iron, 4)]);
 }
+
+// ---------------------------------------------------------------- the armies: one vertex-coloured geometry per kind, for instancing
+
+/** Merge coloured parts into one geometry with a colour per vertex. */
+export function bakeGeo(parts: Part[]): THREE.BufferGeometry {
+  const c = new THREE.Color();
+  const list = parts.map((p) => {
+    const g = p.geo.index ? p.geo.toNonIndexed() : p.geo;
+    g.deleteAttribute('uv');
+    c.setHex(p.color);
+    const n = g.attributes.position.count, cols = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    return g;
+  });
+  const out = mergeGeometries(list)!;
+  out.computeVertexNormals();
+  return out;
+}
+function body(tunic: number, trim: number, legs = 0x4a3b2c): Part[] {
+  return [
+    box(0.28, 0.75, 0.3, -0.17, 0.38, 0, legs), box(0.28, 0.75, 0.3, 0.17, 0.38, 0, legs),
+    box(0.78, 0.85, 0.48, 0, 1.15, 0, tunic), box(0.8, 0.16, 0.5, 0, 0.82, 0, trim),
+    box(0.22, 0.7, 0.24, -0.5, 1.2, 0.02, tunic), box(0.22, 0.7, 0.24, 0.5, 1.2, 0.02, tunic),
+    box(0.46, 0.46, 0.46, 0, 1.85, 0, COL.skin),
+  ];
+}
+const bowPart = (r = 0.62): Part => {
+  const g = new THREE.TorusGeometry(r, 0.05, 4, 10, Math.PI);
+  g.rotateZ(-Math.PI / 2); g.rotateY(Math.PI / 2); g.translate(0.55, 1.3, 0.25);
+  return { geo: g, color: COL.woodDark };
+};
+const scaled = (parts: Part[], s: number) => { for (const p of parts) p.geo.scale(s, s, s); return parts; };
+export type SoldierKind = 'archer' | 'xbow' | 'spear' | 'sword' | 'levy' | 'foot' | 'bow' | 'knight' | 'carrier';
+export function soldierGeo(kind: SoldierKind): THREE.BufferGeometry {
+  switch (kind) {
+    case 'archer': return bakeGeo([...body(COL.archer, 0x3a2a1a), ...hood(0x3e6e36), bowPart(), box(0.2, 0.7, 0.2, -0.2, 1.3, -0.33, COL.leather)]);
+    case 'xbow': return bakeGeo([...body(0x50647e, 0x2e3a4a), box(0.5, 0.2, 0.5, 0, 2.12, 0, COL.steel), box(0.12, 0.14, 1.0, 0.35, 1.35, 0.45, COL.woodDark), box(0.9, 0.08, 0.1, 0.35, 1.38, 0.85, COL.iron)]);
+    case 'spear': return bakeGeo([...body(COL.ours, COL.oursLight), ...helm(),
+      cyl(0.04, 0.04, 3.0, 0.55, 1.5, 0.2, COL.woodDark, 4), cone(0.1, 0.35, 0.55, 3.15, 0.2, COL.steel, 4),
+      box(0.12, 0.85, 0.62, -0.62, 1.2, 0.1, COL.oursLight), box(0.13, 0.3, 0.3, -0.63, 1.2, 0.1, COL.gold)]);
+    case 'sword': return bakeGeo(scaled([...body(COL.steel, COL.ours, 0x6d7175), box(0.82, 0.6, 0.5, 0, 1.2, 0.02, COL.ours), box(0.54, 0.5, 0.54, 0, 1.95, 0, COL.steel), box(0.4, 0.06, 0.04, 0, 1.95, 0.27, 0x2a2420),
+      box(0.08, 1.1, 0.08, 0.55, 1.5, 0.45, COL.steel, 0, 0.6), box(0.12, 0.9, 0.7, -0.62, 1.2, 0.12, COL.ours), box(0.13, 0.35, 0.35, -0.63, 1.25, 0.12, COL.gold)], 1.08));
+    case 'levy': return bakeGeo([...body(0x9a4a2c, 0x4a2a1a), box(0.5, 0.14, 0.5, 0, 2.12, 0, COL.leather), cyl(0.05, 0.05, 1.1, 0.55, 1.3, 0.2, COL.woodDark, 4, Math.PI / 2.6), box(0.1, 0.3, 0.3, 0.55, 1.6, 0.6, COL.iron)]);
+    case 'carrier': return bakeGeo([...body(0x9a4a2c, 0x4a2a1a), box(0.5, 0.14, 0.5, 0, 2.12, 0, COL.leather),
+      box(0.08, 0.08, 6.0, -0.62, 2.05, 0.4, COL.wood), box(0.08, 0.08, 6.0, 0.12, 2.05, 0.4, COL.wood), ...[-2.4, -1.5, -0.6, 0.3, 1.2, 2.1, 3.0].map((z) => box(0.8, 0.06, 0.08, -0.25, 2.05, 0.4 + z, COL.wood))]);
+    case 'foot': return bakeGeo([...body(COL.foe, COL.foeDark), ...helm(0x8c9095), cyl(0.04, 0.04, 2.6, 0.55, 1.4, 0.2, COL.woodDark, 4), cone(0.09, 0.3, 0.55, 2.8, 0.2, COL.steel, 4), cyl(0.42, 0.42, 0.1, -0.6, 1.2, 0.05, COL.foeDark, 8, 0, Math.PI / 2)]);
+    case 'bow': return bakeGeo([...body(COL.foeArcher, 0x3a2a1a), ...hood(0x6e3a1e), bowPart(0.55)]);
+    case 'knight': return bakeGeo(scaled([...body(0x55585c, COL.foe, 0x3d3f42), box(0.82, 0.62, 0.5, 0, 1.2, 0.02, COL.foe), box(0.56, 0.56, 0.56, 0, 1.97, 0, 0x55585c), box(0.06, 0.4, 0.4, 0, 2.35, 0, COL.foe),
+      box(0.1, 1.3, 0.1, 0.58, 1.6, 0.45, COL.steel, 0, 0.5), box(0.12, 0.95, 0.75, -0.62, 1.2, 0.12, COL.foeDark)], 1.18));
+  }
+}
+/** Someone lying where they fell (local up is +y, laid along x). */
+export function corpseGeo(): THREE.BufferGeometry {
+  const parts = [box(1.5, 0.35, 0.55, 0, 0.18, 0, 0xffffff), box(0.42, 0.4, 0.42, 0.95, 0.2, 0, COL.skin), box(0.7, 0.25, 0.25, -0.2, 0.13, 0.45, 0xffffff)];
+  return bakeGeo(parts);
+}
+export function ringGeo(): THREE.BufferGeometry { return new THREE.RingGeometry(0.55, 0.75, 14).rotateX(-Math.PI / 2); }
+
+export function trebuchetModel(): { root: THREE.Group; arm: THREE.Group } {
+  const p: Part[] = [];
+  p.push(box(4.4, 0.45, 6.4, 0, 0.6, 0, COL.woodDark));
+  for (const x of [-1.6, 1.6]) {
+    p.push(box(0.4, 7.2, 0.4, x, 4.0, -0.8, COL.wood, 0, 0.2));
+    p.push(box(0.4, 7.2, 0.4, x, 4.0, 0.8, COL.wood, 0, -0.2));
+  }
+  p.push(box(3.6, 0.35, 0.35, 0, 7.3, 0, COL.woodDark));
+  for (const x of [-2, 2]) for (const z of [-2.6, 2.6]) p.push(cyl(0.6, 0.6, 0.3, x, 0.6, z, COL.woodDark, 8, 0, Math.PI / 2));
+  const root = bake(p);
+  // the arm pivots at the axle: the long end (sling) towards +z, the counterweight hanging behind
+  const arm = bake([box(0.3, 0.3, 11, 0, 0, 2.6, COL.wood), box(1.6, 1.6, 1.6, 0, -1.2, -2.6, 0x55585c), box(0.7, 0.3, 0.7, 0, 0.1, 8.0, COL.leather)]);
+  arm.position.set(0, 7.3, 0);
+  root.add(arm);
+  root.scale.setScalar(1.1);
+  return { root, arm };
+}
+
+// ---------------------------------------------------------------- the life of the baileys
+
+export function house(w: number, d: number, roof = COL.roof): THREE.Group {
+  const h = 2.6;
+  const p: Part[] = [box(w, h, d, 0, h / 2, 0, 0xcbb994)];
+  for (const x of [-w / 2 + 0.15, w / 2 - 0.15]) p.push(box(0.25, h, d + 0.05, x, h / 2, 0, COL.woodDark));
+  p.push(box(w + 0.05, 0.25, d + 0.05, 0, h * 0.55, 0, COL.woodDark));
+  const r = new THREE.CylinderGeometry(0.01, d * 0.78, w + 0.6, 3);
+  r.rotateZ(Math.PI / 2); r.scale(1, 0.75, 1); r.translate(0, h + d * 0.3, 0);
+  p.push({ geo: r, color: roof });
+  p.push(box(0.9, 1.7, 0.1, 0, 0.85, d / 2 + 0.03, COL.wood));
+  return bake(p);
+}
+export function well(): THREE.Group {
+  return bake([cyl(1.0, 1.1, 0.9, 0, 0.45, 0, COL.stoneDark, 10), cyl(0.85, 0.85, 0.05, 0, 0.88, 0, 0x2b4a5a, 10),
+    box(0.15, 2.0, 0.15, -0.9, 1.4, 0, COL.woodDark), box(0.15, 2.0, 0.15, 0.9, 1.4, 0, COL.woodDark), cone(1.4, 0.9, 0, 2.7, 0, COL.roof, 4)]);
+}
+export function hay(): THREE.Group { return bake([cyl(0.7, 0.8, 1.0, 0, 0.5, 0, 0xd8b45a, 8), cone(0.75, 0.5, 0, 1.25, 0, 0xc9a44c, 8, 0)]); }
+export function stall(color: number): THREE.Group {
+  return bake([box(2.4, 0.9, 1.2, 0, 0.45, 0, COL.wood), ...[-1.1, 1.1].map((x) => box(0.1, 2.2, 0.1, x, 1.1, -0.5, COL.woodDark)), box(2.7, 0.08, 1.6, 0, 2.2, -0.1, color, 0, 0.25)]);
+}
+export function chapel(): THREE.Group {
+  const p: Part[] = [box(5, 5, 9, 0, 2.5, 0, 0xd0c4aa)];
+  const r = new THREE.CylinderGeometry(0.01, 3.6, 9.4, 3);
+  r.rotateX(Math.PI / 2); r.scale(1, 0.9, 1); r.translate(0, 6.2, 0);
+  p.push({ geo: r, color: 0x6d5f55 });
+  p.push(box(2.4, 8, 2.4, 0, 4, -4.4, 0xc9bfaa), cone(1.9, 3, 0, 9.5, -4.4, 0x6d5f55, 4));
+  p.push(box(1.2, 2.2, 0.1, 0, 1.1, -5.62, COL.woodDark));
+  return bake(p);
+}
+export function banner(color: number): THREE.Group {
+  return bake([cyl(0.06, 0.06, 4, 0, 2, 0, COL.woodDark), box(0.05, 1.3, 1.9, 0, 3.2, 0.95, color)]);
+}
