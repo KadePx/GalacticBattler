@@ -1,8 +1,9 @@
 // Rampart: the page. A 3D view of the siege with RTS controls; the rules live in sim.ts.
 // World: metres; x across, z towards the river behind the castle, the army comes from -z.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  BARRACKS, type DefKind, EQUIP, KEEP, MAX_SQUADS, MAX_VET, PASSAGE, RIVER_Z, SQUAD, STATS,
+  BARRACKS, type DefKind, EQUIP, INNER, KEEP, MAX_SQUADS, MAX_VET, OUTER, PASSAGE, RIVER_Z, SQUAD, STATS, inInner, isInside,
   buy, drill, drillCost, gateCost, hire, keepCost, newGame, orderSquad, postedOn, refill, refillCost, repair, repairCost, repairGate, repairKeep, startWave, tick, disband,
   type Engine, type Equip, type Fx, type Game, type Ladder, type Seg, type Shot, type Squad, type Unit,
 } from './sim';
@@ -28,13 +29,13 @@ const oc = overlay.getContext('2d')!;
 const SKY = 0xc9b99a;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 200, 480);
-const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 900);
+scene.fog = new THREE.Fog(SKY, 300, 750);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 1400);
 scene.add(new THREE.HemisphereLight(0xe9e2cf, 0x5a4b38, 1.5));
 const sun = new THREE.DirectionalLight(0xffd9a8, 2.6);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -75, right: 75, top: 75, bottom: -75, near: 1, far: 300 });
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 400 });
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.05;
 scene.add(sun, sun.target);
@@ -53,32 +54,54 @@ resize();
 // ---------------------------------------------------------------- the land (built once)
 
 const rnd = (() => { let a = 12345; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
-const add = <T extends THREE.Object3D>(o: T, x: number, z: number, ry = 0, y = 0): T => { o.position.set(x, y, z); o.rotation.y = ry; scene.add(o); return o; };
+let into: THREE.Object3D = scene;
+const add = <T extends THREE.Object3D>(o: T, x: number, z: number, ry = 0, y = 0): T => { o.position.set(x, y, z); o.rotation.y = ry; into.add(o); return o; };
+/** Bake a group of static things into one mesh per material, so thousands of trees cost a few draw calls. */
+function mergeStatic(grp: THREE.Group) {
+  grp.updateMatrixWorld(true);
+  const by = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  grp.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    let geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
+    geo = geo.applyMatrix4(m.matrixWorld);
+    const mat = m.material as THREE.Material;
+    if (!by.has(mat)) by.set(mat, []);
+    by.get(mat)!.push(geo);
+  });
+  for (const [mat, list] of by) {
+    const mesh = new THREE.Mesh(mergeGeometries(list), mat);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
+}
 {
-  const ground = new THREE.PlaneGeometry(900, 900, 150, 150);
+  const ground = new THREE.PlaneGeometry(1300, 1300, 200, 200);
   ground.rotateX(-Math.PI / 2);
   const cols: number[] = [], c = new THREE.Color(), a = new THREE.Color(M.COL.grass), b = new THREE.Color(M.COL.grassDark), mud = new THREE.Color(0x7d6a4e);
   const pos = ground.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     c.copy(a).lerp(b, rnd() * 0.8);
-    if (z < 0 && z > -110 && Math.abs(x) < 95) c.lerp(mud, 0.18 + rnd() * 0.25); // the field, trampled
+    if (z < 0 && z > -165 && Math.abs(x) < 150) c.lerp(mud, 0.18 + rnd() * 0.25); // the field, trampled
     cols.push(c.r, c.g, c.b);
-    const far = Math.abs(x) > 110 || z < -140 || z > RIVER_Z + 40;
-    pos.setY(i, far ? rnd() * 1.5 + Math.max(0, Math.abs(x) - 140) * 0.08 : z > RIVER_Z - 1 && z < RIVER_Z + 26 ? -1.2 : 0);
+    const far = Math.abs(x) > 165 || z < -200 || z > RIVER_Z + 40;
+    pos.setY(i, far ? rnd() * 1.5 + Math.max(0, Math.abs(x) - 200) * 0.12 : z > RIVER_Z - 1 && z < RIVER_Z + 26 ? -1.2 : 0);
   }
+  into = new THREE.Group();
   ground.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   ground.computeVertexNormals();
   const gm = new THREE.Mesh(ground, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   gm.receiveShadow = true;
   scene.add(gm);
   // the river behind the castle
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(900, 26).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x3f6f80, transparent: true, opacity: 0.92 }));
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(1300, 26).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x3f6f80, transparent: true, opacity: 0.92 }));
   water.position.set(0, -0.35, RIVER_Z + 12);
   scene.add(water);
   // the road to the barbican, and the yards inside
   const road = new THREE.Shape();
-  road.moveTo(-2.6, 0); road.bezierCurveTo(-3, 30, -14, 60, -8, 120); road.lineTo(-2, 120); road.bezierCurveTo(-8, 60, 3, 30, 2.6, 0);
+  road.moveTo(-2.6, 0); road.bezierCurveTo(-3, 50, -20, 100, -10, 180); road.lineTo(-3, 180); road.bezierCurveTo(-12, 100, 3, 50, 2.6, 0);
   const rg = new THREE.ShapeGeometry(road, 24).rotateX(-Math.PI / 2);
   const rm = new THREE.Mesh(rg, M.mat(M.COL.road));
   rm.position.set(0, 0.04, -14);
@@ -86,40 +109,46 @@ const add = <T extends THREE.Object3D>(o: T, x: number, z: number, ry = 0, y = 0
   rm.receiveShadow = true;
   scene.add(rm);
   const yard = (w: number, d: number, x: number, z: number, col: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), M.mat(col)); m.position.set(x, 0.03, z); m.receiveShadow = true; scene.add(m); };
-  yard(109, 43, 0, 23, 0x8c8470);
-  yard(44, 20.5, 0, 24, 0x9a917d);
+  yard(OUTER.x * 2 - 3, OUTER.z1 - 3, 0, OUTER.z1 / 2, 0x8c8470);
+  yard(INNER.x * 2 - 3.5, INNER.z1 - INNER.z0 - 3.5, 0, (INNER.z0 + INNER.z1) / 2, 0x9a917d);
   yard(10.6, 5.5, 0, -7.25, 0x7c7362);
   const flagGeo = new THREE.PlaneGeometry(1.6, 0.9).rotateX(-Math.PI / 2), flagMat = M.mat(0x7a7262);
-  for (let i = 0; i < 220; i++) { const f = new THREE.Mesh(flagGeo, flagMat); f.position.set((rnd() - 0.5) * 104, 0.05, 3 + rnd() * 40); f.rotation.y = rnd() * 0.3; f.receiveShadow = true; scene.add(f); }
+  for (let i = 0; i < 500; i++) { const f = new THREE.Mesh(flagGeo, flagMat); f.position.set((rnd() - 0.5) * (OUTER.x * 2 - 6), 0.05, 3 + rnd() * (OUTER.z1 - 6)); f.rotation.y = rnd() * 0.3; into.add(f); }
   // the keep, the barracks and the life of the baileys
   add(M.keep(KEEP.half * 2, KEEP.h), KEEP.x, KEEP.z);
   add(M.barracks(), BARRACKS.x, BARRACKS.z, 0);
-  add(M.chapel(), 14, 26, Math.PI);
-  add(M.well(), -14, 20);
-  add(M.well(), 38, 18);
-  for (const [x, z, r] of [[40, 30, 0], [47, 30, 0], [44, 38, Math.PI], [36, 38, Math.PI], [-46, 40, Math.PI], [-30, 41, Math.PI], [-15, 41, Math.PI], [15, 41, Math.PI], [30, 41, Math.PI]] as const)
-    add(M.house(5 + rnd() * 2, 4, rnd() < 0.5 ? M.COL.roof : 0x7a6a55), x, z, r);
-  for (const [x, z] of [[-48, 8], [-46, 10], [-50, 11], [48, 9], [16, 34], [-16, 34]]) add(M.hay(), x, z, rnd() * 3);
-  for (const [x, z, c] of [[34, 6, 0xb2402a], [40, 6, 0x3f67b0], [46, 6, 0xd5a640]] as const) add(M.stall(c), x, z, Math.PI);
+  add(M.chapel(), 26, 48, Math.PI);
+  add(M.well(), -24, 28); add(M.well(), 66, 36); add(M.well(), -66, 30);
+  // a town in the east bailey: rows of houses with lanes between
+  for (let x = 52; x <= 82; x += 10) for (let z = 10; z <= 64; z += 9) {
+    if (rnd() < 0.2 || (z > 30 && z < 42 && x < 70)) continue;
+    add(M.house(5 + rnd() * 2, 4 + rnd(), rnd() < 0.6 ? M.COL.roof : 0x7a6a55), x + (rnd() - 0.5) * 2, z, rnd() < 0.5 ? 0 : Math.PI);
+  }
+  for (let x = -30; x <= 30; x += 12) if (Math.abs(x) > 8) add(M.house(5, 3.5, 0x7a6a55), x, INNER.z1 - 6, Math.PI);
+  for (let i = 0; i < 14; i++) add(M.hay(), -80 + rnd() * 20, 6 + rnd() * 14, rnd() * 3);
+  for (const [x, z, c] of [[56, 38, 0xb2402a], [62, 38, 0x3f67b0], [68, 38, 0xd5a640], [56, 32, 0x4f8a45], [62, 32, 0xb2402a]] as const) add(M.stall(c), x, z, Math.PI);
+  for (let i = 0; i < 8; i++) add(M.banner(0x3f67b0), -OUTER.x + 20 + i * 20, OUTER.z1 - 4, Math.PI);
   const crate = new THREE.BoxGeometry(1, 1, 1);
   for (let i = 0; i < 18; i++) {
     const s = 0.5 + rnd() * 0.4;
     const m = new THREE.Mesh(crate, M.mat(M.COL.wood));
     m.scale.setScalar(s); m.castShadow = true;
-    add(m, BARRACKS.x + 8 + rnd() * 5, BARRACKS.z - 3 + rnd() * 4, rnd(), s / 2);
+    add(m, BARRACKS.x + 8 + rnd() * 6, BARRACKS.z - 3 + rnd() * 5, rnd(), s / 2);
   }
   // woods round the field, and the enemy camp beyond it
-  for (let i = 0; i < 700; i++) {
-    const x = (rnd() - 0.5) * 520, z = -230 + rnd() * 380;
-    const clear = (Math.abs(x) < 100 && z > -125 && z < RIVER_Z + 30) || (z > RIVER_Z - 2 && z < RIVER_Z + 28);
+  for (let i = 0; i < 2200; i++) {
+    const x = (rnd() - 0.5) * 760, z = -330 + rnd() * 520;
+    const clear = (Math.abs(x) < 152 && z > -215 && z < RIVER_Z + 30) || (z > RIVER_Z - 2 && z < RIVER_Z + 28);
     if (clear) continue;
     const t = M.tree(rnd, rnd() < 0.15);
     t.scale.setScalar(1 + rnd() * 1.1);
-    add(t, x, z, rnd() * 6, Math.abs(x) > 140 ? (Math.abs(x) - 140) * 0.08 : 0);
+    add(t, x, z, rnd() * 6, Math.abs(x) > 200 ? (Math.abs(x) - 200) * 0.12 : 0);
   }
-  for (let i = 0; i < 70; i++) { const x = (rnd() - 0.5) * 180, z = -10 - rnd() * 100; if (Math.abs(x) < 9) continue; add(M.rock(rnd), x, z, rnd() * 3); }
-  for (let i = 0; i < 40; i++) add(M.tent(rnd() < 0.5 ? 0xb2402a : 0xcbb48a), (rnd() - 0.5) * 170, -122 - rnd() * 30, rnd() * 3);
-  for (let i = 0; i < 6; i++) add(M.banner(0xb2402a), -60 + i * 24, -118, 0);
+  for (let i = 0; i < 160; i++) { const x = (rnd() - 0.5) * 280, z = -16 - rnd() * 140; if (Math.abs(x) < 9) continue; add(M.rock(rnd), x, z, rnd() * 3); }
+  for (let i = 0; i < 110; i++) add(M.tent(rnd() < 0.5 ? 0xb2402a : 0xcbb48a), (rnd() - 0.5) * 280, -178 - rnd() * 40, rnd() * 3);
+  for (let i = 0; i < 10; i++) add(M.banner(0xb2402a), -120 + i * 27, -172, 0);
+  mergeStatic(into as THREE.Group);
+  into = scene;
 }
 
 // ---------------------------------------------------------------- the castle, from the rules' own layout
@@ -179,26 +208,26 @@ const SOLDIERS: M.SoldierKind[] = ['archer', 'xbow', 'spear', 'sword', 'levy', '
 const peopleMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 const people = new Map<M.SoldierKind, THREE.InstancedMesh>();
 for (const k of SOLDIERS) {
-  const im = new THREE.InstancedMesh(M.soldierGeo(k), peopleMat, ['levy', 'foot', 'bow', 'knight'].includes(k) ? 1400 : k === 'carrier' ? 200 : 420);
+  const im = new THREE.InstancedMesh(M.soldierGeo(k), peopleMat, ['levy', 'foot', 'bow', 'knight'].includes(k) ? 2400 : k === 'carrier' ? 300 : 820);
   im.castShadow = true; im.frustumCulled = false;
   im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   im.setColorAt(0, new THREE.Color(1, 1, 1));
   scene.add(im);
   people.set(k, im);
 }
-const corpses = new THREE.InstancedMesh(M.corpseGeo(), peopleMat, 1600);
+const corpses = new THREE.InstancedMesh(M.corpseGeo(), peopleMat, 3000);
 corpses.frustumCulled = false; corpses.receiveShadow = true;
 corpses.setColorAt(0, new THREE.Color(1, 1, 1));
 scene.add(corpses);
-const rings = new THREE.InstancedMesh(M.ringGeo(), new THREE.MeshBasicMaterial({ color: 0xffd36a, depthWrite: false, transparent: true, opacity: 0.9 }), 420);
+const rings = new THREE.InstancedMesh(M.ringGeo(), new THREE.MeshBasicMaterial({ color: 0xffd36a, depthWrite: false, transparent: true, opacity: 0.9 }), 820);
 rings.frustumCulled = false;
 scene.add(rings);
 const TEAM_TINT = [new THREE.Color(0x4a6aa8), new THREE.Color(0xa8442c)];
 
 // arrows in flight
 const arrowGeo = new THREE.BoxGeometry(0.07, 0.07, 1.1);
-const arrows = new THREE.InstancedMesh(arrowGeo, M.mat(0x3b2a1a), 2500);
-const fireArrows = new THREE.InstancedMesh(arrowGeo, new THREE.MeshBasicMaterial({ color: 0xffa040 }), 800);
+const arrows = new THREE.InstancedMesh(arrowGeo, M.mat(0x3b2a1a), 5000);
+const fireArrows = new THREE.InstancedMesh(arrowGeo, new THREE.MeshBasicMaterial({ color: 0xffa040 }), 1500);
 for (const a of [arrows, fireArrows]) { a.frustumCulled = false; a.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(a); }
 
 // ---------------------------------------------------------------- state
@@ -223,18 +252,18 @@ sound.muted = save.muted;
 // ---------------------------------------------------------------- camera
 
 const touchy = matchMedia('(pointer: coarse)').matches;
-const cam = { x: 0, z: -12, dist: 105, tdist: 105, yaw: 0, tyaw: 0, pitch: 0.92 };
-if (innerWidth < innerHeight) { cam.dist = cam.tdist = 150; }
+const cam = { x: 0, z: -14, dist: 150, tdist: 150, yaw: 0, tyaw: 0, pitch: 0.92 };
+if (innerWidth < innerHeight) { cam.dist = cam.tdist = 210; }
 function placeCamera(dt: number) {
   cam.dist += (cam.tdist - cam.dist) * Math.min(1, dt * 9);
   cam.yaw += (cam.tyaw - cam.yaw) * Math.min(1, dt * 9);
-  cam.x = Math.max(-95, Math.min(95, cam.x));
-  cam.z = Math.max(-110, Math.min(48, cam.z));
+  cam.x = Math.max(-150, Math.min(150, cam.x));
+  cam.z = Math.max(-170, Math.min(75, cam.z));
   const pitch = cam.pitch + (cam.dist < 60 ? (60 - cam.dist) * -0.006 : 0); // flatter when close in
   const c = Math.cos(pitch) * cam.dist;
   camera.position.set(cam.x + Math.sin(cam.yaw) * c, Math.sin(pitch) * cam.dist, cam.z + Math.cos(cam.yaw) * c);
   camera.lookAt(cam.x, 0, cam.z);
-  sun.position.set(cam.x - 50, 90, cam.z + 40);
+  sun.position.set(cam.x - 70, 130, cam.z + 55);
   sun.target.position.set(cam.x, 0, cam.z);
 }
 function panBy(dx: number, dz: number) {
@@ -294,11 +323,11 @@ function order(seg: number, at?: THREE.Vector3) {
     // a line of squads across the camera's view
     const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
     sel.forEach((q, i) => {
-      const o = (i - (sel.length - 1) / 2) * 12;
+      const o = (i - (sel.length - 1) / 2) * 15;
       orderSquad(g, q, { x: at.x + rx * o, z: at.z + rz * o });
     });
     marker = { x: at.x, y: 0.1, z: at.z, t: 0.9 };
-    if (at.z < -1 && !(Math.abs(at.x) < 6 && at.z > -12)) say('Out beyond the walls!', at.x, 3, at.z);
+    if (!isInside(at.x, at.z)) say('Out beyond the walls!', at.x, 3, at.z);
   }
   blip('coin');
 }
@@ -344,7 +373,7 @@ canvas.addEventListener('pointermove', (e) => {
       if (!touchTap || touchTap.moved) { const k = (cam.dist / vh) * 1.1; panBy(-dx * k, -dy * k * 1.3); }
     } else if (pinch) {
       const p = pinchState();
-      cam.tdist = cam.dist = Math.max(28, Math.min(190, cam.tdist * (pinch.d / p.d)));
+      cam.tdist = cam.dist = Math.max(28, Math.min(300, cam.tdist * (pinch.d / p.d)));
       cam.tyaw = cam.yaw = cam.tyaw - (p.a - pinch.a);
       const k = (cam.dist / vh) * 1.1;
       panBy(-(p.mx - pinch.mx) * k, -(p.my - pinch.my) * k * 1.3);
@@ -375,7 +404,7 @@ canvas.addEventListener('pointerup', (e) => {
   else if (d.button === 2 && !d.moved) rightClick(e.clientX, e.clientY);
 });
 canvas.addEventListener('pointerleave', () => { mouse.inside = false; });
-canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.tdist = Math.max(28, Math.min(190, cam.tdist * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.tdist = Math.max(28, Math.min(300, cam.tdist * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
 
 function leftClick(sx: number, sy: number, shift: boolean) {
   const q = squadAtScreen(sx, sy, 22);
@@ -439,7 +468,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'm') toggleMute();
   else if (k === 'q') cam.tyaw -= Math.PI / 8;
   else if (k === 'e') cam.tyaw += Math.PI / 8;
-  else if (k === 'r') { cam.tyaw = 0; cam.x = 0; cam.z = -12; cam.tdist = 105; }
+  else if (k === 'r') { cam.tyaw = 0; cam.x = 0; cam.z = -14; cam.tdist = 150; }
   else if (k === 'a' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); keys.delete('a'); select(g.squads, false); }
   else if (e.code === 'Space') { e.preventDefault(); if (g.phase === 'build') go(); else togglePause(); }
   else if (e.code === 'Escape') { picked.clear(); selSeg = -1; refresh(); }
@@ -503,8 +532,8 @@ function orderName(s: Squad) {
   if (!s.order) return 'In reserve';
   if ('seg' in s.order) return g.segs[s.order.seg].name;
   const { x, z } = s.order;
-  if (z < -1 && !(Math.abs(x) < 6 && z > -12)) return 'In the field';
-  if (Math.abs(x) < 22 && z > 13 && z < 35) return 'Inner bailey';
+  if (!isInside(x, z)) return 'In the field';
+  if (inInner(x, z)) return 'Inner bailey';
   return 'Outer bailey';
 }
 
@@ -706,9 +735,9 @@ function sync(time: number, dt: number) {
   rings.count = ringN; rings.instanceMatrix.needsUpdate = true;
 
   // the fallen (only rebuilt when the list changes)
-  if (corpseGame !== g || corpseCount !== g.corpses.length || (g.corpses.length && corpseCount === 1600)) {
+  if (corpseGame !== g || corpseCount !== g.corpses.length || (g.corpses.length && corpseCount === 3000)) {
     corpseGame = g; corpseCount = g.corpses.length;
-    const list = g.corpses.slice(-1600);
+    const list = g.corpses.slice(-3000);
     list.forEach((c, i) => {
       dummy.position.set(c.x, c.y + 0.02, c.z); dummy.rotation.set(0, c.rot, 0); dummy.scale.setScalar(1.1); dummy.updateMatrix();
       corpses.setMatrixAt(i, dummy.matrix);

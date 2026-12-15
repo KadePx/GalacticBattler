@@ -19,13 +19,16 @@ export interface Seg {
 }
 export interface Gate { id: number; name: string; seg: number; hp: number; max: number; x: number; z: number }
 
-export const RING_C = { outer: { x: 0, z: 23 }, inner: { x: 0, z: 24 }, barbican: { x: 0, z: -7 } };
-export const KEEP = { x: 0, z: 24, half: 6.5, h: 17 };
-export const BARRACKS = { x: -42, z: 32 };
-export const RIVER_Z = 50;
-export const SPAWN_Z = -105;
+export const OUTER = { x: 90, z0: 0, z1: 72 }; // the outer ring's tower centres: x = ±90, z from 0 to 72
+export const INNER = { x: 40, z0: 20, z1: 58 };
+export const RING_C = { outer: { x: 0, z: 36 }, inner: { x: 0, z: 39 }, barbican: { x: 0, z: -7 } };
+export const KEEP = { x: 0, z: 39, half: 8, h: 20 };
+export const BARRACKS = { x: -66, z: 52 };
+export const RIVER_Z = 78;
+export const SPAWN_Z = -160;
 export const PASSAGE = 2.4; // half the width of a gate passage
 
+type Node = { name: string; x: number; z: number; kind: 'tower' | 'gate'; out: [number, number] };
 function makeCastle() {
   const segs: Seg[] = [];
   const byName = new Map<string, number>();
@@ -39,63 +42,67 @@ function makeCastle() {
     segs.push(s); byName.set(name, s.id);
     return s;
   };
-  // --- outer ring: towers, the gatehouse, and the walls between their faces
-  const T = 9;
-  const tower = (name: string, x: number, z: number, out: [number, number]) => add(name, 'tower', 'outer', x - T / 2, z, x + T / 2, z, T, 9.5, 1200, out);
-  tower('West corner tower', -56, 0, [-0.7, -0.7]);
-  tower('Front tower, west', -28, 0, [0, -1]);
-  tower('Front tower, east', 28, 0, [0, -1]);
-  tower('East corner tower', 56, 0, [0.7, -0.7]);
-  tower('West flank tower', -56, 24, [-1, 0]);
-  tower('East flank tower', 56, 24, [1, 0]);
-  tower('Northwest tower', -56, 46, [-0.7, 0.7]);
-  tower('Northeast tower', 56, 46, [0.7, 0.7]);
-  tower('River tower', 0, 46, [0, 1]);
-  add('Gatehouse', 'gate', 'outer', -7, 0, 7, 0, 9, 8, 1400, [0, -1]);
-  const W = (name: string, ax: number, az: number, bx: number, bz: number, out: [number, number]) => add(name, 'wall', 'outer', ax, az, bx, bz, 3, 6, 700, out);
-  W('Front wall, far west', -51.5, 0, -32.5, 0, [0, -1]);
-  W('Front wall, west', -23.5, 0, -7, 0, [0, -1]);
-  W('Front wall, east', 7, 0, 23.5, 0, [0, -1]);
-  W('Front wall, far east', 32.5, 0, 51.5, 0, [0, -1]);
-  W('West wall, south', -56, 4.5, -56, 19.5, [-1, 0]);
-  W('West wall, north', -56, 28.5, -56, 41.5, [-1, 0]);
-  W('East wall, south', 56, 4.5, 56, 19.5, [1, 0]);
-  W('East wall, north', 56, 28.5, 56, 41.5, [1, 0]);
-  W('River wall, west', -51.5, 46, -4.5, 46, [0, 1]);
-  W('River wall, east', 4.5, 46, 51.5, 46, [0, 1]);
-  // --- the barbican: two short walls out from the gatehouse, and a gate of its own
-  add('Barbican, west', 'wall', 'barbican', -6.5, -3, -6.5, -10, 2.5, 5, 500, [-1, 0]);
-  add('Barbican, east', 'wall', 'barbican', 6.5, -3, 6.5, -10, 2.5, 5, 500, [1, 0]);
-  add('Barbican gate', 'gate', 'barbican', -7.75, -12.5, 7.75, -12.5, 5, 5.5, 900, [0, -1]);
-  // --- inner ring: taller and thicker
-  const IT = (name: string, x: number, z: number, out: [number, number]) => add(name, 'tower', 'inner', x - 5, z, x + 5, z, 10, 12, 1600, out);
-  IT('Inner tower, southwest', -24, 12, [-0.7, -0.7]);
-  IT('Inner tower, southeast', 24, 12, [0.7, -0.7]);
-  IT('Inner tower, northwest', -24, 36, [-0.7, 0.7]);
-  IT('Inner tower, northeast', 24, 36, [0.7, 0.7]);
-  add('Inner gatehouse', 'gate', 'inner', -6, 12, 6, 12, 9, 10, 1600, [0, -1]);
-  const I = (name: string, ax: number, az: number, bx: number, bz: number, out: [number, number]) => add(name, 'wall', 'inner', ax, az, bx, bz, 3.5, 8.5, 1100, out);
-  I('Inner wall, southwest', -19, 12, -6, 12, [0, -1]);
-  I('Inner wall, southeast', 6, 12, 19, 12, [0, -1]);
-  I('Inner wall, west', -24, 17, -24, 31, [-1, 0]);
-  I('Inner wall, east', 24, 17, 24, 31, [1, 0]);
-  I('Inner wall, north', -19, 36, 19, 36, [0, 1]);
-
-  const link = (a: string, b: string) => { const A = byName.get(a)!, B = byName.get(b)!; segs[A].links.push(B); segs[B].links.push(A); };
-  const chain = (...names: string[]) => { for (let i = 0; i + 1 < names.length; i++) link(names[i], names[i + 1]); };
-  chain('West corner tower', 'Front wall, far west', 'Front tower, west', 'Front wall, west', 'Gatehouse', 'Front wall, east', 'Front tower, east', 'Front wall, far east', 'East corner tower');
-  chain('West corner tower', 'West wall, south', 'West flank tower', 'West wall, north', 'Northwest tower', 'River wall, west', 'River tower', 'River wall, east', 'Northeast tower', 'East wall, north', 'East flank tower', 'East wall, south', 'East corner tower');
-  chain('Gatehouse', 'Barbican, west', 'Barbican gate', 'Barbican, east', 'Gatehouse');
-  chain('Inner tower, southwest', 'Inner wall, southwest', 'Inner gatehouse', 'Inner wall, southeast', 'Inner tower, southeast', 'Inner wall, east', 'Inner tower, northeast', 'Inner wall, north', 'Inner tower, northwest', 'Inner wall, west', 'Inner tower, southwest');
+  const link = (a: number, b: number) => { segs[a].links.push(b); segs[b].links.push(a); };
+  /** A ring: its towers and gatehouses in order round it, and the walls between their faces. */
+  const ring = (ring: Ring, nodes: Node[], o: { T: number; G: number; th: number; gh: number; wid: number; wh: number; thp: number; ghp: number; whp: number; wallName: (i: number, a: Node, b: Node) => string }) => {
+    const half = (n: Node) => (n.kind === 'gate' ? o.G / 2 : o.T / 2);
+    const ids = nodes.map((n) => (n.kind === 'gate'
+      ? add(n.name, 'gate', ring, n.x - o.G / 2, n.z, n.x + o.G / 2, n.z, 9, o.gh, o.ghp, n.out)
+      : add(n.name, 'tower', ring, n.x - o.T / 2, n.z, n.x + o.T / 2, n.z, o.T, o.th, o.thp, n.out)).id);
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i], b = nodes[(i + 1) % nodes.length];
+      const dx = Math.sign(b.x - a.x), dz = Math.sign(b.z - a.z);
+      const ha = dx ? half(a) : a.kind === 'gate' ? 4.5 : o.T / 2, hb = dx ? half(b) : b.kind === 'gate' ? 4.5 : o.T / 2;
+      // outward: the side of the line away from the ring's centre
+      const c = RING_C[ring === 'barbican' ? 'outer' : ring];
+      const out: [number, number] = dx ? [0, a.z < c.z ? -1 : 1] : [a.x < c.x ? -1 : 1, 0];
+      const w = add(o.wallName(i, a, b), 'wall', ring, a.x + dx * ha, a.z + dz * ha, b.x - dx * hb, b.z - dz * hb, o.wid, o.wh, o.whp, out);
+      link(ids[i], w.id); link(w.id, ids[(i + 1) % nodes.length]);
+    }
+  };
+  const T = (name: string, x: number, z: number, out: [number, number]): Node => ({ name, x, z, kind: 'tower', out });
+  const X = OUTER.x, Z = OUTER.z1;
+  const sideName = (a: Node, b: Node) => (a.z === b.z ? (a.z <= 0 ? 'Front' : 'River') : a.x < 0 ? 'West' : 'East');
+  const count = new Map<string, number>();
+  const wallName = (prefix: string) => (_i: number, a: Node, b: Node) => {
+    const side = sideName(a, b), n = (count.get(prefix + side) ?? 0) + 1;
+    count.set(prefix + side, n);
+    return `${prefix}${side} wall ${n}`;
+  };
+  ring('outer', [
+    T('Southwest corner tower', -X, 0, [-0.7, -0.7]), T('Front tower, far west', -60, 0, [0, -1]), T('Front tower, west', -30, 0, [0, -1]),
+    { name: 'Gatehouse', x: 0, z: 0, kind: 'gate', out: [0, -1] },
+    T('Front tower, east', 30, 0, [0, -1]), T('Front tower, far east', 60, 0, [0, -1]), T('Southeast corner tower', X, 0, [0.7, -0.7]),
+    T('East tower, south', X, 24, [1, 0]), T('East tower, north', X, 48, [1, 0]), T('Northeast corner tower', X, Z, [0.7, 0.7]),
+    T('River tower, east', 45, Z, [0, 1]), T('River tower', 0, Z, [0, 1]), T('River tower, west', -45, Z, [0, 1]),
+    T('Northwest corner tower', -X, Z, [-0.7, 0.7]), T('West tower, north', -X, 48, [-1, 0]), T('West tower, south', -X, 24, [-1, 0]),
+  ], { T: 9, G: 14, th: 9.5, gh: 8, wid: 3, wh: 6, thp: 1200, ghp: 1400, whp: 700, wallName: wallName('') });
+  const IX = INNER.x, IZ0 = INNER.z0, IZ1 = INNER.z1;
+  ring('inner', [
+    T('Inner tower, southwest', -IX, IZ0, [-0.7, -0.7]), T('Inner tower, south west', -20, IZ0, [0, -1]),
+    { name: 'Inner gatehouse', x: 0, z: IZ0, kind: 'gate', out: [0, -1] },
+    T('Inner tower, south east', 20, IZ0, [0, -1]), T('Inner tower, southeast', IX, IZ0, [0.7, -0.7]),
+    T('Inner tower, east', IX, 39, [1, 0]), T('Inner tower, northeast', IX, IZ1, [0.7, 0.7]),
+    T('Inner tower, north', 0, IZ1, [0, 1]), T('Inner tower, northwest', -IX, IZ1, [-0.7, 0.7]), T('Inner tower, west', -IX, 39, [-1, 0]),
+  ], { T: 10, G: 12, th: 12, gh: 10, wid: 3.5, wh: 8.5, thp: 1600, ghp: 1600, whp: 1100, wallName: wallName('Inner ') });
+  // the barbican: two short walls out from the gatehouse, and a gate of its own
+  const bw = add('Barbican, west', 'wall', 'barbican', -6.5, -3, -6.5, -10, 2.5, 5, 500, [-1, 0]);
+  const be = add('Barbican, east', 'wall', 'barbican', 6.5, -3, 6.5, -10, 2.5, 5, 500, [1, 0]);
+  const bg = add('Barbican gate', 'gate', 'barbican', -7.75, -12.5, 7.75, -12.5, 5, 5.5, 900, [0, -1]);
+  const gh = byName.get('Gatehouse')!;
+  link(gh, bw.id); link(bw.id, bg.id); link(bg.id, be.id); link(be.id, gh);
   // stairs: every tower and gatehouse of the two rings goes down inside its ring
   for (const s of segs) {
     if (s.kind === 'wall' || s.ring === 'barbican') continue;
-    const c = RING_C[s.ring], dx = c.x - s.cx, dz = c.z - s.cz, L = Math.hypot(dx, dz);
     const off = s.wid / 2 + 2.5;
-    s.stair = s.kind === 'gate' ? { x: s.cx + 5, z: s.cz + off } : { x: s.cx + (dx / L) * off, z: s.cz + (dz / L) * off };
+    if (s.kind === 'gate') { s.stair = { x: s.cx + 5, z: s.cz - s.nz * off }; continue; }
+    const diag = s.nx !== 0 && s.nz !== 0;
+    if (!diag) { s.stair = { x: s.cx - s.nx * off, z: s.cz - s.nz * off }; continue; }
+    const c = RING_C[s.ring], dx = c.x - s.cx, dz = c.z - s.cz, L = Math.hypot(dx, dz);
+    s.stair = { x: s.cx + (dx / L) * off * 1.15, z: s.cz + (dz / L) * off * 1.15 };
   }
   const gates: Gate[] = [];
-  for (const [name, gname, hp] of [['Barbican gate', 'the barbican gate', 900], ['Gatehouse', 'the main gate', 1400], ['Inner gatehouse', 'the inner gate', 1600]] as const) {
+  for (const [name, gname, hp] of [['Barbican gate', 'the barbican gate', 1100], ['Gatehouse', 'the main gate', 1600], ['Inner gatehouse', 'the inner gate', 1800]] as const) {
     const s = segs[byName.get(name)!];
     s.gate = gates.length;
     gates.push({ id: gates.length, name: gname, seg: s.id, hp, max: hp, x: s.cx, z: s.cz });
@@ -105,7 +112,7 @@ function makeCastle() {
 
 // ================================================================ the ground grid
 
-export const GX0 = -100, GZ0 = -115, GW = 200, GH = 170; // 1 m cells
+export const GX0 = -150, GZ0 = -175, GW = 300, GH = 265; // 1 m cells
 const FREE = 0, WALL = 1, WATER = 2, GATE = 3, SOLID = 4;
 export const cellOf = (x: number, z: number) => {
   const i = Math.floor(x - GX0), j = Math.floor(z - GZ0);
@@ -131,10 +138,10 @@ export const STATS: Record<Kind, Stats> = {
   knight: { hp: 230, melee: 22, rate: 1.0, armor: 0.45, speed: 3.8 },
 };
 export const SQUAD: Record<DefKind, { name: string; size: number; cost: number; desc: string }> = {
-  archer: { name: 'Archers', size: 20, cost: 160, desc: 'Longbows. They reach far from the walls, and farther from the towers.' },
-  xbow: { name: 'Crossbows', size: 16, cost: 200, desc: 'Slow to load, but each bolt goes through armour.' },
-  spear: { name: 'Spearmen', size: 20, cost: 140, desc: 'Hold the wall walk and shove the ladders off it.' },
-  sword: { name: 'Men-at-arms', size: 16, cost: 220, desc: 'Armoured swordsmen, for wherever the fighting is thickest.' },
+  archer: { name: 'Archers', size: 40, cost: 300, desc: 'Longbows. They reach far from the walls, and farther from the towers.' },
+  xbow: { name: 'Crossbows', size: 30, cost: 340, desc: 'Slow to load, but each bolt goes through armour.' },
+  spear: { name: 'Spearmen', size: 40, cost: 260, desc: 'Hold the wall walk and shove the ladders off it.' },
+  sword: { name: 'Men-at-arms', size: 30, cost: 400, desc: 'Armoured swordsmen, for wherever the fighting is thickest.' },
 };
 export const BOUNTY: Record<FoeKind, number> = { levy: 1, foot: 2, bow: 2, knight: 6 };
 
@@ -205,7 +212,7 @@ export function rng(seed: number) {
 export function newGame(seed = Date.now()): Game {
   const { segs, gates } = makeCastle();
   const g: Game = {
-    wave: 0, phase: 'build', gold: 600, keep: 3000, keepMax: 3000, segs, gates,
+    wave: 0, phase: 'build', gold: 900, keep: 5000, keepMax: 5000, segs, gates,
     grid: new Uint8Array(GW * GH), gateOf: new Int8Array(GW * GH).fill(-1),
     units: [], squads: [], companies: [], ladders: [], engines: [], shots: [], fx: [], corpses: [], queue: [],
     clock: 0, nextId: 1, kills: 0, lost: 0, gridVer: 0, rnd: rng(seed), events: [], fields: new Map(), hash: new Map(), budget: 99,
@@ -213,12 +220,12 @@ export function newGame(seed = Date.now()): Game {
   paintGrid(g);
   // the garrison: bows on the front walls, spears beside them, men-at-arms behind the gate
   const start: [DefKind, string][] = [
-    ['archer', 'Front wall, west'], ['archer', 'Front wall, east'], ['spear', 'Front wall, far west'], ['spear', 'Front wall, far east'], ['sword', ''],
+    ['archer', 'Front wall 3'], ['archer', 'Front wall 4'], ['spear', 'Front wall 2'], ['spear', 'Front wall 5'], ['xbow', 'Barbican gate'], ['sword', ''],
   ];
   for (const [k, where] of start) {
     const s = raise(g, k);
     if (where) orderSquad(g, s, { seg: segs.find((q) => q.name === where)!.id }, true);
-    else orderSquad(g, s, { x: -14, z: 4 }, true);
+    else orderSquad(g, s, { x: -14, z: 9 }, true);
   }
   return g;
 }
@@ -364,16 +371,16 @@ export function raise(g: Game, kind: DefKind): Squad {
   const name = SQUAD_NAMES[kind].find((n) => !used.has(n)) ?? `${SQUAD[kind].name} ${g.squads.length + 1}`;
   const s: Squad = { id: g.nextId++, kind, name, size: SQUAD[kind].size, order: null, members: [], vet: 0 };
   g.squads.push(s);
-  for (let i = 0; i < s.size; i++) s.members.push(makeUnit(g, 0, kind, BARRACKS.x + 2 + (g.rnd() - 0.5) * 6, BARRACKS.z - 8 + (g.rnd() - 0.5) * 5, s.id));
+  for (let i = 0; i < s.size; i++) s.members.push(makeUnit(g, 0, kind, BARRACKS.x + 2 + (g.rnd() - 0.5) * 8, BARRACKS.z - 9 + (g.rnd() - 0.5) * 6, s.id));
   return s;
 }
-export const MAX_SQUADS = 14;
+export const MAX_SQUADS = 20;
 export function hire(g: Game, kind: DefKind): Squad | null {
   if (g.gold < SQUAD[kind].cost || g.phase === 'lost' || g.squads.length >= MAX_SQUADS) return null;
   g.gold -= SQUAD[kind].cost;
   const s = raise(g, kind);
   const n = g.squads.filter((q) => q.order && !('seg' in q.order)).length;
-  orderSquad(g, s, { x: -44 + (n % 3) * 11, z: 14 + Math.floor(n / 3) % 3 * 7 }, false);
+  orderSquad(g, s, { x: -76 + (n % 2) * 13, z: 10 + (Math.floor(n / 2) % 5) * 9 }, false);
   g.events.push('coin');
   return s;
 }
@@ -397,7 +404,7 @@ export function refill(g: Game, s: Squad): boolean {
   const c = refillCost(s);
   if (!c || g.gold < c || g.phase !== 'build') return false;
   g.gold -= c;
-  while (s.members.length < s.size) { const u = makeUnit(g, 0, s.kind, BARRACKS.x + 2 + (g.rnd() - 0.5) * 6, BARRACKS.z - 8 + (g.rnd() - 0.5) * 5, s.id); veteran(u, s.vet); s.members.push(u); }
+  while (s.members.length < s.size) { const u = makeUnit(g, 0, s.kind, BARRACKS.x + 2 + (g.rnd() - 0.5) * 8, BARRACKS.z - 9 + (g.rnd() - 0.5) * 6, s.id); veteran(u, s.vet); s.members.push(u); }
   if (s.order) orderSquad(g, s, s.order, false);
   g.events.push('coin');
   return true;
@@ -420,7 +427,7 @@ export function orderSquad(g: Game, s: Squad, order: Order | null, instant = fal
   if (order && 'seg' in order) restack(g, order.seg, instant);
   else if (order) {
     // a loose block round the point, eight wide
-    const n = s.members.length, cols = Math.min(8, n);
+    const n = s.members.length, cols = Math.min(10, n);
     s.members.forEach((u, k) => {
       const r = Math.floor(k / cols), c = k % cols;
       const cell = nearestFree(g, cellOf(order.x + (c - (cols - 1) / 2) * 1.3, order.z + (r - 1) * 1.3), 0);
@@ -562,11 +569,11 @@ function unstick(g: Game, u: Unit) {
 /** Who comes in wave n: companies of men, and engines. */
 export function waveList(n: number) {
   return {
-    levy: Math.min(14, 2 + Math.floor(n * 0.7)), foot: n >= 2 ? Math.min(10, Math.floor(n / 2)) : 0, bow: Math.min(8, 1 + Math.floor(n / 3)), knight: n >= 5 ? Math.min(8, Math.floor((n - 3) / 2)) : 0,
-    ram: n >= 2 ? (n >= 12 ? 3 : n >= 7 ? 2 : 1) : 0, siege: n >= 4 ? Math.min(4, Math.floor((n - 2) / 2)) : 0, trebuchet: n >= 3 ? Math.min(4, Math.floor((n - 1) / 3)) : 0,
+    levy: Math.min(22, 4 + n), foot: n >= 2 ? Math.min(14, Math.floor(n * 0.8)) : 0, bow: Math.min(12, 2 + Math.floor(n / 2)), knight: n >= 4 ? Math.min(10, Math.floor((n - 2) / 2)) : 0,
+    ram: n >= 2 ? Math.min(4, 1 + Math.floor(n / 5)) : 0, siege: n >= 3 ? Math.min(8, n - 2) : 0, trebuchet: n >= 3 ? Math.min(6, Math.floor(n / 2)) : 0,
   };
 }
-export const CO_SIZE: Record<FoeKind, number> = { levy: 24, foot: 20, bow: 16, knight: 10 };
+export const CO_SIZE: Record<FoeKind, number> = { levy: 40, foot: 32, bow: 24, knight: 16 };
 /** Stretches the army can put ladders to: the outer ring's front and flanks, and the barbican. */
 const assaultable = (s: Seg) => s.kind === 'wall' && !s.breached && (s.ring === 'barbican' || (s.ring === 'outer' && s.nz <= 0));
 
@@ -582,7 +589,7 @@ export function startWave(g: Game) {
     return ws[0].s;
   };
   const at = (t: number, fn: () => void) => g.queue.push({ at: t, fn });
-  const spread = 24 + g.wave * 3;
+  const spread = 30 + g.wave * 4;
   for (let i = 0; i < w.trebuchet; i++) at(r() * 6, () => engine(g, 'trebuchet', pickWall()));
   for (let i = 0; i < w.siege; i++) at(2 + r() * 12, () => engine(g, 'siege', pickWall()));
   for (let i = 0; i < w.ram; i++) at(4 + i * 20 + r() * 6, () => engine(g, 'ram', null));
@@ -599,7 +606,7 @@ function company(g: Game, kind: FoeKind, aim: Company['aim'], seg: Seg) {
   const r = g.rnd;
   const co: Company = { id: g.nextId++, kind, aim, seg: seg.id, x: 0, z: 0, members: [], quiet: 0 };
   // they form up far out in the field in front of their target
-  const fx = Math.max(-85, Math.min(85, seg.cx + seg.nx * 110 + (r() - 0.5) * 30)), fz = Math.max(SPAWN_Z, Math.min(-60, seg.cz + seg.nz * 110));
+  const fx = Math.max(-138, Math.min(138, seg.cx + seg.nx * 150 + (r() - 0.5) * 50)), fz = Math.max(SPAWN_Z, Math.min(-70, seg.cz + seg.nz * 150 + (r() - 0.5) * 20));
   if (aim === 'shoot') { co.x = seg.cx + seg.nx * 38 + (r() - 0.5) * 12; co.z = seg.cz + seg.nz * 38 - 4; }
   for (let i = 0; i < CO_SIZE[kind]; i++) co.members.push(makeUnit(g, 1, kind, fx + (r() - 0.5) * 16, fz + (r() - 0.5) * 10, co.id));
   if (aim === 'ladder') { const n = 3 + (r() < 0.5 ? 1 : 0); for (let i = 0; i < n; i++) co.members[i].carry = true; }
@@ -610,19 +617,19 @@ function engine(g: Game, kind: EngineKind, seg: Seg | null) {
   const r = g.rnd;
   const e: Engine = {
     id: g.nextId++, kind, x: (r() - 0.5) * 30, z: SPAWN_Z, hp: 0, max: 0, state: 'move', seg: seg?.id ?? -1, gx: 0, gz: 0,
-    carry: kind === 'siege' ? 20 + g.wave : 0, cd: 3, ammo: kind === 'trebuchet' ? 14 : 0, face: 0, hit: 0, dead: false,
+    carry: kind === 'siege' ? 30 + g.wave * 2 : 0, cd: 3, ammo: kind === 'trebuchet' ? 14 : 0, face: 0, hit: 0, dead: false,
   };
   e.max = e.hp = Math.round((kind === 'ram' ? 900 : kind === 'siege' ? 1600 : 700) * (1 + (g.wave - 1) * 0.05));
   if (seg) {
-    e.x = Math.max(-85, Math.min(85, seg.cx + seg.nx * 100));
-    if (kind === 'trebuchet') { e.gx = Math.max(-88, Math.min(88, seg.cx + seg.nx * 80 + (r() - 0.5) * 20)); e.gz = Math.max(-95, Math.min(-58, seg.cz + seg.nz * 80)); }
+    e.x = Math.max(-138, Math.min(138, seg.cx + seg.nx * 140));
+    if (kind === 'trebuchet') { e.gx = Math.max(-140, Math.min(140, seg.cx + seg.nx * 85 + (r() - 0.5) * 30)); e.gz = Math.max(-150, Math.min(-60, seg.cz + seg.nz * 85 - 20)); }
     else { const a = (r() - 0.5) * Math.max(0, seg.len - 8); e.gx = seg.cx + seg.ux * a + seg.nx * (seg.wid / 2 + 2.8); e.gz = seg.cz + seg.uz * a + seg.nz * (seg.wid / 2 + 2.8); }
   }
   g.engines.push(e);
   if (kind === 'ram') {
     // a ram comes with an escort
     const co: Company = { id: g.nextId++, kind: 'foot', aim: 'gate', seg: -1, x: 0, z: 0, members: [], quiet: 0 };
-    for (let i = 0; i < 12; i++) co.members.push(makeUnit(g, 1, 'foot', e.x + (r() - 0.5) * 8, e.z - 4 - r() * 6, co.id));
+    for (let i = 0; i < 24; i++) co.members.push(makeUnit(g, 1, 'foot', e.x + (r() - 0.5) * 10, e.z - 4 - r() * 8, co.id));
     g.companies.push(co);
   }
 }
@@ -645,7 +652,7 @@ function die(g: Game, u: Unit) {
   }
   const fell = u.lvl === 'climb';
   g.corpses.push({ x: u.x, y: fell ? 0 : u.y, z: fell ? u.z - 1 : u.z, team: u.team, kind: u.kind, rot: g.rnd() * 6.28 });
-  if (g.corpses.length > 1500) g.corpses.splice(0, g.corpses.length - 1500);
+  if (g.corpses.length > 3000) g.corpses.splice(0, g.corpses.length - 3000);
   if (u.team === 1) { g.kills++; g.gold += BOUNTY[u.kind as FoeKind]; if (g.rnd() < 0.3) g.events.push('die'); }
   else { g.lost++; g.events.push('ouch'); }
 }
@@ -754,7 +761,7 @@ export function tick(g: Game, dt: number) {
     g.clock += dt;
     while (g.queue.length && g.queue[0].at <= g.clock) g.queue.shift()!.fn();
   }
-  g.budget = 2;
+  g.budget = 1;
   rehash(g);
   for (const u of g.units) if (!u.dead) step(g, u, dt);
   for (const e of g.engines) if (!e.dead) stepEngine(g, e, dt);
@@ -791,7 +798,7 @@ export function tick(g: Game, dt: number) {
   if (g.keep <= 0) { g.keep = 0; g.phase = 'lost'; g.events.push('lost'); return; }
   if (g.phase === 'wave' && g.clock > 300 && !g.queue.length) {
     const left = g.units.filter((u) => u.team === 1);
-    if (left.length < 25 && left.every((u) => !isInside(u.x, u.z) && u.lvl === 'ground')) {
+    if (left.length < 50 && left.every((u) => !isInside(u.x, u.z) && u.lvl === 'ground')) {
       for (const u of left) u.dead = true;
       g.units = g.units.filter((u) => !u.dead);
       g.companies = [];
@@ -801,7 +808,7 @@ export function tick(g: Game, dt: number) {
   }
   if (g.phase === 'wave' && !g.queue.length && !g.units.some((u) => u.team === 1) && g.engines.every((e) => e.state === 'docked' || e.state === 'leave')) {
     g.phase = 'build';
-    const bonus = 200 + g.wave * 40;
+    const bonus = 300 + g.wave * 60;
     g.gold += bonus;
     g.engines = []; g.ladders = []; g.companies = [];
     for (const u of g.units) { u.hp = u.max; u.burn = 0; }
@@ -842,7 +849,7 @@ function equipment(g: Game, dt: number) {
       } else s.cd = 0.4;
     } else if (s.equip === 'ballista') {
       // engines first; else the thickest crowd of men in reach
-      let tx = 0, tz = 0, best: Engine | null = null, bd = 100;
+      let tx = 0, tz = 0, best: Engine | null = null, bd = 120;
       for (const e of g.engines) if (e.state !== 'leave' || e.kind === 'trebuchet') { const d = Math.hypot(e.x - s.cx, e.z - s.cz); if (d < bd) { bd = d; best = e; } }
       if (best) { tx = best.x; tz = best.z; }
       else {
@@ -853,7 +860,7 @@ function equipment(g: Game, dt: number) {
           if (n <= most) continue;
           const x = ((k & 1023) - 100 + 0.5) * HB, z = ((k >> 10) - 100 + 0.5) * HB;
           const d = Math.hypot(x - s.cx, z - s.cz);
-          if (d > 85 || d < 8 || (x - s.cx) * s.nx + (z - s.cz) * s.nz < 0) continue;
+          if (d > 100 || d < 8 || (x - s.cx) * s.nx + (z - s.cz) * s.nz < 0) continue;
           most = n; tx = x; tz = z;
         }
         if (most === 3) { s.cd = 0.5; continue; }
@@ -1130,7 +1137,8 @@ function attacker(g: Game, u: Unit, dt: number) {
   }
 }
 /** Inside the outer ring, or the barbican? */
-export const isInside = (x: number, z: number) => (x > -54.5 && x < 54.5 && z > 1.5 && z < 44.5) || (x > -5.3 && x < 5.3 && z > -10 && z < -4.5);
+export const isInside = (x: number, z: number) => (x > -OUTER.x + 1.5 && x < OUTER.x - 1.5 && z > OUTER.z0 + 1.5 && z < OUTER.z1 - 1.5) || (x > -5.3 && x < 5.3 && z > -10 && z < -4.5);
+export const inInner = (x: number, z: number) => x > -INNER.x + 1.75 && x < INNER.x - 1.75 && z > INNER.z0 + 1.75 && z < INNER.z1 - 1.75;
 
 function toKeep(g: Game, u: Unit, dt: number) {
   const st = STATS[u.kind];
@@ -1185,7 +1193,7 @@ function stepEngine(g: Game, e: Engine, dt: number) {
     if (e.state === 'move') { if (moveTo(e.gx, e.gz, 1.5)) { e.state = 'work'; e.cd = 4; } return; }
     if (e.cd > 0) return;
     // at a stretch of wall that faces it: the most crowded of the nearer ones
-    const opts = g.segs.filter((s) => s.kind === 'wall' && !s.breached && s.ring !== 'inner' && Math.hypot(s.cx - e.x, s.cz - e.z) < 130 && (s.cx - e.x) * s.nx + (s.cz - e.z) * s.nz < 0);
+    const opts = g.segs.filter((s) => s.kind === 'wall' && !s.breached && s.ring !== 'inner' && Math.hypot(s.cx - e.x, s.cz - e.z) < 150 && (s.cx - e.x) * s.nx + (s.cz - e.z) * s.nz < 0);
     if (!opts.length || e.ammo <= 0) { e.state = 'leave'; return; }
     const score = (s: Seg) => postedOn(g, s.id).reduce((a, q) => a + q.members.length, 0) * 2 - Math.hypot(s.cx - e.x, s.cz - e.z) * 0.5 + (s.hp < s.max ? 10 : 0);
     const pick = opts.sort((a, b) => score(b) - score(a))[r() < 0.7 ? 0 : Math.floor(r() * opts.length)];
