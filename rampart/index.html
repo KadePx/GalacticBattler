@@ -32,7 +32,7 @@
       * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
       html, body { margin: 0; height: 100%; background: #2a2622; color: var(--ink); overflow: hidden; font: 15px/1.4 'Alegreya Sans', system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
       #game { position: fixed; inset: 0; touch-action: none; }
-      #game canvas { width: 100%; height: 100%; display: block; }
+      #game canvas { display: block; }
       button { font: inherit; color: inherit; cursor: pointer; }
       .bar { position: fixed; z-index: 2; display: flex; gap: 6px; align-items: center; pointer-events: none; }
       .bar > * { pointer-events: auto; }
@@ -99,6 +99,7 @@
     <div id="panel" class="chip"></div>
     <div id="tip" class="bar">Tap a defender, then a stretch of wall to send them there.</div>
     <div id="bottom" class="bar">
+      <button id="idle" class="chip hire"><b>Courtyard</b><small>select idle</small></button>
       <button class="chip hire" data-k="archer"><b>Archer</b><small>30</small></button>
       <button class="chip hire" data-k="spear"><b>Spearman</b><small>25</small></button>
       <button class="chip hire" data-k="engineer"><b>Engineer</b><small>40</small></button>
@@ -109,9 +110,10 @@
         <h1>Rampart</h1>
         <div class="sub">Hold the wall. Keep the keep.</div>
         <ul>
-          <li>Tap a defender, then a stretch of wall, to send them there. Anyone left in the courtyard guards the keep.</li>
+          <li>Select defenders (drag a box, or tap them), then right-click or tap a stretch of wall to post them there. Anyone left in the courtyard guards the keep.</li>
           <li>Spearmen push ladders off. Archers reach farthest from the towers. Engineers mend stone and work the oil and ballistas faster.</li>
-          <li>Tap a stretch of wall to mount a ballista, oil or braziers, and to patch it between waves.</li>
+          <li>Click a stretch of wall to mount a ballista, oil or braziers, and to patch it between waves.</li>
+          <li>Move the camera with WASD or the screen edge, zoom with the wheel, turn with Q and E. On a phone, drag to look around and pinch to zoom.</li>
           <li>Watch the gate for rams and the wall for siege towers. If the keep falls, so do you.</li>
         </ul>
         <button id="play" class="big">Man the walls</button>
