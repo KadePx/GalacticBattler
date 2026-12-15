@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#2a2622" />
+    <title>Rampart – Castle Siege Defense, Free in Your Browser</title>
+    <meta name="description" content="Rampart is a free castle siege defense game. Post archers and spearmen on the wall, push ladders off, mount ballistas and boiling oil, and patch the stone between waves." />
+    <link rel="canonical" href="https://itskade.space/rampart/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="itskade.space" />
+    <meta property="og:url" content="https://itskade.space/rampart/" />
+    <meta property="og:title" content="Rampart – Castle Siege Defense, Free in Your Browser" />
+    <meta property="og:description" content="Rampart is a free castle siege defense game. Post archers and spearmen on the wall, push ladders off, mount ballistas and boiling oil, and patch the stone between waves." />
+    <meta property="og:image" content="https://itskade.space/thumbs/rampart.svg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Rampart – Castle Siege Defense, Free in Your Browser" />
+    <meta name="twitter:description" content="Rampart is a free castle siege defense game. Post archers and spearmen on the wall, push ladders off, mount ballistas and boiling oil, and patch the stone between waves." />
+    <meta name="twitter:image" content="https://itskade.space/thumbs/rampart.svg" />
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Rampart", "url": "https://itskade.space/rampart/", "description": "Rampart is a free castle siege defense game. Post archers and spearmen on the wall, push ladders off, mount ballistas and boiling oil, and patch the stone between waves.", "image": "https://itskade.space/thumbs/rampart.svg", "genre": ["Strategy", "Tower defense"], "gamePlatform": ["Web browser", "Desktop", "Mobile"], "applicationCategory": "Game", "operatingSystem": "Any", "playMode": "SinglePlayer", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Kade", "url": "https://itskade.space/"}, "isPartOf": {"@type": "WebSite", "name": "itskade.space", "url": "https://itskade.space/"}}</script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Grenze:wght@600;800&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --ink: #efe6d2; --dim: #b3a78f; --gold: #e8b04a; --blood: #c4492f; --ours: #6f9be0;
+        --panel: rgba(34, 28, 23, 0.9); --edge: rgba(232, 176, 74, 0.28);
+      }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; height: 100%; background: #2a2622; color: var(--ink); overflow: hidden; font: 15px/1.4 'Alegreya Sans', system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+      #game { position: fixed; inset: 0; touch-action: none; }
+      #game canvas { width: 100%; height: 100%; display: block; }
+      button { font: inherit; color: inherit; cursor: pointer; }
+      .bar { position: fixed; z-index: 2; display: flex; gap: 6px; align-items: center; pointer-events: none; }
+      .bar > * { pointer-events: auto; }
+      .chip { background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 10px; }
+      #home { color: var(--dim); text-decoration: none; }
+      #home:hover { color: var(--ink); }
+      #top { top: max(8px, env(safe-area-inset-top)); left: 8px; right: 8px; }
+      #top .grow { flex: 1; }
+      #wave { white-space: nowrap; font-family: Grenze, serif; font-weight: 800; font-size: 18px; letter-spacing: 0.02em; }
+      #gold { color: var(--gold); font-weight: 700; }
+      #keep { display: flex; align-items: center; gap: 8px; }
+      #keep i { display: block; width: 90px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+      #keep i b { display: block; height: 100%; width: 100%; background: var(--gold); transition: width 0.2s; }
+      .icon { width: 36px; height: 34px; padding: 0; display: grid; place-items: center; }
+      #bottom { bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; right: 8px; justify-content: center; flex-wrap: wrap; }
+      .hire { display: flex; flex-direction: column; align-items: flex-start; min-width: 96px; text-align: left; }
+      .hire b { font-weight: 700; }
+      .hire small { color: var(--gold); }
+      .hire:disabled { opacity: 0.45; cursor: default; }
+      #go { font-family: Grenze, serif; font-weight: 800; font-size: 19px; background: #8f2f1f; border-color: #e07a55; padding: 6px 18px; }
+      #go:disabled { display: none; }
+      #panel { position: fixed; z-index: 3; left: 50%; transform: translateX(-50%); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 62px); width: min(440px, calc(100% - 16px)); padding: 10px 12px; display: none; }
+      #panel.on { display: block; }
+      #panel h2 { margin: 0 0 4px; font: 800 20px Grenze, serif; display: flex; justify-content: space-between; align-items: baseline; }
+      #panel h2 small { font: 500 14px 'Alegreya Sans', sans-serif; color: var(--dim); }
+      #panel .hp { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; margin: 4px 0 8px; }
+      #panel .hp b { display: block; height: 100%; background: #b9ab92; }
+      #panel .hp.gate b { background: #a7703f; }
+      #panel .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+      #panel .row button { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 9px; }
+      #panel .row button:disabled { opacity: 0.4; cursor: default; }
+      #panel .row button small { color: var(--gold); margin-left: 4px; }
+      #panel p { margin: 6px 0 0; color: var(--dim); font-size: 14px; }
+      #tip { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 62px); left: 0; right: 0; justify-content: center; color: var(--dim); font-size: 14px; text-shadow: 0 1px 2px #000; }
+      #panel.on ~ #tip { display: none; }
+      .screen { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; background: rgba(28, 22, 18, 0.72); padding: 16px; }
+      .screen.off { display: none; }
+      .card { max-width: 420px; width: 100%; background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 22px 22px 18px; }
+      .card h1 { margin: 0; font: 800 52px/1 Grenze, serif; color: var(--gold); letter-spacing: 0.01em; }
+      .card .sub { color: var(--dim); margin: 6px 0 14px; }
+      .card ul { margin: 0 0 16px; padding-left: 18px; }
+      .card li { margin-bottom: 5px; }
+      .card .big { width: 100%; font: 800 22px Grenze, serif; padding: 10px; border-radius: 8px; background: #8f2f1f; border: 1px solid #e07a55; }
+      .card .best { color: var(--gold); margin: 10px 0 0; text-align: center; }
+      @media (max-width: 560px) {
+        #keep i { width: 56px; }
+        .hire { min-width: 0; padding: 4px 8px; }
+        #home span, .wide { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="top" class="bar">
+      <a id="home" class="chip" href="/" aria-label="itskade.space">‹<span> itskade.space</span></a>
+      <span id="wave" class="chip">Wave 1</span>
+      <span id="gold" class="chip">200</span>
+      <span id="keep" class="chip"><span class="wide">Keep</span><i><b></b></i></span>
+      <span class="grow"></span>
+      <button id="speed" class="chip icon" title="Speed (F)">1×</button>
+      <button id="pause" class="chip icon" title="Pause (P)">❚❚</button>
+      <button id="mute" class="chip icon" title="Sound (M)">♪</button>
+    </div>
+    <div id="panel" class="chip"></div>
+    <div id="tip" class="bar">Tap a defender, then a stretch of wall to send them there.</div>
+    <div id="bottom" class="bar">
+      <button class="chip hire" data-k="archer"><b>Archer</b><small>30</small></button>
+      <button class="chip hire" data-k="spear"><b>Spearman</b><small>25</small></button>
+      <button class="chip hire" data-k="engineer"><b>Engineer</b><small>40</small></button>
+      <button id="go" class="chip">Sound the horn</button>
+    </div>
+    <div id="menu" class="screen">
+      <div class="card">
+        <h1>Rampart</h1>
+        <div class="sub">Hold the wall. Keep the keep.</div>
+        <ul>
+          <li>Tap a defender, then a stretch of wall, to send them there. Anyone left in the courtyard guards the keep.</li>
+          <li>Spearmen push ladders off. Archers reach farthest from the towers. Engineers mend stone and work the oil and ballistas faster.</li>
+          <li>Tap a stretch of wall to mount a ballista, oil or braziers, and to patch it between waves.</li>
+          <li>Watch the gate for rams and the wall for siege towers. If the keep falls, so do you.</li>
+        </ul>
+        <button id="play" class="big">Man the walls</button>
+        <div id="best" class="best"></div>
+      </div>
+    </div>
+    <div id="over" class="screen off">
+      <div class="card">
+        <h1>The keep has fallen</h1>
+        <div id="overText" class="sub"></div>
+        <button id="again" class="big">Hold it again</button>
+      </div>
+    </div>
+    <script type="module" src="/src/rampart/main.ts"></script>
+  </body>
+</html>

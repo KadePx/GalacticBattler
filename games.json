@@ -220,6 +220,21 @@
       "tags": ["RTS", "Wave defense", "Zombies"],
       "note": "Best on desktop",
       "changefreq": "weekly"
+    },
+    {
+      "slug": "rampart",
+      "entry": "rampart",
+      "src": ["src/rampart"],
+      "name": "Rampart",
+      "section": "games",
+      "status": "draft",
+      "badge": "NEW",
+      "thumb": "/thumbs/rampart.svg",
+      "desc": "Hold a castle wall against waves of attackers. Post archers and spearmen on the wall, push ladders off, mount ballistas and boiling oil, and patch the stone between waves.",
+      "short": "Hold the wall against the siege.",
+      "tags": ["Siege defense", "Strategy", "Waves"],
+      "note": "Phone or desktop",
+      "changefreq": "weekly"
     }
   ]
 }
