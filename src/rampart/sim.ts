@@ -132,7 +132,7 @@ export const STATS: Record<Kind, Stats> = {
   xbow: { hp: 65, melee: 5, rate: 1.1, armor: 0.1, speed: 4, range: 58, dmg: 26, fire: 3.8 },
   spear: { hp: 110, melee: 12, rate: 1.1, armor: 0.2, speed: 4.2 },
   sword: { hp: 140, melee: 17, rate: 1.0, armor: 0.35, speed: 4 },
-  levy: { hp: 45, melee: 7, rate: 1.2, armor: 0, speed: 4.4 },
+  levy: { hp: 28, melee: 5, rate: 1.2, armor: 0, speed: 4.4 },
   foot: { hp: 90, melee: 11, rate: 1.1, armor: 0.25, speed: 4 },
   bow: { hp: 45, melee: 4, rate: 1.2, armor: 0, speed: 4.2, range: 46, dmg: 6, fire: 2.5 },
   knight: { hp: 230, melee: 22, rate: 1.0, armor: 0.45, speed: 3.8 },
@@ -143,7 +143,7 @@ export const SQUAD: Record<DefKind, { name: string; size: number; cost: number; 
   spear: { name: 'Spearmen', size: 40, cost: 260, desc: 'Hold the wall walk and shove the ladders off it.' },
   sword: { name: 'Men-at-arms', size: 30, cost: 400, desc: 'Armoured swordsmen, for wherever the fighting is thickest.' },
 };
-export const BOUNTY: Record<FoeKind, number> = { levy: 1, foot: 2, bow: 2, knight: 6 };
+export const BOUNTY: Record<FoeKind, number> = { levy: 0.6, foot: 1.5, bow: 1.5, knight: 5 };
 
 export type Step = { k: 'ground'; x: number; z: number } | { k: 'wall'; x: number; z: number; seg: number } | { k: 'up'; seg: number; x: number; z: number } | { k: 'down'; x: number; z: number };
 
@@ -161,6 +161,7 @@ export interface Unit {
   t: number; t0: number; fx: number; fz: number; fy: number; // climbing or on the stairs: from where, over t0 seconds
   burn: number; hit: number; face: number; moving: boolean; swing: number;
   dead: boolean; shots: number; pow: number;
+  jam: number; // stuck in a press of bodies: seconds before trying to move again
 }
 export type Order = { seg: number } | { x: number; z: number };
 export interface Squad { id: number; kind: DefKind; name: string; size: number; order: Order | null; members: Unit[]; vet: number }
@@ -168,7 +169,7 @@ export interface Company { id: number; kind: FoeKind; aim: 'ladder' | 'gate' | '
 export interface Ladder { id: number; seg: number; x: number; z: number; tx: number; tz: number; push: number; climbing: number; last: number; siege: Engine | null }
 export type EngineKind = 'ram' | 'siege' | 'trebuchet';
 export interface Engine { id: number; kind: EngineKind; x: number; z: number; hp: number; max: number; state: 'move' | 'work' | 'docked' | 'leave'; seg: number; gx: number; gz: number; carry: number; cd: number; ammo: number; face: number; hit: number; dead: boolean }
-export interface Shot { kind: 'arrow' | 'bolt' | 'fire' | 'stone' | 'foe' | 'ballista'; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; t: number; dur: number; hit: (() => void) | null }
+export interface Shot { kind: 'arrow' | 'bolt' | 'fire' | 'stone' | 'foe' | 'ballista' | 'rock'; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; t: number; dur: number; hit: (() => void) | null }
 export interface Fx { kind: 'oil' | 'dust' | 'smash' | 'text'; x: number; y: number; z: number; t: number; dur: number; text?: string; color?: string }
 export interface Corpse { x: number; y: number; z: number; team: 0 | 1; kind: Kind; rot: number }
 
@@ -306,6 +307,8 @@ const BIG = 1 << 30;
 const pass = (g: Game, c: number, team: number, gateCost: number) => walkable(g, c, team) || (gateCost > 0 && g.grid[c] === GATE);
 /** The attackers' way to the keep: round the walls, through the gates (battering them) or a breach. */
 function keepField(g: Game) {
+  const have = g.fields.get('1:keep');
+  if (have) return have;
   const goals: number[] = [];
   for (let dz = -KEEP.half - 1; dz <= KEEP.half + 1; dz++) for (let dx = -KEEP.half - 1; dx <= KEEP.half + 1; dx++) {
     const c = cellOf(KEEP.x + dx, KEEP.z + dz);
@@ -354,7 +357,7 @@ function makeUnit(g: Game, team: 0 | 1, kind: Kind, x: number, z: number, sq: nu
   const u: Unit = {
     id: g.nextId++, team, kind, hp, max: hp, x, z, y: 0, lvl: 'ground', seg: -1, sq, path: [], slot: null,
     cd: g.rnd() * st.rate, think: g.rnd() * 0.5, tgt: null, carry: false, ladder: null, stair: null, reroute: false,
-    t: 0, t0: 1, fx: 0, fz: 0, fy: 0, burn: 0, hit: 0, face: team ? 0 : Math.PI, moving: false, swing: 0, dead: false, shots: 0, pow: 1,
+    t: 0, t0: 1, fx: 0, fz: 0, fy: 0, burn: 0, hit: 0, face: team ? 0 : Math.PI, moving: false, swing: 0, dead: false, shots: 0, pow: 1, jam: 0,
   };
   g.units.push(u);
   return u;
@@ -569,11 +572,12 @@ function unstick(g: Game, u: Unit) {
 /** Who comes in wave n: companies of men, and engines. */
 export function waveList(n: number) {
   return {
-    levy: Math.min(22, 4 + n), foot: n >= 2 ? Math.min(14, Math.floor(n * 0.8)) : 0, bow: Math.min(12, 2 + Math.floor(n / 2)), knight: n >= 4 ? Math.min(10, Math.floor((n - 2) / 2)) : 0,
+    // the horde: mostly levies, in their thousands by the later waves
+    levy: Math.min(64, 8 + n * 4), foot: n >= 2 ? Math.min(16, n) : 0, bow: Math.min(12, 2 + Math.floor(n / 2)), knight: n >= 4 ? Math.min(10, Math.floor((n - 2) / 2)) : 0,
     ram: n >= 2 ? Math.min(4, 1 + Math.floor(n / 5)) : 0, siege: n >= 3 ? Math.min(8, n - 2) : 0, trebuchet: n >= 3 ? Math.min(6, Math.floor(n / 2)) : 0,
   };
 }
-export const CO_SIZE: Record<FoeKind, number> = { levy: 40, foot: 32, bow: 24, knight: 16 };
+export const CO_SIZE: Record<FoeKind, number> = { levy: 50, foot: 32, bow: 24, knight: 16 };
 /** Stretches the army can put ladders to: the outer ring's front and flanks, and the barbican. */
 const assaultable = (s: Seg) => s.kind === 'wall' && !s.breached && (s.ring === 'barbican' || (s.ring === 'outer' && s.nz <= 0));
 
@@ -589,7 +593,7 @@ export function startWave(g: Game) {
     return ws[0].s;
   };
   const at = (t: number, fn: () => void) => g.queue.push({ at: t, fn });
-  const spread = 30 + g.wave * 4;
+  const spread = 40 + g.wave * 6;
   for (let i = 0; i < w.trebuchet; i++) at(r() * 6, () => engine(g, 'trebuchet', pickWall()));
   for (let i = 0; i < w.siege; i++) at(2 + r() * 12, () => engine(g, 'siege', pickWall()));
   for (let i = 0; i < w.ram; i++) at(4 + i * 20 + r() * 6, () => engine(g, 'ram', null));
@@ -608,8 +612,8 @@ function company(g: Game, kind: FoeKind, aim: Company['aim'], seg: Seg) {
   // they form up far out in the field in front of their target
   const fx = Math.max(-138, Math.min(138, seg.cx + seg.nx * 150 + (r() - 0.5) * 50)), fz = Math.max(SPAWN_Z, Math.min(-70, seg.cz + seg.nz * 150 + (r() - 0.5) * 20));
   if (aim === 'shoot') { co.x = seg.cx + seg.nx * 38 + (r() - 0.5) * 12; co.z = seg.cz + seg.nz * 38 - 4; }
-  for (let i = 0; i < CO_SIZE[kind]; i++) co.members.push(makeUnit(g, 1, kind, fx + (r() - 0.5) * 16, fz + (r() - 0.5) * 10, co.id));
-  if (aim === 'ladder') { const n = 3 + (r() < 0.5 ? 1 : 0); for (let i = 0; i < n; i++) co.members[i].carry = true; }
+  for (let i = 0; i < CO_SIZE[kind]; i++) co.members.push(makeUnit(g, 1, kind, fx + (r() - 0.5) * 22, fz + (r() - 0.5) * 12, co.id));
+  if (aim === 'ladder') { const n = 4 + (r() < 0.5 ? 1 : 0); for (let i = 0; i < n; i++) co.members[i].carry = true; }
   g.companies.push(co);
 }
 
@@ -652,7 +656,7 @@ function die(g: Game, u: Unit) {
   }
   const fell = u.lvl === 'climb';
   g.corpses.push({ x: u.x, y: fell ? 0 : u.y, z: fell ? u.z - 1 : u.z, team: u.team, kind: u.kind, rot: g.rnd() * 6.28 });
-  if (g.corpses.length > 3000) g.corpses.splice(0, g.corpses.length - 3000);
+  if (g.corpses.length > 5000) g.corpses.splice(0, g.corpses.length - 5000);
   if (u.team === 1) { g.kills++; g.gold += BOUNTY[u.kind as FoeKind]; if (g.rnd() < 0.3) g.events.push('die'); }
   else { g.lost++; g.events.push('ouch'); }
 }
@@ -705,11 +709,18 @@ function dropLadder(g: Game, l: Ladder) {
     if (u.lvl === 'climb') { hurt(g, u, 25 + u.y * 8); if (!u.dead) { u.lvl = 'ground'; u.y = 0; u.x = l.x; u.z = l.z; } }
   }
   g.events.push('ladder');
+  // the horde doesn't give up on a wall: someone below picks the ladder up again
+  if (g.rnd() < 0.7) {
+    const co = g.companies.find((c) => c.aim === 'ladder' && c.seg === l.seg && c.members.length > 6);
+    const heir = co?.members.find((m) => !m.dead && !m.carry && m.lvl === 'ground');
+    if (heir) { heir.carry = true; heir.t = 0; }
+  }
 }
 
 // ================================================================ the tick
 
 const HB = 4; // hash bucket size, metres
+const coById = new Map<number, Company>(); // rebuilt every tick
 const hkey = (bx: number, bz: number) => ((bz + 100) << 10) | (bx + 100);
 function rehash(g: Game) {
   g.hash.clear();
@@ -763,6 +774,8 @@ export function tick(g: Game, dt: number) {
   }
   g.budget = 1;
   rehash(g);
+  coById.clear();
+  for (const c of g.companies) coById.set(c.id, c);
   for (const u of g.units) if (!u.dead) step(g, u, dt);
   for (const e of g.engines) if (!e.dead) stepEngine(g, e, dt);
 
@@ -798,7 +811,7 @@ export function tick(g: Game, dt: number) {
   if (g.keep <= 0) { g.keep = 0; g.phase = 'lost'; g.events.push('lost'); return; }
   if (g.phase === 'wave' && g.clock > 300 && !g.queue.length) {
     const left = g.units.filter((u) => u.team === 1);
-    if (left.length < 50 && left.every((u) => !isInside(u.x, u.z) && u.lvl === 'ground')) {
+    if (left.length < 100 && left.every((u) => !isInside(u.x, u.z) && u.lvl === 'ground')) {
       for (const u of left) u.dead = true;
       g.units = g.units.filter((u) => !u.dead);
       g.companies = [];
@@ -808,7 +821,7 @@ export function tick(g: Game, dt: number) {
   }
   if (g.phase === 'wave' && !g.queue.length && !g.units.some((u) => u.team === 1) && g.engines.every((e) => e.state === 'docked' || e.state === 'leave')) {
     g.phase = 'build';
-    const bonus = 300 + g.wave * 60;
+    const bonus = 400 + g.wave * 100;
     g.gold += bonus;
     g.engines = []; g.ladders = []; g.companies = [];
     for (const u of g.units) { u.hp = u.max; u.burn = 0; }
@@ -886,7 +899,7 @@ function step(g: Game, u: Unit, dt: number) {
   const st = STATS[u.kind];
   u.hit = Math.max(0, u.hit - dt);
   u.swing = Math.max(0, u.swing - dt);
-  u.cd -= dt; u.think -= dt;
+  u.cd -= dt; u.think -= dt; u.jam -= dt;
   u.moving = false;
   if (u.burn > 0) { u.burn -= dt; hurt(g, u, dt * 9); if (u.dead) return; }
 
@@ -939,6 +952,23 @@ function step(g: Game, u: Unit, dt: number) {
     } else if (level && d < chaseRange(u) && !(u.team === 0 && u.path.length)) {
       moveToward(g, u, t.x, t.z, st.speed, dt);
       return;
+    }
+  } else if (!st.range && u.team === 0 && u.lvl === 'wall' && !u.path.length) {
+    // nobody up here to fight: drop rocks on whoever crowds the foot of the wall
+    if (u.cd <= 0) {
+      let low: Unit | null = null, ld = 7.5;
+      near(g, u.x, u.z, 7.5, (o) => {
+        if (o.team !== 1 || (o.lvl !== 'ground' && o.lvl !== 'climb') || isInside(o.x, o.z)) return;
+        const d = Math.hypot(o.x - u.x, o.z - u.z) - (o.lvl === 'climb' ? 3 : 0);
+        if (d < ld) { ld = d; low = o; }
+      });
+      const o = low as Unit | null;
+      if (!o) u.cd = 0.5 + g.rnd() * 0.4;
+      else {
+        u.cd = 2.4 * (0.85 + g.rnd() * 0.3); u.swing = 0.35; u.face = Math.atan2(o.x - u.x, o.z - u.z);
+        const dmg = 16 * u.pow;
+        g.shots.push({ kind: 'rock', x0: u.x, y0: u.y + 1.4, z0: u.z, x1: o.x, y1: o.y + 0.8, z1: o.z, t: 0, dur: 0.55, hit: () => hurt(g, o, dmg, 0.3) });
+      }
     }
   } else if (!st.range && u.team === 0 && u.lvl === 'ground' && g.engines.length) {
     const e = g.engines.find((q) => q.state !== 'leave' && Math.hypot(q.x - u.x, q.z - u.z) < chaseRange(u) + 2);
@@ -1016,12 +1046,18 @@ function inSeg(s: Seg, x: number, z: number) {
 }
 /** A step on the ground, shouldering past friends and never into a wall. */
 function walk(g: Game, u: Unit, vx: number, vz: number, dist: number) {
-  let sx = 0, sz = 0;
+  if (u.jam > 0) return;
+  let sx = 0, sz = 0, ahead = 0;
   near(g, u.x, u.z, 1, (o) => {
     if (o === u || o.lvl !== 'ground') return;
     const ox = u.x - o.x, oz = u.z - o.z, d = Math.hypot(ox, oz);
-    if (d < 0.8 && d > 0.001) { sx += (ox / d) * (0.8 - d); sz += (oz / d) * (0.8 - d); }
+    if (d < 0.8 && d > 0.001) {
+      sx += (ox / d) * (0.8 - d); sz += (oz / d) * (0.8 - d);
+      if (d < 0.6 && ox * vx + oz * vz < 0) ahead++;
+    }
   });
+  // a press of bodies in front: hold, and only shuffle apart, so a crowd backs up instead of piling into one spot
+  if (ahead >= 2) { vx = 0; vz = 0; dist *= 0.5; u.jam = 0.12 + g.rnd() * 0.2; }
   vx += sx * 2; vz += sz * 2;
   const L = Math.hypot(vx, vz) || 1;
   vx /= L; vz /= L;
@@ -1083,7 +1119,7 @@ function attacker(g: Game, u: Unit, dt: number) {
     if (moveToward(g, u, p.x, p.z, st.speed * 0.85, dt)) u.path.shift();
     return;
   }
-  const co = g.companies.find((c) => c.id === u.sq);
+  const co = coById.get(u.sq) ?? g.companies.find((c) => c.id === u.sq);
   if (!co || co.aim === 'gate' || isInside(u.x, u.z)) { toKeep(g, u, dt); return; }
   if (co.aim === 'shoot') {
     // stand off and shoot; out of arrows, join the assault

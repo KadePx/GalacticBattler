@@ -5,19 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#2a2622" />
     <title>Rampart – Castle Siege Defense, Free in Your Browser</title>
-    <meta name="description" content="Rampart is a free 3D castle siege game. Command squads of archers, crossbows, spearmen and men-at-arms across a concentric castle as armies of a thousand come with ladders, rams, siege towers and trebuchets." />
+    <meta name="description" content="Rampart is a free 3D castle siege game. Command squads of archers, crossbows, spearmen and men-at-arms across a concentric castle as hordes of thousands come with ladders, rams, siege towers and trebuchets." />
     <link rel="canonical" href="https://itskade.space/rampart/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="itskade.space" />
     <meta property="og:url" content="https://itskade.space/rampart/" />
     <meta property="og:title" content="Rampart – Castle Siege Defense, Free in Your Browser" />
-    <meta property="og:description" content="Rampart is a free 3D castle siege game. Command squads of archers, crossbows, spearmen and men-at-arms across a concentric castle as armies of a thousand come with ladders, rams, siege towers and trebuchets." />
+    <meta property="og:description" content="Rampart is a free 3D castle siege game. Command squads of archers, crossbows, spearmen and men-at-arms across a concentric castle as hordes of thousands come with ladders, rams, siege towers and trebuchets." />
     <meta property="og:image" content="https://itskade.space/thumbs/rampart.svg" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Rampart – Castle Siege Defense, Free in Your Browser" />
-    <meta name="twitter:description" content="Rampart is a free 3D castle siege game. Command squads of archers, crossbows, spearmen and men-at-arms across a concentric castle as armies of a thousand come with ladders, rams, siege towers and trebuchets." />
+    <meta name="twitter:description" content="Rampart is a free 3D castle siege game. Command squads of archers, crossbows, spearmen and men-at-arms across a concentric castle as hordes of thousands come with ladders, rams, siege towers and trebuchets." />
     <meta name="twitter:image" content="https://itskade.space/thumbs/rampart.svg" />
-    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Rampart", "url": "https://itskade.space/rampart/", "description": "Rampart is a free 3D castle siege game. Command squads of archers, crossbows, spearmen and men-at-arms across a concentric castle as armies of a thousand come with ladders, rams, siege towers and trebuchets.", "image": "https://itskade.space/thumbs/rampart.svg", "genre": ["Strategy", "Tower defense"], "gamePlatform": ["Web browser", "Desktop", "Mobile"], "applicationCategory": "Game", "operatingSystem": "Any", "playMode": "SinglePlayer", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Kade", "url": "https://itskade.space/"}, "isPartOf": {"@type": "WebSite", "name": "itskade.space", "url": "https://itskade.space/"}}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Rampart", "url": "https://itskade.space/rampart/", "description": "Rampart is a free 3D castle siege game. Command squads of archers, crossbows, spearmen and men-at-arms across a concentric castle as hordes of thousands come with ladders, rams, siege towers and trebuchets.", "image": "https://itskade.space/thumbs/rampart.svg", "genre": ["Strategy", "Tower defense"], "gamePlatform": ["Web browser", "Desktop", "Mobile"], "applicationCategory": "Game", "operatingSystem": "Any", "playMode": "SinglePlayer", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Kade", "url": "https://itskade.space/"}, "isPartOf": {"@type": "WebSite", "name": "itskade.space", "url": "https://itskade.space/"}}</script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -37,6 +37,7 @@
       .bar { position: fixed; z-index: 2; display: flex; gap: 6px; align-items: center; pointer-events: none; }
       .bar > * { pointer-events: auto; }
       .chip { background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 10px; }
+      .chip.on { border-color: #f4cf6a; color: #f4cf6a; }
       #home { color: var(--dim); text-decoration: none; }
       #home:hover { color: var(--ink); }
       #top { top: max(8px, env(safe-area-inset-top)); left: 8px; right: 8px; }
@@ -118,6 +119,7 @@
       <span id="keep" class="chip"><span class="wide">Keep</span><i><b></b></i></span>
       <span id="foes" class="chip" title="Attackers still coming"></span>
       <span class="grow"></span>
+      <button id="view" class="chip icon" title="Wall view (T)">⌂</button>
       <button id="speed" class="chip icon" title="Speed (F)">1×</button>
       <button id="pause" class="chip icon" title="Pause (P)">❚❚</button>
       <button id="mute" class="chip icon" title="Sound (M)">♪</button>
@@ -138,7 +140,7 @@
           <li>Bows thin the army as it crosses the field. Spearmen shove the ladders off. Men-at-arms hold the baileys and can sally out to hack at a ram.</li>
           <li>Click a wall to mount a ballista, boiling oil or braziers, and to patch it between waves.</li>
           <li>Trebuchets bring the walls down, rams break the gates, siege towers drop men onto the wall walk. If they reach the keep, it falls.</li>
-          <li>WASD or the screen edge to pan, wheel to zoom, Q and E to turn. On a phone, drag to look round and pinch to zoom.</li>
+          <li>WASD or the screen edge to pan, wheel to zoom, Q and E to turn, T to stand on the wall. On a phone, drag to look round and pinch to zoom.</li>
         </ul>
         <button id="play" class="big">Man the walls</button>
         <div id="best" class="best"></div>

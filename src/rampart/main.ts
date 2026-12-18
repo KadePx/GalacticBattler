@@ -208,14 +208,14 @@ const SOLDIERS: M.SoldierKind[] = ['archer', 'xbow', 'spear', 'sword', 'levy', '
 const peopleMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 const people = new Map<M.SoldierKind, THREE.InstancedMesh>();
 for (const k of SOLDIERS) {
-  const im = new THREE.InstancedMesh(M.soldierGeo(k), peopleMat, ['levy', 'foot', 'bow', 'knight'].includes(k) ? 2400 : k === 'carrier' ? 300 : 820);
+  const im = new THREE.InstancedMesh(M.soldierGeo(k), peopleMat, k === 'levy' ? 5000 : ['foot', 'bow', 'knight'].includes(k) ? 2400 : k === 'carrier' ? 600 : 820);
   im.castShadow = true; im.frustumCulled = false;
   im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   im.setColorAt(0, new THREE.Color(1, 1, 1));
   scene.add(im);
   people.set(k, im);
 }
-const corpses = new THREE.InstancedMesh(M.corpseGeo(), peopleMat, 3000);
+const corpses = new THREE.InstancedMesh(M.corpseGeo(), peopleMat, 5000);
 corpses.frustumCulled = false; corpses.receiveShadow = true;
 corpses.setColorAt(0, new THREE.Color(1, 1, 1));
 scene.add(corpses);
@@ -252,11 +252,13 @@ sound.muted = save.muted;
 // ---------------------------------------------------------------- camera
 
 const touchy = matchMedia('(pointer: coarse)').matches;
-const cam = { x: 0, z: -14, dist: 150, tdist: 150, yaw: 0, tyaw: 0, pitch: 0.92 };
+const HIGH = 0.92, LOW = 0.5;
+const cam = { x: 0, z: -14, dist: 150, tdist: 150, yaw: 0, tyaw: 0, pitch: HIGH, tpitch: HIGH };
 if (innerWidth < innerHeight) { cam.dist = cam.tdist = 210; }
 function placeCamera(dt: number) {
   cam.dist += (cam.tdist - cam.dist) * Math.min(1, dt * 9);
   cam.yaw += (cam.tyaw - cam.yaw) * Math.min(1, dt * 9);
+  cam.pitch += (cam.tpitch - cam.pitch) * Math.min(1, dt * 6);
   cam.x = Math.max(-150, Math.min(150, cam.x));
   cam.z = Math.max(-170, Math.min(75, cam.z));
   const pitch = cam.pitch + (cam.dist < 60 ? (60 - cam.dist) * -0.006 : 0); // flatter when close in
@@ -468,7 +470,8 @@ addEventListener('keydown', (e) => {
   else if (k === 'm') toggleMute();
   else if (k === 'q') cam.tyaw -= Math.PI / 8;
   else if (k === 'e') cam.tyaw += Math.PI / 8;
-  else if (k === 'r') { cam.tyaw = 0; cam.x = 0; cam.z = -14; cam.tdist = 150; }
+  else if (k === 'r') { cam.tyaw = 0; cam.x = 0; cam.z = -14; cam.tdist = 150; cam.tpitch = HIGH; $('view').classList.remove('on'); }
+  else if (k === 't') wallView();
   else if (k === 'a' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); keys.delete('a'); select(g.squads, false); }
   else if (e.code === 'Space') { e.preventDefault(); if (g.phase === 'build') go(); else togglePause(); }
   else if (e.code === 'Escape') { picked.clear(); selSeg = -1; refresh(); }
@@ -500,6 +503,14 @@ function go() { if (g.phase === 'build') { startWave(g); selSeg = -1; refresh();
 goBtn.onclick = go;
 function cycleSpeed() { speed = speed === 1 ? 2 : speed === 2 ? 3 : 1; $('speed').textContent = speed + '×'; }
 $('speed').onclick = cycleSpeed;
+/** Down onto the battlements: a low view over the front wall at the field, and back up again. */
+function wallView() {
+  const low = cam.tpitch === HIGH;
+  cam.tpitch = low ? LOW : HIGH;
+  if (low) { cam.tyaw = 0; cam.z = -22; cam.tdist = 52; } else { cam.z = -14; cam.tdist = 150; }
+  $('view').classList.toggle('on', low);
+}
+$('view').onclick = wallView;
 function togglePause() { paused = !paused; $('pause').textContent = paused ? '▶' : '❚❚'; }
 $('pause').onclick = togglePause;
 function toggleMute() { save.muted = !save.muted; sound.muted = save.muted; store(); $('mute').style.opacity = save.muted ? '0.4' : '1'; }
@@ -625,7 +636,7 @@ function hud() {
   goBtn.textContent = `Sound the horn · wave ${g.wave + 1}`;
   hireBar.querySelectorAll<HTMLButtonElement>('.hire').forEach((b) => { b.disabled = g.gold < SQUAD[b.dataset.k as DefKind].cost || g.squads.length >= MAX_SQUADS; });
   $('tip').textContent = picked.size ? ''
-    : g.phase === 'build' && !g.wave ? (touchy ? 'Tap a squad, then tap a wall to post it. Drag to look round, pinch to zoom and turn.' : 'Drag a box round a squad (or click its card), then right-click a wall. WASD to pan, wheel to zoom, Q and E to turn.')
+    : g.phase === 'build' && !g.wave ? (touchy ? 'Tap a squad, then tap a wall to post it. Drag to look round, pinch to zoom and turn.' : 'Drag a box round a squad (or click its card), then right-click a wall. WASD to pan, wheel to zoom, Q and E to turn, T for the wall view.')
     : g.phase === 'build' ? 'Between waves: hire, drill, patch the stone and mount engines, then sound the horn.' : '';
   drawRoster();
   panel();
@@ -662,6 +673,8 @@ const engineViews = new Map<Engine, { root: THREE.Object3D; arm?: THREE.Object3D
 const shotViews = new Map<Shot, THREE.Mesh>();
 const fxViews = new Map<Fx, THREE.Group>();
 const puffGeo = new THREE.IcosahedronGeometry(1, 0);
+const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.22, 0), M.mat(0x8a8377), 800);
+rocks.frustumCulled = false; rocks.count = 0; scene.add(rocks);
 const stoneGeo = new THREE.DodecahedronGeometry(0.7, 0), boltGeo = new THREE.BoxGeometry(0.18, 0.18, 3);
 let corpseCount = -1, corpseGame: Game | null = null;
 
@@ -735,9 +748,9 @@ function sync(time: number, dt: number) {
   rings.count = ringN; rings.instanceMatrix.needsUpdate = true;
 
   // the fallen (only rebuilt when the list changes)
-  if (corpseGame !== g || corpseCount !== g.corpses.length || (g.corpses.length && corpseCount === 3000)) {
+  if (corpseGame !== g || corpseCount !== g.corpses.length || (g.corpses.length && corpseCount === 5000)) {
     corpseGame = g; corpseCount = g.corpses.length;
-    const list = g.corpses.slice(-3000);
+    const list = g.corpses.slice(-5000);
     list.forEach((c, i) => {
       dummy.position.set(c.x, c.y + 0.02, c.z); dummy.rotation.set(0, c.rot, 0); dummy.scale.setScalar(1.1); dummy.updateMatrix();
       corpses.setMatrixAt(i, dummy.matrix);
@@ -798,11 +811,11 @@ function sync(time: number, dt: number) {
   for (const [e, v] of engineViews) if (!g.engines.includes(e)) { scene.remove(v.root); engineViews.delete(e); }
 
   // shots: arrows instanced, the big ones as meshes
-  let an = 0, fn = 0;
+  let an = 0, fn = 0, rn = 0;
   for (const s of g.shots) {
     const k = Math.min(1, s.t / s.dur);
     const dist = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
-    const arc = s.kind === 'stone' ? 20 : s.kind === 'ballista' ? 0.5 : dist * 0.12;
+    const arc = s.kind === 'stone' ? 20 : s.kind === 'ballista' ? 0.5 : s.kind === 'rock' ? 0.8 : dist * 0.12;
     const at = (q: number, out: THREE.Vector3) => out.set(s.x0 + (s.x1 - s.x0) * q, s.y0 + (s.y1 - s.y0) * q + Math.sin(q * Math.PI) * arc, s.z0 + (s.z1 - s.z0) * q);
     at(k, dummy.position);
     at(Math.min(1, k + 0.03), tmp);
@@ -813,6 +826,7 @@ function sync(time: number, dt: number) {
       if (s.kind === 'ballista') m.lookAt(tmp); else m.rotation.x += dt * 4;
       continue;
     }
+    if (s.kind === 'rock') { dummy.scale.setScalar(1); dummy.rotation.set(k * 5, k * 3, 0); dummy.updateMatrix(); if (rn < 800) rocks.setMatrixAt(rn++, dummy.matrix); continue; }
     dummy.scale.setScalar(s.kind === 'bolt' ? 0.8 : 1);
     dummy.rotation.set(0, 0, 0);
     dummy.lookAt(tmp);
@@ -821,6 +835,7 @@ function sync(time: number, dt: number) {
     else if (an < arrows.instanceMatrix.count) arrows.setMatrixAt(an++, dummy.matrix);
   }
   arrows.count = an; arrows.instanceMatrix.needsUpdate = true;
+  rocks.count = rn; rocks.instanceMatrix.needsUpdate = true;
   fireArrows.count = fn; fireArrows.instanceMatrix.needsUpdate = true;
   for (const [s, m] of shotViews) if (!g.shots.includes(s)) { scene.remove(m); shotViews.delete(s); }
 
