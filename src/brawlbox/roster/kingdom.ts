@@ -19,4 +19,10 @@ export const ROWS: Row[] = [
   ['king', 'The King', '👑', 1, 2200, 90, 0.9, 0, 4, 0.7, { armor: 0.55, splash: 2.2, knock: 1, spawn: ['swordsman', 3, 9] }, { b: 'man', w: 'sword', h: 'crown', s: 1.8, c: 0x8a2be2 }],
   ['monk', 'Healing Monks', '🙏', 4, 60, 0, 1.2, 14, 4, 0.4, { heal: 18, shot: 'magic' }, { b: 'man', w: 'staff', h: 'hood', c: 0xd9c8a0 }],
   ['bannerman', 'Berserkers', '😡', 6, 120, 26, 0.6, 0, 5.4, 0.42, { leech: 0.3 }, { b: 'man', w: 'axe', h: 'mohawk', skin: 0xd99a7a }],
+  ['pikeman', 'Pike Block', '📏', 10, 75, 14, 1.4, 2, 3.7, 0.4, { armor: 0.2, knock: 1.2 }, { b: 'man', w: 'spear', h: 'helm', c: 0x55585c }],
+  ['courtjester', 'Court Jesters', '🃏', 4, 70, 30, 1.8, 16, 6, 0.4, { shot: 'bomb', splash: 2.4, knock: 1.5 }, { b: 'man', w: 'bomb', h: 'feather', c: 0x7a3a9a }],
+  ['royalstandard', 'Royal Standard', '🚩', 1, 700, 0, 1.0, 16, 4.2, 0.6, { heal: 14, splash: 6, shot: 'magic', armor: 0.4 }, { b: 'man', w: 'banner', h: 'helm', s: 1.3, c: 0x8c9095 }],
+  ['griffonknight', 'Griffon Knights', '🦅', 2, 420, 42, 1.1, 0, 10.5, 1.1, { fly: true, charge: 3, knock: 1.5, armor: 0.2 }, { b: 'bird', s: 2.2, c: 0xc49a4a }],
+  ['belfry', 'Royal Belfry', '🗼', 1, 3200, 18, 0.5, 34, 2.4, 2.4, { shot: 'arrow', armor: 0.4, siege: 2, split: ['swordsman', 6] }, { b: 'cart', w: 'ballista', s: 2.4 }],
+  ['castlegolem', 'Castle Golem', '🏰', 1, 6500, 240, 2.6, 0, 3, 2.8, { armor: 0.5, splash: 3.6, knock: 3, siege: 5 }, { b: 'man', s: 4.4, w: 'hammer', h: 'bucket', c: 0x9a927f, skin: 0x9a927f }],
 ];

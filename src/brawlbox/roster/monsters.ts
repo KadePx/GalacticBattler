@@ -20,4 +20,11 @@ export const ROWS: Row[] = [
   ['slimelet', 'Slimes', '🫧', 8, 110, 12, 1.0, 0, 4.6, 0.55, { split: ['slimeling', 2] }, { b: 'blob', s: 0.9, c: 0x6fd65a }],
   ['slimeling', 'Slimelings', '💧', 20, 24, 5, 0.8, 0, 5.4, 0.28, {}, { b: 'blob', s: 0.45, c: 0x8fe67a }],
   ['kraken', 'Kraken', '🐙', 1, 6000, 120, 0.8, 5, 2.2, 2.6, { splash: 5, knock: 4, regen: 30, slow: 0.6 }, { b: 'spider', s: 3.6, c: 0x8a3f6a }],
+  ['manticore', 'Manticores', '🦂', 2, 420, 38, 1.1, 18, 7.5, 0.9, { shot: 'bolt', pierce: 0.5 }, { b: 'beast', s: 1.6, c: 0xb5652f }],
+  ['basilisk', 'Basilisk', '🐍', 1, 1800, 60, 1.5, 22, 4.4, 1.5, { shot: 'magic', slow: 0.3, pierce: 0.6 }, { b: 'snake', s: 3.5, c: 0x6b6f7a }],
+  ['cerberus', 'Cerberus', '🐕', 1, 2000, 55, 0.45, 0, 8.5, 1.4, { burn: 10, splash: 1.6, charge: 2 }, { b: 'beast', s: 2.6, c: 0x2a2530 }],
+  ['rocktitan', 'Rock Titan', '🗿', 1, 8000, 300, 3.0, 0, 2.4, 4.5, { splash: 5, knock: 5, siege: 8, armor: 0.4 }, { b: 'man', s: 7, c: 0x7d756a, skin: 0x7d756a }],
+  ['greatworm', 'Great Worm', '🪱', 1, 3400, 130, 1.5, 0, 5.5, 2, { armor: 0.3, splash: 2.6, siege: 3, leech: 0.2 }, { b: 'snake', s: 5, c: 0x8a5a4a }],
+  ['gazer', 'Evil Eye', '🧿', 1, 900, 90, 1.8, 30, 5, 1.3, { fly: true, shot: 'laser', pierce: 0.8, antiair: 2 }, { b: 'ball', s: 1.3, c: 0x8f5f3f }],
+  ['shroomfolk', 'Mushroom Folk', '🍄', 8, 45, 0, 1.2, 10, 3.6, 0.4, { heal: 6, splash: 2.5, shot: 'spit' }, { b: 'blob', s: 0.7, c: 0xefe6d2 }],
 ];

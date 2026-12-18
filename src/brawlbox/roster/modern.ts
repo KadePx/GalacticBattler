@@ -20,4 +20,11 @@ export const ROWS: Row[] = [
   ['aagun', 'Flak Guns', '🌂', 2, 400, 60, 0.5, 60, 2.4, 1.1, { shot: 'bullet', antiair: 4, splash: 2 }, { b: 'cart', w: 'ballista', c: 0x55633a }],
   ['heli', 'Attack Chopper', '🚁', 1, 1300, 26, 0.12, 32, 12, 1.6, { fly: true, shot: 'bullet', armor: 0.3 }, { b: 'ufo', s: 1.6, c: 0x3f4a3a }],
   ['jet', 'Strike Jets', '✈️', 2, 500, 240, 4, 26, 22, 1.4, { fly: true, shot: 'bomb', splash: 5, siege: 4 }, { b: 'bird', s: 1.8, c: 0x9aa3a8 }],
+  ['hazmat', 'Hazmat Squad', '☣️', 5, 100, 5, 0.2, 9, 4, 0.42, { shot: 'spit', splash: 2.2, slow: 0.5, pierce: 1 }, { b: 'man', w: 'biggun', h: 'bucket', c: 0xf07a20 }],
+  ['bulldozer', 'Bulldozer', '🚜', 1, 3000, 70, 1.0, 0, 3.6, 1.9, { armor: 0.7, splash: 3, knock: 5, siege: 4 }, { b: 'tank', w: 'drill', s: 1.3, c: 0xd9772b }],
+  ['monstertruck', 'Monster Truck', '🛞', 1, 1600, 120, 1.1, 0, 10, 2, { charge: 3, splash: 2.5, knock: 3, armor: 0.3 }, { b: 'tank', s: 1.4, c: 0x3a3a44 }],
+  ['firetruck', 'Fire Engine', '🚒', 1, 1400, 8, 0.15, 22, 7, 1.9, { shot: 'frost', splash: 1.5, knock: 2, slow: 0.6, armor: 0.2 }, { b: 'tank', s: 1.4, c: 0xc8ccd0 }],
+  ['apc', 'Troop Carrier', '🚐', 1, 1800, 14, 0.14, 30, 7.5, 1.8, { armor: 0.6, shot: 'bullet', split: ['rifle', 6] }, { b: 'tank', s: 1.3, c: 0x6a7050 }],
+  ['mlrs', 'Rocket Artillery', '🚛', 1, 600, 45, 0.5, 90, 5, 1.8, { shot: 'bomb', splash: 3.5, siege: 3 }, { b: 'tank', s: 1.3, c: 0x55633a }],
+  ['bomberplane', 'Heavy Bomber', '🛩️', 1, 2600, 360, 2.2, 4, 13, 4, { fly: true, shot: 'bomb', splash: 7, siege: 6, armor: 0.2 }, { b: 'bird', s: 5, c: 0xaab0b4 }],
 ];

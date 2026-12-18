@@ -18,4 +18,12 @@ export const ROWS: Row[] = [
   ['imp', 'Imps', '👿', 12, 26, 8, 0.7, 0, 7.4, 0.3, { burn: 4 }, { b: 'man', s: 0.6, h: 'horns', skin: 0xc2401f, c: 0x7a1f2a }],
   ['archmage', 'Archmage', '🌟', 1, 700, 220, 3, 40, 3.8, 0.5, { shot: 'fire', splash: 6, burn: 16 }, { b: 'man', w: 'staff', h: 'wizard', s: 1.4, c: 0x8a2be2 }],
   ['phoenix', 'Phoenix', '🐦‍🔥', 1, 900, 60, 1.2, 12, 11, 1.1, { fly: true, shot: 'fire', splash: 3.5, burn: 16, split: ['fireelem', 2] }, { b: 'bird', s: 2, c: 0xf2902a }],
+  ['spellbooks', 'Spellbook Swarm', '📚', 10, 24, 9, 1.2, 14, 8, 0.35, { fly: true, shot: 'magic' }, { b: 'bird', s: 0.6, c: 0x6a3a2a }],
+  ['unicorn', 'Unicorns', '🦄', 3, 340, 40, 1.0, 0, 10, 0.7, { charge: 3, regen: 8, pierce: 0.5 }, { b: 'beast', s: 1.3, h: 'horns', c: 0xf4f1ea }],
+  ['pegarider', 'Pegasus Riders', '🪽', 2, 300, 46, 1.1, 0, 11, 0.8, { fly: true, charge: 2.5, antiair: 1.5 }, { b: 'rider', w: 'spear', h: 'helm', c: 0xb8bcc2 }],
+  ['obelisk', 'Crystal Obelisk', '💎', 1, 800, 90, 1.5, 36, 2.2, 1.0, { shot: 'laser', pierce: 0.6, armor: 0.4 }, { b: 'tree', s: 2, c: 0xc9a8ff }],
+  ['floateye', 'Gazing Eye', '👁️', 1, 600, 30, 0.25, 24, 5, 1.2, { fly: true, shot: 'laser', pierce: 1, antiair: 2 }, { b: 'ball', s: 2, c: 0xf4f1ea }],
+  ['genie', 'Genie', '🧞', 1, 1400, 90, 1.4, 0, 7, 1.1, { fly: true, splash: 3, knock: 4, regen: 10 }, { b: 'ghost', s: 2.2, c: 0xa070e0 }],
+  ['meteorcaller', 'Meteor Caller', '☄️', 1, 260, 380, 7, 100, 3, 0.5, { shot: 'rock', splash: 7, burn: 12 }, { b: 'man', w: 'staff', h: 'hood', c: 0x2a2a4a }],
+  ['walktower', 'Walking Tower', '🗼', 1, 3400, 80, 1.4, 30, 2.2, 2.2, { shot: 'magic', splash: 3, armor: 0.5 }, { b: 'tree', s: 4, c: 0x9a927f }],
 ];

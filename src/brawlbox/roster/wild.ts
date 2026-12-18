@@ -19,4 +19,11 @@ export const ROWS: Row[] = [
   ['trex', 'T. Rex', '🦕', 1, 3600, 160, 1.5, 0, 6.4, 2, { splash: 2.6, knock: 2 }, { b: 'drake', s: 2.2, c: 0x5d7a3a }],
   ['druid', 'Druids', '🌿', 3, 90, 0, 3, 16, 4, 0.4, { heal: 30, shot: 'magic', spawn: ['wolf', 1, 10] }, { b: 'man', w: 'staff', h: 'horns', c: 0x4f7a3a }],
   ['treant', 'Treant', '🌳', 1, 3000, 110, 2, 0, 2.6, 1.6, { splash: 2.6, regen: 20, siege: 3, armor: 0.3 }, { b: 'tree', s: 2.4, c: 0x4f8a45 }],
+  ['mammoth', 'Mammoth', '🦣', 1, 4200, 120, 2.0, 0, 3.8, 2.4, { splash: 3.2, knock: 3.5, slow: 0.6, armor: 0.25, siege: 2 }, { b: 'beast', s: 4, c: 0x6a4630, h: 'horns' }],
+  ['tortoise', 'Giant Tortoise', '🐢', 1, 5200, 45, 2.2, 0, 1.8, 2.2, { armor: 0.7, regen: 15, splash: 2.2 }, { b: 'ball', s: 3, c: 0x5a6a3a }],
+  ['stag', 'Stag Herd', '🦌', 6, 120, 18, 1.1, 0, 9.5, 0.6, { charge: 3.5 }, { b: 'beast', s: 1, c: 0xa8743c, h: 'horns' }],
+  ['bats', 'Bat Cloud', '🦇', 20, 14, 4, 0.6, 0, 11, 0.2, { fly: true, leech: 0.5 }, { b: 'bird', s: 0.25, c: 0x3a2c3a }],
+  ['wildscorpion', 'Giant Scorpions', '🦂', 2, 650, 50, 1.4, 2.5, 5, 1.1, { armor: 0.45, pierce: 0.6, burn: 14 }, { b: 'spider', s: 1.8, c: 0x8a5a2a }],
+  ['porcupine', 'Quillbacks', '🦔', 6, 80, 14, 1.6, 24, 4.6, 0.55, { shot: 'arrow', antiair: 2 }, { b: 'beast', s: 0.7, c: 0x4a3a2c }],
+  ['pterodactyl', 'Pterodactyls', '🪽', 2, 450, 42, 1.3, 0, 12, 1.2, { fly: true, charge: 3, knock: 2 }, { b: 'drake', s: 1, c: 0xb07a4a }],
 ];
