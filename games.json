@@ -220,6 +220,21 @@
       "tags": ["RTS", "Wave defense", "Zombies"],
       "note": "Best on desktop",
       "changefreq": "weekly"
+    },
+    {
+      "slug": "brawlbox",
+      "entry": "brawlbox",
+      "src": ["src/brawlbox"],
+      "name": "Brawlbox",
+      "section": "games",
+      "status": "draft",
+      "badge": "NEW",
+      "thumb": "/thumbs/brawlbox.svg",
+      "desc": "Hop in a lobby with friends, spend your gold on over a hundred kinds of units, and watch the armies fight.",
+      "short": "Lobby battles with friends.",
+      "tags": ["Multiplayer", "Sandbox", "Battle"],
+      "note": "Phone or desktop",
+      "changefreq": "weekly"
     }
   ]
 }
