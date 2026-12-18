@@ -632,7 +632,55 @@ try {
   };
 } catch { /* no workers: the battle just pauses while the tab is hidden */ }
 
+// ---------------------------------------------------------------- gallery (for making models): /brawlbox/?gallery=<theme|all>[&team=1][&only=id,id]
+// Every unit of a theme stood on a grid with its name, at true size. Drag to pan, wheel to zoom, Q/E to turn.
+function gallery(which: string) {
+  const q = new URLSearchParams(location.search), teamI = Number(q.get('team') ?? 0) % 4, only = q.get('only')?.split(',');
+  const slug = (c: string) => (c === 'Far Future' ? 'future' : c.toLowerCase());
+  const list = UNITS.filter((u) => u.id !== 'base' && (which === 'all' || slug(u.cat) === which) && (!only || only.includes(u.id)));
+  for (const id of ['menu', 'lobby', 'hud', 'home']) $(id).hidden = true;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x7fa653 }));
+  scene.add(floor);
+  const labels: { el: HTMLElement; x: number; y: number; z: number }[] = [];
+  let x = 0, z = 0, rowDeep = 0;
+  const ROW = 64;
+  for (const d of [UNITS.find((u) => u.id === 'swordsman')!, ...list]) {
+    const size = Math.max(8, d.r * 4 + 5);
+    if (x + size > ROW) { x = 0; z += rowDeep + 3; rowDeep = 0; }
+    const n = d.n > 1 ? 3 : 1, im = new THREE.InstancedMesh(unitGeo(d), unitMat, n);
+    for (let i = 0; i < n; i++) {
+      dummy.position.set(x + size / 2 + (i === 0 ? 0 : (i === 1 ? -1 : 1) * (d.r * 2 + 0.25)), d.fly ? FLY_H : 0, z + (i === 0 ? 0 : -(d.r * 2 + 0.25)));
+      dummy.rotation.set(0, i === 0 ? 0.5 : 0, 0); dummy.scale.setScalar(1); dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix); im.setColorAt(i, teamCol[teamI]);
+    }
+    im.frustumCulled = false;
+    scene.add(im);
+    const el = document.createElement('div');
+    el.style.cssText = 'position:fixed;z-index:3;transform:translate(-50%,0);font:11px/1.2 system-ui;color:#fff;text-shadow:0 1px 2px #000;text-align:center;pointer-events:none;white-space:nowrap';
+    el.textContent = d === list[0] || list.includes(d) ? `${d.name} (${d.id}) r${d.r}${d.fly ? ' flies' : ''}` : 'a 1.9 m man, for scale';
+    document.body.append(el);
+    labels.push({ el, x: x + size / 2, y: 0, z: z + d.r + 1.2 });
+    x += size; rowDeep = Math.max(rowDeep, size);
+  }
+  cam.x = ROW / 2; cam.z = z / 2; cam.tdist = cam.dist = Number(q.get('dist') ?? 60 + z * 0.9); cam.tyaw = cam.yaw = Math.PI; cam.pitch = Number(q.get('pitch') ?? 0.7);
+  if (q.get('x')) cam.x = Number(q.get('x'));
+  if (q.get('z')) cam.z = Number(q.get('z'));
+  let drag: { x: number; y: number } | null = null;
+  canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; });
+  addEventListener('pointerup', () => { drag = null; });
+  addEventListener('pointermove', (e) => { if (!drag) return; const k = cam.dist / innerHeight * 1.1; panBy(-(e.clientX - drag.x) * k, -(e.clientY - drag.y) * k / Math.sin(cam.pitch)); drag = { x: e.clientX, y: e.clientY }; });
+  addEventListener('keydown', (e) => { if (e.key === 'q') cam.tyaw += Math.PI / 4; else if (e.key === 'e') cam.tyaw -= Math.PI / 4; });
+  const place = () => {
+    for (const l of labels) { tmpV.set(l.x, l.y, l.z).project(camera); l.el.style.left = `${(tmpV.x + 1) / 2 * innerWidth}px`; l.el.style.top = `${(1 - tmpV.y) / 2 * innerHeight}px`; l.el.style.display = tmpV.z < 1 ? '' : 'none'; }
+    requestAnimationFrame(place);
+  };
+  place();
+  (window as unknown as Record<string, unknown>).__gallery = { cam, count: list.length };
+}
+
 show('menu');
+const galleryOf = new URLSearchParams(location.search).get('gallery');
+if (galleryOf) gallery(galleryOf);
 (window as unknown as Record<string, unknown>).__brawl = {
   get s() { return session; }, cam, UNITS, DEFAULTS, pick,
   spawn: (id: string, x: number, z: number) => session?.send({ k: 's', p: session.me, d: UNITS.find((u) => u.id === id)!.i, x, z }),
