@@ -202,6 +202,24 @@ const ROWS: Record<Cat, Row[]> = {
   ],
 };
 
+/** Price nudges from testing: each unit fought a spread of others at equal gold, and its price moved until it
+ *  came out about even. Healers and summoners can't win alone, so theirs are set by hand. */
+const ADJ: Record<string, number> = {
+  peasant: 0.3, militia: 0.3, spearman: 0.56, swordsman: 0.58, archer: 0.81, halberd: 1.12, knight: 0.77, cavalry: 0.46, lancer: 0.54, horsearcher: 0.64,
+  paladin: 2.14, king: 1.66, bannerman: 0.66, rat: 0.3, wolf: 0.4, boar: 0.44, bear: 1.54, eagle: 1.7, bees: 2.49, snake: 0.3,
+  elephant: 1.57, rhino: 0.62, gorilla: 0.43, croc: 0.69, spider: 0.33, raptor: 0.54, trex: 2.34, treant: 2.6, zombie: 0.3, skeleton: 0.3,
+  ghoul: 0.46, ghost: 1.91, wraith: 2.2, necro: 3, vampire: 0.87, mummy: 0.76, deathknight: 0.7, banshee: 2.18, abomination: 1.73, lich: 2.6,
+  bonedragon: 2.26, apprentice: 0.77, firemage: 1.91, icemage: 2.33, stormmage: 1.23, fireelem: 1.54, waterelem: 0.65, earthelem: 1.38, airelem: 1.85, golem: 1.81,
+  witch: 2.18, summoner: 12, archmage: 2.6, phoenix: 2.4, goblin: 0.3, gobarcher: 0.8, orc: 0.61, kobold: 2.27, troll: 1.35, ogre: 1.45,
+  minotaur: 1.17, harpy: 1.8, cyclops: 2.49, hydra: 2.43, wyvern: 2.28, dragon: 2.6, giant: 2.17, slime: 0.69, kraken: 2.6, catapult: 2.36,
+  trebuchet: 2.41, cannon: 2.6, ram: 0.75, firecart: 1.79, hwacha: 2.6, bombard: 2.53, clockwork: 0.66, sawbot: 1.18, steamtank: 2.6, gyro: 1.73,
+  zeppelin: 2.48, driller: 0.8, rioter: 0.3, rifle: 1.17, smg: 0.75, sniper: 0.88, grenadier: 2.4, flamer: 1.7, bazooka: 2.6, riot: 0.52,
+  biker: 0.36, jeep: 0.54, tank: 2.6, artillery: 2.05, aagun: 2.6, heli: 1.36, jet: 2.17, drone: 2.18, trooper: 1.18, robot: 0.76,
+  plasma: 2.6, hovertank: 2.6, nanite: 1.7, teslacoil: 2.16, cyborg: 0.74, alien: 1.16, saucer: 2.6, mothership: 2.6, blackhole: 1.14, chicken: 0.3,
+  clown: 0.3, chef: 0.66, grandma: 0.3, snowman: 0.71, pumpkin: 1.87, wizardcat: 1.75, penguin: 0.3, boulder: 1.12, mime: 0.55, cow: 0.38,
+  goose: 0.5, santa: 1.67, baby: 1.49, banana: 0.3, monk: 1.6, medic: 1.4, priest: 1.3, bard: 1.4, druid: 2.0,
+};
+
 /** A fair price from the numbers: how long it lasts times how hard it hits, with the quirks priced in. */
 function price(u: Omit<UnitDef, 'cost' | 'i'>): number {
   const toughness = (u.hp / (1 - (u.armor ?? 0))) * (1 + (u.regen ?? 0) * 12 / u.hp) * (u.fly ? 1.5 : 1);
@@ -220,7 +238,7 @@ function price(u: Omit<UnitDef, 'cost' | 'i'>): number {
   if (u.boom) total += u.n * u.boom * (1 + (u.splash ?? 2) * 0.35) * (u.kamikaze ? 0.09 : 0.03);
   if (u.spawn) total *= 1.5;
   if (u.split) total *= 1.25;
-  total *= u.adj ?? 1;
+  total *= (u.adj ?? 1) * (ADJ[u.id] ?? 1);
   const raw = total * 0.42;
   const step = raw < 100 ? 5 : raw < 400 ? 10 : raw < 1000 ? 25 : 50;
   return Math.max(10, Math.round(raw / step) * step);

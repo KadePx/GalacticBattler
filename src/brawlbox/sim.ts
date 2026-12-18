@@ -24,7 +24,7 @@ export interface Settings {
   frozen: boolean; // start frozen: place armies, then the host says go
   free: boolean;   // everything is free
 }
-export const DEFAULTS: Settings = { gold: 1000, income: 15, bounty: 0.3, squad: 1, cap: 600, map: 1, zone: 0, baseHp: 6000, frozen: false, free: false };
+export const DEFAULTS: Settings = { gold: 1500, income: 25, bounty: 0.3, squad: 1, cap: 600, map: 1, zone: 0, baseHp: 6000, frozen: false, free: false };
 
 export interface Player { name: string; team: number; bot: boolean; gold: number; kills: number; lost: number; units: number; spent: number; out: boolean; want: number }
 export interface Unit {

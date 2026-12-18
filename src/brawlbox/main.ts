@@ -241,8 +241,8 @@ $('start').onclick = () => session?.start();
 
 type Choice = [label: string, value: number];
 const RULES: { key: keyof Settings; label: string; choices: Choice[] }[] = [
-  { key: 'gold', label: 'Starting gold', choices: [200, 500, 1000, 2500, 5000, 20000].map((v) => [String(v), v]) },
-  { key: 'income', label: 'Gold a second', choices: [0, 5, 15, 40, 100, 300].map((v) => [String(v), v]) },
+  { key: 'gold', label: 'Starting gold', choices: [300, 750, 1500, 3000, 6000, 20000, 60000].map((v) => [String(v), v]) },
+  { key: 'income', label: 'Gold a second', choices: [0, 10, 25, 60, 150, 500].map((v) => [String(v), v]) },
   { key: 'bounty', label: 'Bounty for kills', choices: [['None', 0], ['15% of price', 0.15], ['30% of price', 0.3], ['60% of price', 0.6], ['Full price', 1]] },
   { key: 'squad', label: 'Squad size', choices: [['Half', 0.5], ['Normal', 1], ['Double', 2], ['Quadruple', 4]] },
   { key: 'cap', label: 'Units per player', choices: [150, 300, 600, 1200, 2500].map((v) => [String(v), v]) },
