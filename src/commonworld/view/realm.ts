@@ -40,6 +40,7 @@ export function realmHtml(w: World, c: Civ, pending: Partial<Orders>): string {
   const o = shownOrders(c, pending);
   const waiting = Object.keys(pending).length > 0;
   const sum = o.pri.reduce((a, b) => a + b, 0) || 1;
+  const sent = (...ks: (keyof Orders)[]) => (ks.some((k) => k in pending) ? '<span class="sentmark" title="Your change is on its way. It takes effect when the month turns.">Sent · next month</span>' : '');
 
   const pri = PRI.map((k, i) => {
     const set = (v: number) => { const p = o.pri.slice(); p[i] = v; return { pri: p }; };
@@ -75,24 +76,24 @@ export function realmHtml(w: World, c: Civ, pending: Partial<Orders>): string {
   }).join('');
 
   return `${caretaker(w, c) ? '<p class="warnbox">You were away a long time, so your people kept to themselves: no new wars. Any order or visit ends that.</p>' : ''}
-    <p class="hint2">These are <b>standing orders</b>. Your people follow them until you change them, whether you are here or not. They take effect when the month turns${waiting ? ' <b>(your changes are on their way)</b>' : ''}.</p>
-    <h3>Taxes</h3>
+    <p class="hint2">These are <b>standing orders</b>, and changing them is <b>free</b>. Your people follow them until you change them, whether you are here or not. Tap a choice to change it; it takes effect when the month turns${waiting ? ' <b>(your changes are on their way)</b>' : ''}.</p>
+    <h3>Taxes${sent('tax')}</h3>
     ${seg(['Light', 'Fair', 'Heavy'], o.tax, (i) => ({ tax: i }))}
     <p class="legend">${o.tax === 0 ? 'Less coin (−30%), happier towns (+4 stability), a little more growth.' : o.tax === 2 ? 'More coin (+35%), unhappier towns (−6 stability), a little less growth.' : 'The ordinary levy: no bonus, no cost.'}</p>
-    <h3>Priorities <span class="legend">where your people put their effort</span></h3>
+    <h3>Priorities <span class="legend">where your people put their effort</span>${sent('pri')}</h3>
     ${pri}
-    <h3>Settling new land</h3>
+    <h3>Settling new land${sent('settle', 'dir')}</h3>
     ${seg(['Hold', 'Steady', 'Eager'], o.settle, (i) => ({ settle: i }), ['Found no new towns.', 'Send settlers when a town grows crowded.', 'Send settlers as early as a town can spare them.'])}
     <div class="legend" style="margin:8px 0 4px">Prefer land to the</div>
     ${seg(['Anywhere', 'North', 'East', 'South', 'West'], o.dir + 1, (i) => ({ dir: i - 1 }))}
-    <h3>Army</h3>
+    <h3>Army${sent('army', 'bold')}</h3>
     ${seg(['Small', 'Standing', 'Large'], o.army, (i) => ({ army: i }), ['Fewer soldiers, more hands in the fields.', 'The ordinary levy.', 'Many soldiers; they cost coin and field hands.'])}
     <div style="height:6px"></div>
     ${seg(['Defend what we hold', 'Press our rivals'], o.bold, (i) => ({ bold: i }))}
-    <h3>Neighbours <span class="legend">how to treat each people you know</span></h3>
+    <h3>Neighbours <span class="legend">how to treat each people you know</span>${sent('stance')}</h3>
     ${stances || '<p class="legend">Your people have not met anyone yet.</p>'}
     <p class="legend">${STANCE_TEXT.map((s, i) => `<b>${s}</b>: ${STANCE_TIP[i]}`).join(' ')} Nobody can attack a young people under protection, and truces are kept.</p>
-    <h3>Learning <span class="legend">what the scholars study next</span></h3>
+    <h3>Learning <span class="legend">what the scholars study next</span>${sent('queue')}</h3>
     <p class="legend">${now ? `Now studying <b>${esc(now.name)}</b>.` : 'Nothing is being studied.'} ${o.queue.length ? 'Your list comes first:' : 'With no list, the scholars choose for themselves.'}</p>
     ${queue}
     ${add ? `<div class="tongues" style="margin-top:8px">${add}</div>` : ''}`;

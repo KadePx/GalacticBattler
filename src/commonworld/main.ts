@@ -12,6 +12,7 @@ import { foundingSpots } from './sim/civ';
 import { hexDist } from './sim/hex';
 import { founderId, myHash } from './identity';
 import { councilHtml, digestHtml, joinHtml, type Queued } from './view/council';
+import { realmBarHtml, underWay } from './view/overview';
 import { mayFound } from './sim/orders';
 import { KIND_NAME, emptyForm, formTerms, type DipForm } from './view/diplo';
 import type { Civ, Orders } from './sim/types';
@@ -455,7 +456,7 @@ function handlePanelClick(e: MouseEvent): void {
   const t = e.target as HTMLElement;
   // A breakdown opens and closes itself; it should not also follow the row it sits in.
   if (t.closest('details.whyd') && !t.closest('a,button')) { e.stopPropagation(); return; }
-  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],[data-dform],[data-treat],[data-answer],[data-break],[data-dismiss],[data-aim],[data-push],#cmajor,#cmore,#ix');
+  const el = t.closest<HTMLElement>('[data-civ],[data-tile],[data-chron],[data-scope],[data-tech],[data-tscope],[data-techs],[data-omen],[data-edict],[data-askname],[data-dosname],[data-gift],[data-propose],[data-offer],[data-open],[data-share],[data-ctab],[data-ord],[data-join],[data-claim],[data-dform],[data-treat],[data-answer],[data-break],[data-dismiss],[data-aim],[data-push],[data-jump],#cmajor,#cmore,#ix');
   if (!el) return;
   e.preventDefault();
   if (founderClick(el)) return;
@@ -605,6 +606,7 @@ function checkMine(): void {
     }).catch(() => undefined);
   }
   renderDock();
+  renderRealmBar();
 }
 
 function renderDock(): void {
@@ -619,7 +621,8 @@ function renderDock(): void {
   if (!online) { b.classList.add('hidden'); return; }
   b.classList.remove('hidden');
   if (mineAlive()) {
-    b.className = 'btn mine';
+    b.classList.add('hidden'); // the realm bar stands in for it
+    b.className = 'btn mine hidden';
     const waiting = w.omens.some((o) => o.civ === myCiv) || w.offers.some((o) => o.to === myCiv);
     b.innerHTML = `${banner(w.civs[myCiv], 14)} The ${esc(w.civs[myCiv].name)}${waiting ? '<span class="badge" title="Your people await a sign">!</span>' : ''}`;
   } else if (pending) {
@@ -783,7 +786,12 @@ async function offer(sid: number): Promise<void> {
 function founderClick(el: HTMLElement): boolean {
   const d = el.dataset;
   const name = (id: number) => `the ${w.civs[id]?.name ?? 'people'}`;
-  if (d.omen !== undefined) { void act({ k: 'omen', id: Number(d.omen), pick: Number(d.pick) }, { label: 'your answer', cost: 1, omen: Number(d.omen) }); return true; }
+  if (d.omen !== undefined) {
+    const om = w.omens.find((o) => o.id === Number(d.omen));
+    const pick = (el.querySelector('b')?.textContent ?? '').trim();
+    void act({ k: 'omen', id: Number(d.omen), pick: Number(d.pick) }, { label: pick ? `your choice: ${pick}` : 'your answer', cost: om?.k === 'appoint' ? 0 : 1, omen: Number(d.omen) });
+    return true;
+  }
   if (d.askname) {
     naming = d.askname;
     nameDraft = '';
@@ -793,6 +801,7 @@ function founderClick(el: HTMLElement): boolean {
   }
   if (d.dosname) { submitName(); return true; }
   if (d.ctab) { councilTab = d.ctab; renderDrawer(); $('dbody').scrollTop = 0; return true; }
+  if (d.jump) { document.getElementById(d.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; }
   if (d.ord) { void sendOrders(JSON.parse(d.ord) as Partial<Orders>); return true; }
   if (d.dform) {
     const [to, k] = d.dform.split(':');
@@ -958,7 +967,39 @@ function refreshAll(): void {
   updateTimeline();
   renderDrawer();
   renderInspect();
+  renderRealmBar();
 }
+
+/** The realm bar: what your people have and how they feel, always on screen while you lead them. */
+function renderRealmBar(): void {
+  const bar = $('realmbar');
+  const show = !nextMode && online && mineAlive();
+  bar.classList.toggle('hidden', !show);
+  document.body.classList.toggle('hasbar', show);
+  if (!show) return;
+  const c = w.civs[myCiv];
+  const y = Math.floor(w.tick / 12);
+  const then = hist.civPopAt(myCiv, Math.max(Math.floor(c.born / 12), y - 10));
+  const now = hist.civPopAt(myCiv, y) || 1;
+  const trend = then ? now / then - 1 : 0;
+  const ways = underWay(w, c, msPerTick, queued.map((q) => q.label), pendingOrd).length;
+  bar.innerHTML = realmBarHtml(w, myCiv, trend, ways);
+  document.body.style.setProperty('--rbh', `${bar.offsetHeight}px`);
+  if (window.innerWidth <= 760) bar.style.top = `${$('top').getBoundingClientRect().bottom + 8}px`;
+  else bar.style.top = '';
+}
+$('realmbar').addEventListener('click', (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-rb]');
+  if (!el || !mineAlive()) return;
+  councilTab = el.dataset.rb!;
+  openDrawer({ k: 'mine' }, false);
+  $('dbody').scrollTop = 0;
+});
+new ResizeObserver(() => { if (!$('realmbar').classList.contains('hidden')) renderRealmBar(); }).observe($('top'));
+$('realmbar').addEventListener('keydown', (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-rb][role=button]');
+  if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); el.click(); }
+});
 
 function advance(ticks: number): void {
   for (let k = 0; k < ticks; k++) {
@@ -1023,6 +1064,7 @@ function frame(now: number): void {
     if ((viewYear === null || replaying) && now - lastPanel > 1500) {
       const top = drawer[drawer.length - 1];
       if ((top && top.k !== 'peoples') || selTile >= 0) { renderDrawer(); renderInspect(); }
+      renderRealmBar();
       lastPanel = now;
     }
   }
@@ -1186,6 +1228,7 @@ async function boot(): Promise<void> {
     const mine = findMine();
     if (mine) {
       myCiv = mine.id;
+      renderRealmBar();
       if (mine.died < 0) {
         savePending(null);
         // Tell the world its player looked in (a people long unvisited keeps to itself).

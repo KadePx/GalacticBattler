@@ -10,7 +10,10 @@ import { vassalsOf } from '../sim/realm';
 import { TICKS_PER_YEAR, type Civ, type Edict, type Omen, type World } from '../sim/types';
 import { banner, esc, fmt } from './panels';
 import { civColor } from './map';
-import { REFOUND_YEARS, mayFound, passive } from '../sim/orders';
+import { REFOUND_YEARS, caretaker, mayFound, passive } from '../sim/orders';
+import { ICON, overviewHtml } from './overview';
+
+const cap1 = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 import { realmHtml, shownOrders } from './realm';
 import { warHtml } from './warroom';
 import { marketHtml } from './market';
@@ -92,34 +95,9 @@ function omenCard(w: World, om: Omen, c: Civ, msPerTick: number, canPay: boolean
   }
   const left = realTime(om.due - w.tick, msPerTick);
   return `<div class="omen"><div class="ot">${title}</div><p>${body}</p>
+    ${queued ? '' : `<div class="pickhead"><span>Pick one</span>${om.k === 'appoint' ? '<span class="cost free">Free</span>' : `<span class="cost${canPay ? '' : ' short'}">${ICON.inf}${COST.omen}</span>`}</div>`}
     <div class="ochoices">${choices.map(([a, d], i) => `<button class="ochoice" data-omen="${om.id}" data-pick="${i}" ${(canPay || om.k === 'appoint') && !queued ? '' : 'disabled'}>${om.k === 'appoint' ? d : `<b>${esc(a)}</b><small>${d}</small>`}</button>`).join('')}</div>
     <div class="legend">${queued ? 'Your answer is on its way; it is heard when the month turns.' : `${om.k === 'appoint' ? 'Free.' : `Costs ${COST.omen} influence.`} ${silence} ${left} left.`}</div></div>`;
-}
-
-/** How the founder's people are doing, in plain words: mood, food, standing, threats, protection. */
-function fareHtml(w: World, c: Civ): string {
-  const towns = w.setts.filter((s) => s.civ === c.id && s.died < 0);
-  const pop = towns.reduce((a, s) => a + s.pop, 0);
-  const stab = towns.length ? towns.reduce((a, s) => a + s.stab, 0) / towns.length : 0;
-  const mood = stab < 25 ? '<span class="down">close to revolt</span>' : stab < 40 ? '<span class="down">restless</span>' : stab < 55 ? 'uneasy' : stab < 75 ? 'content' : '<span class="up">loyal</span>';
-  const hungry = towns.filter((s) => s.lastFamine >= 0 && w.tick - s.lastFamine < 3 * TICKS_PER_YEAR).length;
-  const rows: string[] = [];
-  rows.push(`<div>People</div><div>${fmt(pop)} in ${towns.length} ${towns.length === 1 ? 'town' : 'towns'} · ${mood}</div>`);
-  rows.push(`<div>Food</div><div>${hungry ? `<span class="down">famine in ${hungry} ${hungry === 1 ? 'town' : 'towns'} lately</span>` : 'enough to eat'}</div>`);
-  if (c.era) rows.push(`<div>Era</div><div class="${c.era === 'golden' ? 'gold-t' : 'dark-t'}">${c.era === 'golden' ? '☀' : '☾'} ${esc(c.eraName)}</div>`);
-  if (c.lord >= 0) rows.push(`<div>Tribute</div><div>You pay tribute to the ${esc(w.civs[c.lord].name)}</div>`);
-  const vs = vassalsOf(w, c.id);
-  if (vs.length) rows.push(`<div>Tribute</div><div>${vs.map((v) => `the ${esc(v.name)}`).join(', ')} ${vs.length === 1 ? 'pays' : 'pay'} you tribute</div>`);
-  // Neighbours who are stronger and dislike them.
-  const mine = strength(c);
-  const threats = c.contacts.map((k) => w.civs[k]).filter((o) => o.died < 0).map((o) => ({ o, op: relOf(w, c.id, o.id)?.op ?? 0, ratio: strength(o) / Math.max(1, mine) }))
-    .filter((x) => x.ratio > 1.3 && x.op < 0 && relOf(w, c.id, x.o.id)?.st !== 'ally').sort((a, b) => a.op - b.op).slice(0, 3);
-  rows.push(`<div>Threats</div><div>${threats.length ? threats.map((x) => `<a href="#" data-civ="${x.o.id}">the ${esc(x.o.name)}</a> <span class="legend">(${x.ratio > 3 ? 'far ' : ''}stronger, feeling ${Math.round(x.op)})</span>`).join('<br>') : 'none close at hand'}</div>`);
-  const age = (w.tick - c.born) / TICKS_PER_YEAR;
-  const prot = c.protectedUntil > w.tick
-    ? `No one may declare war on you while your people are young (under ${PROTECT_MAX_YEARS} years) and smaller than most. At the latest it ends in ${Math.max(1, Math.ceil(PROTECT_MAX_YEARS - age))} years.`
-    : age < PROTECT_MAX_YEARS ? 'Your people have outgrown protection: others may now make war on them.' : 'Protection has ended. Your people stand on their own.';
-  return `<div class="kv" style="margin-top:8px">${rows.join('')}</div><p class="legend" style="margin-top:6px">${prot}</p>`;
 }
 
 /** Rivers that cross a people's land. */
@@ -149,7 +127,7 @@ export function needsYou(w: World, civ: number): string {
 }
 
 /** Tabs of the council. More arrive with later systems. */
-export const COUNCIL_TABS: [string, string][] = [['council', 'Council'], ['realm', 'Realm'], ['market', 'Market'], ['diplo', 'Diplomacy'], ['war', 'War'], ['court', 'Court']];
+export const COUNCIL_TABS: [string, string][] = [['council', 'Overview'], ['realm', 'Orders'], ['market', 'Market'], ['diplo', 'Diplomacy'], ['war', 'War'], ['court', 'Court']];
 
 /** For a visitor with no living people: found a new one, or take up a leaderless one. */
 export function joinHtml(w: World, me: string, msPerTick: number): string {
@@ -201,16 +179,16 @@ export function councilHtml(w: World, civ: number, msPerTick: number, queued: Qu
   if (tab === 'court') return head + courtHtml(w, c);
   if (tab === 'war') return head + warHtml(w, c, shownOrders(c, pendingOrd));
   if (tab === 'diplo') return head + diploHtml(w, c, dip, msPerTick, realTime, { treats: queued.filter((q) => q.treat).map((q) => q.treat!), answers: new Set(queued.filter((q) => q.answer !== undefined).map((q) => q.answer!)) });
-  return `${head}
-    ${fareHtml(w, c)}
-    <p class="hint2">Your people follow your <b>standing orders</b> (the Realm tab) day and night. Here are the questions they put to you and the favours you can grant; these spend <b>influence</b>, which refills by itself (about three points a day). Nothing is ever required: unanswered questions are settled by your rulers.</p>
-    ${infMeter(w, c, msPerTick)}
-    ${queued.length ? `<div class="queued">Waiting for the month to turn: ${queued.map((q) => esc(q.label)).join(', ')}</div>` : ''}
-    ${omens.length ? `<h3>Your people await a sign</h3>${omens.map((o) => omenCard(w, o, c, msPerTick, can(COST.omen), qOmens.has(o.id))).join('')}` : ''}
-    <h3>Naming rights <span class="legend">${COST.name} influence each</span></h3>
-    ${names.join('') || '<p class="legend">Nothing to name right now. New towns, great people, wonders and rivers in your land can be named while they are young.</p>'}
-    ${push === 'none' ? '' : `<h3>Notifications</h3>${push === 'on' ? '<p class="legend">On for this device: you are told when war comes, a treaty is proposed, or your court needs you (at most one every two hours).</p><button class="btn sm" data-push="off">Turn off</button>' : push === 'denied' ? '<p class="legend">Blocked in this browser. Allow notifications for this site in your browser settings to use them.</p>' : '<p class="legend">Hear when war comes, when someone proposes a treaty, or when your court needs a decision. At most one every two hours.</p><button class="btn sm gold" data-push="on">Turn on notifications</button>'}`}
-`;
+  // What waits on the player: signs from their people and proposals from others.
+  const offers = w.offers.filter((o) => o.to === civ);
+  const needs = [
+    omens.length ? omens.map((o) => omenCard(w, o, c, msPerTick, can(COST.omen), qOmens.has(o.id))).join('') : '',
+    offers.length ? `<button class="act hot" data-ctab="diplo"><span class="wt"><b>${offers.length} ${offers.length === 1 ? 'proposal waits' : 'proposals wait'} for your answer</b><small>${offers.map((o) => `The ${esc(w.civs[o.from].name)}`).join(', ')}. Answering is free.</small></span><span class="go">›</span></button>` : '',
+  ].join('');
+  const pushHtml = push === 'none' ? '' : `<section class="ov"><h3>Notifications</h3>${push === 'on' ? '<p class="legend">On for this device: you are told when war comes, a treaty is proposed, or your court needs you (at most one every two hours).</p><button class="btn sm" data-push="off">Turn off</button>' : push === 'denied' ? '<p class="legend">Blocked in this browser. Allow notifications for this site in your browser settings to use them.</p>' : '<p class="legend">Hear when war comes, when someone proposes a treaty, or when your court needs a decision. At most one every two hours.</p><button class="btn sm gold" data-push="on">Turn on notifications</button>'}</section>`;
+  return head + (caretaker(w, c) ? '<p class="warnbox">You were away a long time, so your people kept to themselves: no new wars. Any order or visit ends that.</p>' : '')
+    + overviewHtml(w, c, msPerTick, queued.map((q) => cap1(q.label)), pendingOrd, { needs, names: names.join(''), push: pushHtml, inf: infMeter(w, c, msPerTick) },
+      { canName: names.length, atWar: w.wars.some((x) => x.end < 0 && [x.atk, x.def, ...x.atkAllies, ...x.defAllies].includes(civ)), offersToMe: offers.length, inf: inf - owed, push });
 }
 
 // ---- While you were away ----
