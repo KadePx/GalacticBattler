@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Not listed anywhere on purpose: "draft" in games.json keeps it off the home page and out of the sitemap. -->
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="theme-color" content="#121636" />
+    <title>Labyrinth</title>
+    <meta name="description" content="A stone maze in a mountain lake. Every day it builds itself, and every night a small sun finds the way through." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="itskade.space" />
+    <meta property="og:url" content="https://itskade.space/labyrinth/" />
+    <meta property="og:title" content="Labyrinth" />
+    <meta property="og:description" content="A stone maze in a mountain lake. Every day it builds itself, and every night a small sun finds the way through." />
+    <meta property="og:image" content="https://itskade.space/labyrinth/cover.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ysabeau:wght@300;500;600&display=swap" />
+    <link rel="stylesheet" href="/src/shared/home-link.css" />
+    <link rel="stylesheet" href="/src/labyrinth/ui.css" />
+    <style>
+      /* While it gets ready: rings of a maze, falling into line one by one until there is a way out. */
+      .wait { position: fixed; inset: 0; z-index: 10; background: #121636; display: grid; place-items: center; transition: opacity 1.5s ease .25s; }
+      .wait.gone { opacity: 0; pointer-events: none; }
+      .mark { position: relative; width: 148px; height: 148px; }
+      .mark i { position: absolute; border: 5px solid #f3ead9; border-radius: 50%; will-change: transform; animation: turn linear infinite; -webkit-mask: conic-gradient(from calc(90deg - var(--g)), transparent calc(var(--g) * 2), #000 0); mask: conic-gradient(from calc(90deg - var(--g)), transparent calc(var(--g) * 2), #000 0); }
+      .mark i:nth-child(1) { inset: 44px; --g: 21deg; animation-duration: 5.5s; --a: 140deg; }
+      .mark i:nth-child(2) { inset: 29.5px; --g: 13.5deg; animation-duration: 8s; animation-direction: reverse; --a: 40deg; }
+      .mark i:nth-child(3) { inset: 15px; --g: 10deg; animation-duration: 11s; --a: 250deg; }
+      .mark i:nth-child(4) { inset: 0; --g: 8deg; animation-duration: 15s; animation-direction: reverse; --a: 200deg; }
+      .mark b { position: absolute; left: 50%; top: 50%; width: 15px; height: 15px; margin: -7.5px; border-radius: 50%; background: #ffcf6e; box-shadow: 0 0 26px 4px rgb(255 190 90 / .5); }
+      @keyframes turn { from { transform: rotate(var(--a)); } to { transform: rotate(calc(var(--a) + 360deg)); } }
+      @media (prefers-reduced-motion: reduce) { .mark i { animation: none; transform: rotate(var(--a)); } }
+    </style>
+  </head>
+  <body class="quiet">
+    <canvas id="view" tabindex="0" aria-label="A round stone maze in a mountain lake. Drag to look around, arrow keys to turn, plus and minus to move closer or away."></canvas>
+    <a class="kade-home" href="/" title="Back to all games on itskade.space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.4l5.8 5.2M3.9 6.3V13.6h3.2V9.8h1.8v3.8h3.2V6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>itskade.space</span></a>
+    <header class="name" id="name">
+      <h1 aria-label="Labyrinth"></h1>
+      <p>A stone maze that carries the sun through the night.</p>
+    </header>
+    <button class="btn back over" id="film" hidden>Back to the film</button>
+    <div class="bar over" id="bar">
+      <button class="btn slim ask" id="sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.4L12 18.6V5.4L7.4 9.5z"/><path class="waves" d="M15.4 9.2a4 4 0 0 1 0 5.6M18 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="slash" d="m16 9.6 4.8 4.8M20.8 9.6 16 14.4"/></svg><span>Turn on sound</span></button>
+      <div class="mid">
+        <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Time of day" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+        <p id="part">First light</p>
+      </div>
+      <button class="btn slim" id="full"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/></svg><span>Full screen</span></button>
+    </div>
+    <div class="wait" id="wait" role="status" aria-label="Getting the maze ready"><div class="mark"><i></i><i></i><i></i><i></i><b></b></div></div>
+    <div class="note" id="note" role="alert" hidden><p></p><button class="btn" style="padding:1px 20px 0">Reload</button></div>
+    <noscript><div class="note"><p>The labyrinth is drawn by a script. Turn on JavaScript to see it.</p></div></noscript>
+    <script type="module" src="/src/labyrinth/main.ts"></script>
+  </body>
+</html>

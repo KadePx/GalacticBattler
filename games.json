@@ -220,6 +220,19 @@
       "tags": ["RTS", "Wave defense", "Zombies"],
       "note": "Best on desktop",
       "changefreq": "weekly"
+    },
+    {
+      "slug": "labyrinth",
+      "entry": "labyrinth",
+      "src": ["src/labyrinth"],
+      "name": "Labyrinth",
+      "section": "worlds",
+      "status": "draft",
+      "thumb": "/thumbs/labyrinth.jpg",
+      "short": "A stone maze that carries the sun through the night.",
+      "desc": "A stone maze in a mountain lake. It rises at dawn, turns all day, and by night a small sun finds its way through.",
+      "tags": ["Watch it", "Best with sound", "New maze daily"],
+      "changefreq": "monthly"
     }
   ]
 }
