@@ -50,7 +50,7 @@ async function start() {
   void rest.then((r) => { whole = r; }); player = new Player(p.phone || tier.name === 'low', p.phone);
 
   // ---- each frame
-  let t = 0, focus = 4, auto = true, mix = 0, fall = 1, last = 0, skip = false, fresh = true; const ray = new THREE.Vector3();
+  let t = 0, focus = 4, auto = true, mix = 0, fall = 1, last = 0, fresh = true; const ray = new THREE.Vector3();
   const place = (a: number[], l: number[], fov: number) => { cam.position.set(a[0], a[1], a[2]); cam.fov = fov; cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); cam.lookAt(l[0], l[1], l[2]); pipe.post.lens.focus = Math.hypot(a[0] - l[0], a[1] - l[1], a[2] - l[2]) - 0.5; };
   /** Keep the last picture and dissolve out of it, over this many seconds. */
   const dissolve = (s: number) => { if (pipe.post.freeze()) { mix = 1; fall = s; } };
@@ -72,9 +72,11 @@ async function start() {
   };
   /** Where a finger lands. */
   const touch = (x: number, y: number) => { ray.set(x, y, 0.5).unproject(cam).sub(cam.position).normalize(); const c = cam.position, h = stage.pick(c.x, c.y, c.z, ray.x, ray.y, ray.z); if (h.i >= 0) player?.touch(heard(0), h.i, stage.poke(h.i)); };
-  // Phones and slower machines on 120 Hz screens draw every other refresh: steadier, and cooler to hold.
-  const half = p.phone || tier.name === 'low' || tier.name === 'medium', loop = (now: number) => {
-    requestAnimationFrame(loop); if (!run) { last = now; return; } const ms = now - last; if (half && ms < 9.6 && !skip) { skip = true; return; } skip = false; last = now;
+  // Phones and slower machines on 120 Hz screens draw every other refresh: steadier, and cooler to hold. How fast the screen is shows in the gaps between calls.
+  const half = p.phone || tier.name === 'low' || tier.name === 'medium', gaps = new Float32Array(40); let calls = 0, every = 1, turn = 0, before = 0;
+  const loop = (now: number) => {
+    requestAnimationFrame(loop); gaps[calls++ % 40] = now - before; before = now; if (!run) { last = now; return; }
+    if (half) { if (calls % 40 === 0) every = clamp(Math.floor(17.4 / Float32Array.from(gaps).sort()[10]), 1, 4); if (++turn < every) return; turn = 0; } const ms = now - last; last = now;
     if (!q.has('q') && pace.tick(ms)) { if (mix === 0) dissolve(0.45); size(); keep(tier.name as TierName, pace.scale); if (pace.scale <= pace.min && pace.median > 30 && tier.name !== 'low') keep(({ ultra: 'high', high: 'medium', medium: 'low' } as const)[tier.name as 'ultra'], 0.8); }
     frame(Math.min(0.05, ms / 1000));
   };
