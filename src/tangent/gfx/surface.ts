@@ -91,13 +91,15 @@ vec3 glassy(int kind, vec3 q, vec3 dq, vec3 r, float thick, vec3 P, vec3 n, vec3
 vec3 shadeBall(int i, vec4 b, vec3 P, vec3 d, float px, float phi) {
   vec4 info = texelFetch(uInfo, at(i), 0); int kind = int(info.x * 255. + .5); float seed = info.y + info.z / 256.; vec3 n = (P - b.xyz) / b.w, V = -d; mat3 T = frame(seed);
   float nv0 = max(dot(n, V), .05); Skin s = skin(kind, n * T, px / (b.w * nv0), seed); vec3 g = T * s.bump, N = normalize(n - (g - n * dot(g, n))), R = reflect(d, N); if (dot(R, n) < 0.) R = normalize(R - n * dot(R, n) * 1.05); float nl = dot(N, uSun), nv = sat(dot(N, V));
-  float sun = past(P) * beam(P), ao = 0., tr = 1e9; vec3 lean = vec3(0.), gi = vec3(0.), rc = vec3(0.); int hit = -1;
+  float sun = past(P) * beam(P), ao = 0., tr = 1e9, tr2 = 1e9, v1 = 0., v2 = 0.; vec3 lean = vec3(0.), gi = vec3(0.); int hit = -1, hit2 = -1;
   int is = int(uMat[kind * 3].w + .5); vec3 ro = P, rd = R, ne = n; float thick = 0.;
   if (is == 9) { vec3 D = refract(d, N, .66); thick = max(0., -2. * dot(D, n)); ro = P + D * thick * b.w; ne = (ro - b.xyz) / b.w; rd = refract(D, -ne, 1.515); if (dot(rd, rd) < .5) rd = D; } // glass: where the look comes out again, and which way
   uvec4 Q = uvec4(0u);
   for (int k = 0; k < NEARS * 4; k++) {
     if ((k & 3) == 0) Q = touching(i, k >> 2); int j = int(Q.x); Q = Q.yzwx; if (j == NONE) break; vec4 a = ball(j); if (a.w <= 0.) continue; vec3 w = a.xyz - P, u = normalize(w); float F = form(n, w, a.w); ao += F; gi += glow(j, -u) * F; lean -= u * F; sun *= 1. - hides(w, a.w);
-    w = a.xyz - ro; float bb = dot(w, rd), q = bb * bb - dot(w, w) + a.w * a.w; if (bb > 0. && q > 0.) { float t = bb - sqrt(q); if (t < tr) { tr = t; hit = j; rc = (ro + rd * t - a.xyz) / a.w; } }
+    w = a.xyz - ro; float bb = dot(w, rd); if (bb <= 0.) continue; // the two nearest that show in the polish, with edges that get softer the further away they are, on brushed things and near the rim, where the whole room is squeezed into a line
+    float m = sqrt(max(0., dot(w, w) - bb * bb)), t = bb - sqrt(max(0., a.w * a.w - m * m)), v = sat((a.w - m) / (px * (1.2 + 2.4 * t / (b.w * max(nv, .08))) + 2. * t * s.rough * s.rough) + .5);
+    if (v > 0.) { if (t < tr) { tr2 = tr; hit2 = hit; v2 = v1; tr = t; hit = j; v1 = v; } else if (t < tr2) { tr2 = t; hit2 = j; v2 = v; } }
   }
   if (dot(n, uSun) > -.02 && sun > .002) sun = min(sun, through(P, i, phi)); else sun = 0.;
   float open = 1. - min(ao, 1.); vec3 amb = gi / max(1., ao) + around(P, normalize(n + lean * .7)) * open;
@@ -106,12 +108,13 @@ vec3 shadeBall(int i, vec4 b, vec3 P, vec3 d, float px, float phi) {
   if (s.fuzz > 0.) dif += s.alb * (amb + uSunE * sun * .35 * edge) * s.fuzz * pow(1. - nv, 3.) * .9;
   float sub = is == 10 ? 1. : is == 2 ? .3 : is == 7 ? .4 : 0., own = texelFetch(uGlowB, at(i), 0).a;
   if (sub > 0.) { float g0 = dot(n, uSun), way = 2. * b.w * max(0., -g0); dif += s.alb * sqrt(s.alb) * uSunE * own * sub * .42 * exp(-way * (1.12 - s.alb) * 6. / sub) * (1. - smoothstep(-.15, .45, g0)); } // light that went in on the other side
-  if (is == 7) { float f = 1. - nv; vec3 hue = .5 + .5 * cos(6.2831 * (f * 1.1 + vec3(0., .33, .67) + .15 * n.y)); dif *= mix(vec3(1.), .55 + .9 * hue, .28); F *= mix(vec3(1.), 2. * hue, .7); }
+  if (is == 7) { float f = 1. - nv; vec3 hue = .5 + .5 * cos(6.2831 * (f * 1.1 + vec3(0., .33, .67) + .15 * n.y)); dif *= mix(vec3(1.), .55 + .9 * hue, .28); F = min(F * mix(vec3(1.), 2. * hue, .7), vec3(1.)); } // (never more than all of the light: the rest of the ball gets what is left)
   // what the polish shows
-  vec3 r; if (hit >= 0) { r = shown(hit, rc, -rd * tr - ne * b.w, b.w, px * 2.5 / ball(hit).w + s.rough * .25); } else if (s.rough > .5) r = around(P, R) * open; else r = mirror(ro + ne * 1e-3, rd, s.rough);
-  if (is == 5) { vec3 m = uMat[kind * 3].rgb; r = mix(r, luma(r) * vec3(1.08, 1., .9), hit >= 0 ? .35 : .35 + .55 * (1. - m.b / max3(m))); } // gold should look like gold in a green room too
+  vec3 r = vec3(0.); float left = 1. - v1;
+  if (left > .004) { r = s.rough > .5 ? around(P, R) * open : mix(mirror(ro + ne * 1e-3, rd, s.rough), around(P, R) * open + gi * .3, is == 9 ? 0. : smoothstep(.08, .5, s.rough) * .75); if (hit2 >= 0) r = mix(r, glow(hit2, normalize(ro + rd * tr2 - ball(hit2).xyz)), v2); }
+  if (hit >= 0) { vec4 a = ball(hit); r = mix(r, shown(hit, normalize(ro + rd * tr - a.xyz), -rd * tr - ne * b.w, b.w, px * 2.5 / a.w + s.rough * .25), v1); }
+  if (is == 5) { vec3 m = uMat[kind * 3].rgb; r = mix(r, luma(r) * vec3(1.08, 1., .9), .35 + .55 * (1. - m.b / max3(m)) * left * (1. - v2)); } // gold should look like gold in a green room too
   if (is == 9) return glassy(kind, n * T, refract(d, N, .66) * T, r, thick, P, n, N, V, R, F, open, sun, own, rd, amb);
-  if (hit < 0 && s.rough <= .5) r = mix(r, around(P, R) * open + gi * .3, smoothstep(.08, .5, s.rough) * .75);
   vec3 spec = r * F * s.coat + glint(N, V, s.f0, s.rough) * uSunE * sun * s.coat;
   return dif * (1. - max3(F) * s.coat * step(.001, dot(s.alb, s.alb))) + spec;
 }

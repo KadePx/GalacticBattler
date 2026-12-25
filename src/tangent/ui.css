@@ -25,6 +25,8 @@ html .kade-home { transition: opacity .7s, background .15s, border-color .15s; }
 @keyframes land { 0% { transform: translateY(-62vh); opacity: 0; animation-timing-function: cubic-bezier(.45, .05, .9, .7); } 12% { opacity: 1; } 52% { transform: none; animation-timing-function: cubic-bezier(.2, .6, .45, 1); } 65% { transform: translateY(-.13em); animation-timing-function: cubic-bezier(.55, 0, .8, .4); } 78% { transform: none; animation-timing-function: cubic-bezier(.2, .6, .45, 1); } 84% { transform: translateY(-.03em); animation-timing-function: cubic-bezier(.55, 0, .8, .4); } 90%, 100% { transform: none; opacity: 1; } }
 @keyframes lift { to { transform: translateY(-.5em); opacity: 0; } }
 .name p { margin: .5em 0 0 .1em; max-width: 25em; font-size: clamp(1.12rem, 1.7vw, 1.42rem); line-height: 1.35; text-wrap: balance; opacity: 0; transition: opacity .9s; }
+.name.hint p { white-space: pre-line; } /* two short lines, clear of the bowl, which by now stands in the middle */
+@media (min-aspect-ratio: 5/8) and (max-aspect-ratio: 5/4) { .name.hint { top: calc(74px + env(safe-area-inset-top)); bottom: auto; } }
 .name.up p { opacity: 1; transition-delay: 1.15s; }
 .name.down p { opacity: 0; transition-delay: 0s; }
 

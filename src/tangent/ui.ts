@@ -39,9 +39,9 @@ export class Ui {
   /** The name goes; the first time, a word on how to hold the picture takes its place. */
   private leave() {
     if (this.left) return; this.left = true; this.named = false; this.name.className = 'name down';
-    setTimeout(() => { if (this.hinted) { this.name.hidden = true; return; } this.name.querySelector('h1')!.hidden = true; this.name.querySelector('p')!.textContent = matchMedia('(pointer: coarse)').matches ? 'Drag to look around. Tap a ball.' : 'Drag to look around. Click a ball.'; this.name.className = 'name up'; setTimeout(() => this.unhint(), 6000); }, 1300);
+    setTimeout(() => { if (this.hinted) { this.name.hidden = true; return; } this.name.querySelector('h1')!.hidden = true; this.name.querySelector('p')!.textContent = matchMedia('(pointer: coarse)').matches ? 'Drag to look around.\nTap a ball.' : 'Drag to look around.\nClick a ball.'; this.name.className = 'name hint up'; setTimeout(() => this.unhint(), 6000); }, 1300);
   }
-  private unhint() { if (!this.left) this.leave(); if (this.name.querySelector('h1')!.hidden) this.name.className = 'name down'; this.hinted = true; }
+  private unhint() { if (!this.left) this.leave(); if (this.name.querySelector('h1')!.hidden) this.name.className = 'name hint down'; this.hinted = true; }
   /** The colours of the room, for what lies over it. */
   room(l: Look) { document.documentElement.style.setProperty('--room', l.wall); document.documentElement.style.setProperty('--lamp', l.lamp); }
 
@@ -51,18 +51,20 @@ export class Ui {
     const dots = b.map((c) => `<circle cx="${c.x.toFixed(2)}" cy="${y}" r="${(c.r - 0.6).toFixed(2)}"/>`).join(''); this.over = b; this.mid = y;
     this.beads.innerHTML = `<svg viewBox="-6 0 ${WIDE + 12} ${H}" aria-hidden="true"><clipPath id="so-far"><rect x="-6" y="0" width="0" height="${H}"/></clipPath><g class="to-come">${dots}</g><g class="so-far" clip-path="url(#so-far)">${dots}</g><circle class="now" r="4.5"/></svg>`; this.ball = this.beads.querySelector('.now')!; this.done = this.beads.querySelector('rect')!;
     const at = (e: PointerEvent) => { const r = this.beads.getBoundingClientRect(); this.h.wind(clamp((((e.clientX - r.left) / r.width) * (WIDE + 12) - 6) / SCALE, 0, END - 0.05)); };
-    this.beads.addEventListener('pointerdown', (e) => { if (e.button || !this.live) return; this.beads.setPointerCapture(e.pointerId); this.winding = true; at(e); this.leave(); }); this.beads.addEventListener('pointermove', (e) => { if (this.winding) at(e); });
+    this.beads.addEventListener('pointerdown', (e) => { if (e.button || !this.live) return; this.beads.setPointerCapture(e.pointerId); this.winding = true; this.aim = null; at(e); this.leave(); }); this.beads.addEventListener('pointermove', (e) => { if (this.winding) at(e); });
     const up = () => { if (this.winding) { this.winding = false; this.h.wind(null); this.beads.blur(); this.poke(); } }; this.beads.addEventListener('pointerup', up); this.beads.addEventListener('pointercancel', up);
     let off = 0; this.beads.addEventListener('keydown', (e) => {
-      const k = this.now(), s = { ArrowRight: 2, ArrowUp: 2, ArrowLeft: -2, ArrowDown: -2 }[e.key], to = s ? this.t + s : e.key === 'Home' ? 0 : e.key === 'End' ? END - 3 : e.key === 'PageUp' ? (PARTS[k + 1]?.[0] ?? END - 0.05) : e.key === 'PageDown' ? PARTS[Math.max(0, this.t - PARTS[k][0] > 2 ? k : k - 1)][0] : null; if (to === null) return;
-      e.preventDefault(); e.stopPropagation(); this.h.wind(clamp(to, 0, END - 0.05)); clearTimeout(off); off = window.setTimeout(() => this.h.wind(null), 600); this.poke();
+      const from = e.repeat ? this.t : this.aim ?? this.t, k = this.now(from), s = { ArrowRight: 2, ArrowUp: 2, ArrowLeft: -2, ArrowDown: -2 }[e.key], to = s ? from + s : e.key === 'Home' ? 0 : e.key === 'End' ? END - 3 : e.key === 'PageUp' ? (PARTS[k + 1]?.[0] ?? END - 0.05) : e.key === 'PageDown' ? PARTS[Math.max(0, from - PARTS[k][0] > 2 ? k : k - 1)][0] : null; if (to === null) return;
+      e.preventDefault(); e.stopPropagation(); this.h.wind(this.aim = clamp(to, 0, END - 0.05)); clearTimeout(off); off = window.setTimeout(() => this.h.wind(null), 600); this.poke();
     });
   }
   private over: { x: number; r: number }[] = []; private mid = 0;
-  private now() { let k = 0; while (k < PARTS.length - 1 && PARTS[k + 1][0] <= this.t + 1e-6) k++; return k; }
+  /** Where the keys are taking the round while it still winds there, so that quick presses add up. */
+  private aim: number | null = null;
+  private now(t = this.t) { let k = 0; while (k < PARTS.length - 1 && PARTS[k + 1][0] <= t + 1e-6) k++; return k; }
   /** Every frame: the moment, and how many balls there are to see. */
   tell(t: number, n: number) {
-    this.t = t; if (document.body.classList.contains('quiet') && !this.winding) return; const x = t * SCALE, k = this.now(), c = this.over[k], r = c.r + 4.5, d = clamp(x - c.x, -r, r);
+    this.t = t; if (this.aim !== null && Math.abs(t - this.aim) < 0.1) this.aim = null; if (document.body.classList.contains('quiet') && !this.winding) return; const x = t * SCALE, k = this.now(), c = this.over[k], r = c.r + 4.5, d = clamp(x - c.x, -r, r);
     this.done.setAttribute('width', (x + 6).toFixed(2)); this.ball.setAttribute('cx', x.toFixed(2)); this.ball.setAttribute('cy', (this.mid - Math.sqrt(r * r - d * d)).toFixed(2));
     if (k !== this.part) { this.part = k; this.words.textContent = PARTS[k][1]; this.beads.setAttribute('aria-valuetext', PARTS[k][1]); } const pc = String(Math.round((t / END) * 100)); if (this.beads.getAttribute('aria-valuenow') !== pc) this.beads.setAttribute('aria-valuenow', pc);
     if (n !== this.n) { this.n = n; this.count.textContent = n ? `${n.toLocaleString('en')} ${n === 1 ? 'ball' : 'balls'}` : 'Empty'; }
