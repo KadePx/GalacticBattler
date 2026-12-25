@@ -126,8 +126,8 @@ vec3 shadeFixed(Hit h, vec3 P, vec3 d, float px, float phi) {
     float k = seen(60., px); vec4 g = grad(q * .5), t = grad(vec3(q.x * .3, q.y * 5., q.z * .3)); float sp = smoothstep(.36, .56, val(q * 4.3)) * k + smoothstep(.42, .6, val(q * 1.9 + .3)) * .8;
     alb = mix(mix(uBowlC, uBowlD, sat(.22 + .5 * g.a + .25 * t.a)), uBowlF, .55 * sat(sp)); n = normalize(n - (g.rgb * .006 + vec3(0., t.g, 0.) * .0035 * seen(60., px))); rough = .42; coat = .8;
   } else { // plaster, laid on with a trowel
-    vec3 w = m == 5 ? vec3(atan(P.z, P.x) * RC, P.y, 0.) : m == 6 ? P.xzy : vec3(atan(P.z, P.x) * RW, P.y, length(P.xz)); float k1 = seen(5., px), k2 = seen(36., px); vec4 a = grad(w * vec3(.11, .17, .11)), b = grad(w * .55 + a.rgb * .02), c = grad(w * 4.1);
-    vec3 g = a.rgb * .02 + b.rgb * .022 * k1 + c.rgb * .010 * k2; g = m == 6 ? g.xzy : m == 5 || m == 7 || m == 8 ? vec3(-sin(atan(P.z, P.x)), 0., cos(atan(P.z, P.x))) * g.x + vec3(0., g.y, 0.) : g; n = normalize(n - (g - n * dot(g, n)) * (m == 6 ? .5 : 1.));
+    vec3 w = m == 6 ? P.xzy : P; float k1 = seen(5., px), k2 = seen(36., px); vec4 a = grad(w * vec3(.11, .17, .11)), b = grad(w * .55 + a.rgb * .02), c = grad(w * 4.1);
+    vec3 g = a.rgb * .02 + b.rgb * .022 * k1 + c.rgb * .010 * k2; if (m == 6) g = g.xzy; n = normalize(n - (g - n * dot(g, n)) * (m == 6 ? .5 : 1.));
     alb = (m == 5 ? uColC : m == 6 ? uFloorC : uWallC) * (1. + .10 * a.a + .10 * b.a * k1 + .07 * c.a * k2); if (m == 6) { rough = .5; coat = .7; }
   }
   if (m == 10) return uLamp * (.55 + .45 * nv) * (1. + .06 * val(q * 3.));
@@ -142,7 +142,7 @@ vec3 shadeFixed(Hit h, vec3 P, vec3 d, float px, float phi) {
   if (m >= 7) { float y = P.y - FLOOR; amb *= 1. - .4 * exp(-y * 1.4); if (m > 7) { vec2 u; float mi, e = niche(P, u, mi); amb *= m == 8 ? .42 + .3 * exp(e * 3.) : .7; } }
   if (m > 7) amb += lamps(P, h.n) * 2.6; else if (m == 6) amb += lamps(P, h.n);
   amb = amb * (1. - min(ao, 1.)) + gi / max(1., ao); vec3 c = alb * (uSunE * sun * sat(dot(n, uSun)) + amb);
-  if (m >= 7 && dot(P, uSun) > 0.) c = mix(c, uSky * 2.2, beam(P)); // the window itself
+  if (m == 7 && dot(P, uSun) > 0.) c = mix(c, uSky * 2.2, beam(P)); // the window itself
   if (m == 6) { vec3 R = reflect(d, normalize(n + vec3(0., 14., 0.))); float F = .035 + .965 * pow5(1. - sat(R.y)); return c * (1. - F * .5) + mirror(P + vec3(0., .01, 0.), R, .3) * F * .8 * (1. - min(ao, .9)) + glint(n, V, vec3(.04), rough) * uSunE * sun * .5; }
   if (coat > .5) { vec3 R = reflect(d, n); float F = fres(vec3(.04), sat(dot(n, V)), rough).x * coat; c = c * (1. - F) + (m == 1 ? uBowlL : around(P + n * .01, R)) * F * (1. - min(ao, .9)) + glint(n, V, vec3(.04), rough) * uSunE * sun * coat; }
   return c;

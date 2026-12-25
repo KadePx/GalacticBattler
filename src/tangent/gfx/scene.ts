@@ -51,14 +51,15 @@ void bowl(vec3 o, vec3 d, inout Hit h) {
 vec3 lamp(float mid) { return vec3(cos(mid) * LAMP.x, LAMP.y, sin(mid) * LAMP.x); }
 bool lit(float mid) { return fract(mid * NICHES / 12.5663706 + .25) < .5; }
 /** Distance to the edge of the niche nearest to point p of the wall (inside is negative); uv = across and up from its spring line. */
-float niche(vec3 p, out vec2 uv, out float mid) { float a = atan(p.z, p.x) * NICHES / 6.2831853, c = floor(a + .5); mid = c * 6.2831853 / NICHES; uv = vec2((a - c) * 6.2831853 / NICHES * RW, p.y - NY); return uv.y < 0. ? abs(uv.x) - NW : length(uv) - NW; }
+float niche(vec3 p, out vec2 uv, out float mid) { float a = atan(p.z, p.x) * NICHES / 6.2831853, c = floor(a + .5); if (c < .5 - NICHES * .5) { a += NICHES; c += NICHES; } /* the one where the angle jumps is one niche, not two halves */ mid = c * 6.2831853 / NICHES; uv = vec2((a - c) * 6.2831853 / NICHES * RW, p.y - NY); return uv.y < 0. ? abs(uv.x) - NW : length(uv) - NW; }
+bool window(vec3 P);
 void room(vec3 o, vec3 d, inout Hit h) {
   float a = dot(d.xz, d.xz), B = dot(o.xz, d.xz), C = dot(o.xz, o.xz), z;
   z = B * B - a * (C - RC * RC); if (z > 0.) { float t = (-B - sqrt(z)) / a, y = o.y + d.y * t; if (t > 1e-4 && t < h.t && y < -.9 && y > FLOOR) h = Hit(t, vec3(o.x + d.x * t, 0., o.z + d.z * t) / RC, 5); }
   if (d.y < 0.) { float t = (FLOOR - o.y) / d.y; vec2 p = o.xz + d.xz * t; if (t > 0. && t < h.t && dot(p, p) < RW * RW) { h = Hit(t, vec3(0., 1., 0.), 6); return; } }
   float t = (-B + sqrt(max(0., B * B - a * (C - RW * RW)))) / a; if (t > h.t) return;
   vec3 p = o + d * t; vec2 u; float m, e = niche(p, u, m); h = Hit(t, -vec3(p.x, 0., p.z) / RW, 7);
-  if (e < 0.) { // look into the niche
+  if (e < 0. && !window(p)) { // look into the niche (there is none where the round window is)
     float t2 = (-B + sqrt(max(0., B * B - a * (C - (RW + .5) * (RW + .5))))) / a; if (d.y < 0.) t2 = min(t2, (FLOOR - o.y) / d.y);
     if (lit(m)) { vec3 w = lamp(m) - o; float bb = dot(w, d), q = bb * bb - dot(w, w) + LR * LR; if (q > 0. && bb > 0.) { float tl = bb - sqrt(q); h = Hit(tl, (d * tl - w) / LR, 10); return; } }
     vec3 p2 = o + d * t2; vec2 v; float m2, e2 = niche(p2, v, m2);
@@ -92,6 +93,8 @@ vec3 around(vec3 P, vec3 n) {
 }
 /** The beam from the round window. */
 float beam(vec3 P) { float s = dot(P, uSun), w = uSoft * (EYE - s); return 1. - smoothstep(BEAM - w, BEAM + w, length(P - uSun * s)); }
+/** Is this spot of the wall part of the round window, soft edge and all? */
+bool window(vec3 P) { return dot(P, uSun) > 0. && beam(P) > 0.; }
 /** Warm light of the lamps on the floor and in the niches. */
 vec3 lamps(vec3 P, vec3 n) { vec2 u; float m; niche(P, u, m); if (!lit(m)) return vec3(0.); vec3 w = lamp(m) - P; return uLamp * form(n, w, LR); }
 /** Sun that gets past the rim of the bowl (or the edge of the lid) to a spot inside. */
