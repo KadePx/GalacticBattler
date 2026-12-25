@@ -23,6 +23,8 @@
     "hl:gear": "esbuild src/hollowlands/dev/gearTest.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/hlgear.mjs --log-level=warning && node node_modules/.cache/hlgear.mjs",
     "hl:art": "esbuild scripts/hlart/art.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/hlart.mjs --log-level=warning && node node_modules/.cache/hlart.mjs",
     "lab:score": "esbuild src/labyrinth/dev/scoreTest.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/labscore.mjs --log-level=warning && node node_modules/.cache/labscore.mjs",
+    "tan:pack": "esbuild src/tangent/dev/packTest.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/tanpack.mjs --log-level=warning && node node_modules/.cache/tanpack.mjs",
+    "tan:film": "esbuild src/tangent/dev/filmTest.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/tanfilm.mjs --log-level=warning && node node_modules/.cache/tanfilm.mjs",
     "lab:camera": "esbuild src/labyrinth/dev/cameraTest.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/labcamera.mjs --log-level=warning && node node_modules/.cache/labcamera.mjs",
     "world:bots": "esbuild src/commonworld/dev/bots.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/bots.mjs --log-level=warning && node node_modules/.cache/bots.mjs",
     "world:seed": "esbuild src/commonworld/dev/seedWorld.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/seedworld.mjs --log-level=warning && node node_modules/.cache/seedworld.mjs"

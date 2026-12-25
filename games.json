@@ -233,6 +233,19 @@
       "desc": "A stone maze in a mountain lake. It rises at dawn, turns all day, and by night a small sun finds its way through.",
       "tags": ["Watch it", "Best with sound", "New maze daily"],
       "changefreq": "monthly"
+    },
+    {
+      "slug": "tangent",
+      "entry": "tangent",
+      "src": ["src/tangent"],
+      "name": "Tangent",
+      "section": "worlds",
+      "status": "draft",
+      "thumb": "/thumbs/tangent.jpg",
+      "short": "A bowl where every gap gets the biggest ball that fits.",
+      "desc": "Balls rain into a bowl, and every gap gets the biggest one that fits. Then the pattern starts to flow, closes into a globe and turns inside out.",
+      "tags": ["Watch it", "Best with sound", "New colors each round"],
+      "changefreq": "monthly"
     }
   ]
 }

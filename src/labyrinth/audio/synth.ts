@@ -1,10 +1,10 @@
 // Every sound on the page is made here from nothing: stone on stone, water, weather, animals, music.
 // Plain arithmetic on arrays, so it runs in a worker while the picture is moving.
 const TAU = Math.PI * 2, F = Float32Array;
-type Buf = Float32Array;
+export type Buf = Float32Array;
 export interface Clip { name: string; sr: number; ch: Buf[] }
 
-class Rnd {
+export class Rnd {
   private s: number;
   constructor(seed: number) { this.s = (Math.imul(seed + 1, 0x9e3779b1) ^ 0x5bd1e995) >>> 0; }
   f() { let t = (this.s = (this.s + 0x6d2b79f5) >>> 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
@@ -17,7 +17,7 @@ class Rnd {
 
 // ------------------------------------------------------------------ building blocks
 /** A dying tone; `bend` starts it that much sharp and lets it fall. With `wrap` it runs round the end of a loop. */
-function tone(y: Buf, sr: number, at: number, f: number, amp: number, t60: number, ph = 0, bend = 0, bendT = 0.03, wrap = false) {
+export function tone(y: Buf, sr: number, at: number, f: number, amp: number, t60: number, ph = 0, bend = 0, bendT = 0.03, wrap = false) {
   if (f > sr * 0.46) return;
   const N = y.length, i0 = Math.round(at * sr), n = Math.min(wrap ? N : N - i0, Math.ceil(t60 * 1.1 * sr)), k = Math.exp(-6.908 / (t60 * sr)), w = (TAU * f) / sr;
   if (bend) { let p = ph, a = amp, b = bend; const kb = Math.exp(-1 / (bendT * sr)); for (let i = 0; i < n; i++) { const j = i0 + i; y[wrap ? ((j % N) + N) % N : j] += a * Math.sin(p); p += w * (1 + b); b *= kb; a *= k; } return; }
@@ -25,13 +25,13 @@ function tone(y: Buf, sr: number, at: number, f: number, amp: number, t60: numbe
   for (let i = 0; i < n; i++) { const s = c * s1 - d * s2; s2 = s1; s1 = s; const j = i0 + i; if (j >= 0) y[wrap ? j % N : j] += s; }
 }
 /** A puff of noise behind a closing filter. */
-function burst(y: Buf, sr: number, at: number, dur: number, f0: number, f1: number, amp: number, R: Rnd, soft = 0.0015) {
+export function burst(y: Buf, sr: number, at: number, dur: number, f0: number, f1: number, amp: number, R: Rnd, soft = 0.0015) {
   const i0 = Math.round(at * sr), n = Math.min(y.length - i0, Math.ceil(dur * 5 * sr)); let a = 0, b = 0;
   for (let i = 0; i < n; i++) { const t = i / sr, e = Math.exp(-t / dur), f = f1 + (f0 - f1) * e, k = 1 - Math.exp((-TAU * f) / sr); a += (R.f() * 2 - 1 - a) * k; b += (a - b) * k; y[i0 + i] += b * amp * e * Math.min(1, t / soft) * Math.sqrt(3000 / (f + 200)); }
 }
 type Kind = 'lp' | 'hp' | 'bp';
 /** Second-order filter, in place. For loops it runs once to settle first, so the seam cannot be heard. */
-function filt(y: Buf, sr: number, kind: Kind, f: number, q = 0.707, loop = false) {
+export function filt(y: Buf, sr: number, kind: Kind, f: number, q = 0.707, loop = false) {
   const w = (TAU * Math.min(f, sr * 0.45)) / sr, c = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al, a1 = (-2 * c) / a0, a2 = (1 - al) / a0; let b0: number, b1: number, b2: number;
   if (kind === 'lp') { b0 = b2 = (1 - c) / 2 / a0; b1 = (1 - c) / a0; } else if (kind === 'hp') { b0 = b2 = (1 + c) / 2 / a0; b1 = -(1 + c) / a0; } else { b0 = al / a0; b1 = 0; b2 = -al / a0; }
   let z1 = 0, z2 = 0; const n = y.length;
@@ -39,16 +39,16 @@ function filt(y: Buf, sr: number, kind: Kind, f: number, q = 0.707, loop = false
   for (let i = 0; i < n; i++) { const x = y[i], o = b0 * x + z1; z1 = b1 * x - a1 * o + z2; z2 = b2 * x - a2 * o; y[i] = o; }
   return y;
 }
-function scale(y: Buf, k: number) { for (let i = 0; i < y.length; i++) y[i] *= k; return y; }
-const peak = (...c: Buf[]) => { let m = 1e-9; for (const y of c) for (let i = 0; i < y.length; i++) { const a = Math.abs(y[i]); if (a > m) m = a; } return m; };
-const rms = (y: Buf) => { let s = 0; for (let i = 0; i < y.length; i++) s += y[i] * y[i]; return Math.sqrt(s / y.length); };
+export function scale(y: Buf, k: number) { for (let i = 0; i < y.length; i++) y[i] *= k; return y; }
+export const peak = (...c: Buf[]) => { let m = 1e-9; for (const y of c) for (let i = 0; i < y.length; i++) { const a = Math.abs(y[i]); if (a > m) m = a; } return m; };
+export const rms = (y: Buf) => { let s = 0; for (let i = 0; i < y.length; i++) s += y[i] * y[i]; return Math.sqrt(s / y.length); };
 /** Trim rumble, fade the tail, set the level. */
-function done(y: Buf, sr: number, level = 0.9, hp = 26) { filt(y, sr, 'hp', hp); const n = Math.min(y.length >> 1, Math.round(sr * 0.06)); for (let i = 0; i < n; i++) y[y.length - 1 - i] *= i / n; return scale(y, level / peak(y)); }
+export function done(y: Buf, sr: number, level = 0.9, hp = 26) { filt(y, sr, 'hp', hp); const n = Math.min(y.length >> 1, Math.round(sr * 0.06)); for (let i = 0; i < n; i++) y[y.length - 1 - i] *= i / n; return scale(y, level / peak(y)); }
 /** A smooth random line through n points that joins up with itself. */
-function wander(R: Rnd, n: number, len: number, lo: number, hi: number) { const p = Array.from({ length: n }, () => R.r(lo, hi)), o = new F(len); for (let i = 0; i < len; i++) { const x = (i / len) * n, k = Math.floor(x), f = x - k, u = f * f * (3 - 2 * f); o[i] = p[k % n] * (1 - u) + p[(k + 1) % n] * u; } return o; }
-function noise(R: Rnd, n: number) { const y = new F(n); for (let i = 0; i < n; i++) y[i] = R.f() * 2 - 1; return y; }
+export function wander(R: Rnd, n: number, len: number, lo: number, hi: number) { const p = Array.from({ length: n }, () => R.r(lo, hi)), o = new F(len); for (let i = 0; i < len; i++) { const x = (i / len) * n, k = Math.floor(x), f = x - k, u = f * f * (3 - 2 * f); o[i] = p[k % n] * (1 - u) + p[(k + 1) % n] * u; } return o; }
+export function noise(R: Rnd, n: number) { const y = new F(n); for (let i = 0; i < n; i++) y[i] = R.f() * 2 - 1; return y; }
 /** Noise that falls off by about 3 dB an octave and loops. */
-function pink(R: Rnd, n: number, sr: number) { const y = new F(n), w = noise(R, n); for (const [f, a] of [[40, 5.2], [160, 2.6], [640, 1.3], [2560, 0.65], [9000, 0.33]]) { const b = filt(filt(w.slice(), sr, 'lp', f * 2, 0.5, true), sr, 'hp', f * 0.5, 0.5, true); for (let i = 0; i < n; i++) y[i] += b[i] * a; } return y; }
+export function pink(R: Rnd, n: number, sr: number) { const y = new F(n), w = noise(R, n); for (const [f, a] of [[40, 5.2], [160, 2.6], [640, 1.3], [2560, 0.65], [9000, 0.33]]) { const b = filt(filt(w.slice(), sr, 'lp', f * 2, 0.5, true), sr, 'hp', f * 0.5, 0.5, true); for (let i = 0; i < n; i++) y[i] += b[i] * a; } return y; }
 
 // ------------------------------------------------------------------ stone
 /** Tons of limestone coming to rest. Size about 1; larger is lower. */
@@ -101,7 +101,7 @@ function grind(R: Rnd, sr: number, secs: number, kind: number) {
   const k = 0.16 / rms(y); for (let i = 0; i < n; i++) y[i] = 0.42 * Math.tanh((y[i] * k) / 0.42); // no single grain sticks out
   return y;
 }
-const wide = (a: Buf, b: Buf): Buf[] => { const l = new F(a.length), r = new F(a.length); for (let i = 0; i < a.length; i++) { l[i] = a[i] * 0.9 + b[i] * 0.35; r[i] = b[i] * 0.9 + a[i] * 0.35; } return [l, r]; };
+export const wide = (a: Buf, b: Buf): Buf[] => { const l = new F(a.length), r = new F(a.length); for (let i = 0; i < a.length; i++) { l[i] = a[i] * 0.9 + b[i] * 0.35; r[i] = b[i] * 0.9 + a[i] * 0.35; } return [l, r]; };
 
 // ------------------------------------------------------------------ water: thousands of bubbles, each ringing at a pitch set by its size
 /** r in millimetres. */
@@ -154,13 +154,13 @@ function crickets(R: Rnd, sr: number, secs: number) {
 
 // ------------------------------------------------------------------ notes
 /** A bar of stone struck with felt. */
-function bar(R: Rnd, sr: number, f: number) {
+export function bar(R: Rnd, sr: number, f: number) {
   const y = new F(Math.round(sr * 3.2)), L = (293.66 / f) ** 0.45;
   for (const [m, a, t] of [[1, 1, 2.3], [2.756, 0.26, 0.95], [5.404, 0.085, 0.38], [8.933, 0.03, 0.16]]) { tone(y, sr, 0.001, f * m, a * 0.62, t * L, 0.3); tone(y, sr, 0.001, f * m * (1.0011 + 0.0006 * R.f()), a * 0.38, t * L * 0.9, 1.1); }
   tone(y, sr, 0.001, Math.min(150, f * 0.5), 0.22, 0.07); burst(y, sr, 0.001, 0.007, 2400, 500, 0.22, R, 0.001); const n = Math.round(sr * 0.0022); for (let i = 0; i < n; i++) y[i] *= i / n; return done(y, sr, 0.8, 60);
 }
 /** A glass bowl set singing. */
-function glass(sr: number, f: number) {
+export function glass(sr: number, f: number) {
   const y = new F(Math.round(sr * 4.6)); for (const [m, a, t] of [[1, 1, 4.2], [2.32, 0.30, 2.6], [4.25, 0.12, 1.4], [6.63, 0.05, 0.7]]) { tone(y, sr, 0, f * m * 0.9994, a * 0.5, t); tone(y, sr, 0, f * m * 1.0007, a * 0.5, t * 0.93, 0.9); }
   const n = Math.round(sr * 0.014); for (let i = 0; i < n; i++) y[i] *= Math.sin((i / n) * Math.PI * 0.5) ** 2; return done(y, sr, 0.7, 80);
 }
@@ -169,7 +169,7 @@ function fft(re: Float64Array, im: Float64Array) {
   for (let s = 2; s <= n; s <<= 1) { const h = s >> 1, a = TAU / s, wr = Math.cos(a), wi = Math.sin(a); for (let k = 0; k < h; k++) { const cr = Math.cos(a * k), ci = Math.sin(a * k); for (let i = k; i < n; i += s) { const j = i + h, xr = re[j] * cr - im[j] * ci, xi = re[j] * ci + im[j] * cr; re[j] = re[i] - xr; im[j] = im[i] - xi; re[i] += xr; im[i] += xi; } } void wr; void wi; }
 }
 /** A chord-playing choir in one loop: every partial is a soft hump of frequencies with random phases, so it shimmers and has no seam. */
-function pad(R: Rnd, sr: number, bits: number, f0: number, cents: number, amp: (h: number, f: number) => number): Buf[] {
+export function pad(R: Rnd, sr: number, bits: number, f0: number, cents: number, amp: (h: number, f: number) => number): Buf[] {
   const n = 1 << bits, re = new Float64Array(n), im = new Float64Array(n), df = sr / n;
   for (let h = 1; h * f0 < sr * 0.42 && h < 48; h++) { const f = f0 * h, a = amp(h, f); if (a < 1e-4) continue; const w = (2 ** (cents / 1200) - 1) * f0 * h ** 0.85, k0 = Math.max(1, Math.floor((f - 3 * w) / df)), k1 = Math.ceil((f + 3 * w) / df); for (let k = k0; k <= k1; k++) { const x = (k * df - f) / w, m = (a * Math.exp(-x * x)) / Math.sqrt(w); for (const j of [k, n - k]) { const p = R.f() * TAU; re[j] += m * Math.cos(p); im[j] += m * Math.sin(p); } }
     const kc = Math.round(f / df), core = (1.7 * a) / Math.sqrt(df); for (const j of [kc, n - kc]) { const p = R.f() * TAU; re[j] += core * Math.cos(p); im[j] += core * Math.sin(p); } } // a steady voice in the middle of each hump
@@ -190,7 +190,7 @@ function valley(R: Rnd, sr: number, secs: number): Buf[] {
 function whoosh(R: Rnd, sr: number): Buf[] {
   return [0, 1].map((c) => { const n = Math.round(sr * 4.2), y = new F(n); let lo = 0, bp = 0; for (let i = 0; i < n; i++) { const t = i / sr, e = t < 0.85 ? (t / 0.85) ** 2.4 : Math.exp(-(t - 0.85) / 0.85), f = t < 0.85 ? 170 + 1700 * (t / 0.85) ** 2 : 260 + 1610 * Math.exp(-(t - 0.85) / 0.42), g = 2 * Math.sin((Math.PI * f) / sr), hp = R.f() * 2 - 1 - lo - 0.75 * bp; bp += g * hp; lo += g * bp; y[i] = (bp * 0.8 + lo * 0.45) * e * (1 + 0.12 * Math.sin(TAU * (5 + c) * t)); } return done(y, sr, 0.8, 50); });
 }
-function boom(sr: number) { const y = new F(Math.round(sr * 3.2)); let p = 0, p2 = 0; for (let i = 0; i < y.length; i++) { const t = i / sr, f = 31 + 38 * Math.exp(-t / 0.16); p += (TAU * f) / sr; p2 += (TAU * f * 2.01) / sr; y[i] = Math.min(1, t / 0.012) * (Math.exp(-t / 0.75) * Math.sin(p) + 0.32 * Math.exp(-t / 0.34) * Math.sin(p2)); } return done(y, sr, 0.9, 24); }
+export function boom(sr: number) { const y = new F(Math.round(sr * 3.2)); let p = 0, p2 = 0; for (let i = 0; i < y.length; i++) { const t = i / sr, f = 31 + 38 * Math.exp(-t / 0.16); p += (TAU * f) / sr; p2 += (TAU * f * 2.01) / sr; y[i] = Math.min(1, t / 0.012) * (Math.exp(-t / 0.75) * Math.sin(p) + 0.32 * Math.exp(-t / 0.34) * Math.sin(p2)); } return done(y, sr, 0.9, 24); }
 function plip(R: Rnd, sr: number) { const y = new F(Math.round(sr * 0.7)); bubble(y, sr, 0.004, R.r(2.6, 3.6), 0.9, R); tone(y, sr, 0.055, R.r(720, 860), 0.8, 0.16, 0, -0.38, 0.045); bubble(y, sr, 0.12, R.r(1.6, 2.2), 0.3, R); burst(y, sr, 0.002, 0.006, 5000, 1200, 0.10, R); return done(y, sr, 0.8, 150); }
 
 /** Everything, most needed first. */
