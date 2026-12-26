@@ -12,7 +12,8 @@ import { laid, stop, up, waiting } from '../ui';
 import { View } from '../view';
 import type { More } from './early';
 import { Finder } from './find';
-import { forget, load, save, wish, wished } from './keep';
+import { Guide } from './guide';
+import { forget, load, newcomer, save, wish, wished } from './keep';
 import { Moves } from './moves';
 import { bring } from './net';
 import { Panels } from './panels';
@@ -55,22 +56,25 @@ async function start(): Promise<void> {
   const full = (async () => { if (local && Q.has('easy')) return; const f = pic.finish(); void f.near.then(close); await f.all; lap('full'); })().then(() => { building = false; close(); }); setField(ready.field); setWater(more.water); await breath(); if (lost) return;
 
   // the land the player left, or a new one. Tests on this PC always begin a new one, unless they ask for the kept one
-  const kept = local && (shot || Q.has('auto') || Q.has('new')) && !Q.has('kept') ? null : load(land.n, board.places.length, board.sites.length), home = HOME[land.n] ?? 0, world = new World(board, kept?.s, home), mind = new Mind(world), h = towns[board.places[home].town]; pic.fill(ready);
+  const trial = local && Q.has('new'); // a land to try something on: it is not kept, so it never takes the place of one that is being played
+  const kept = local && (shot || Q.has('auto') || trial) && !Q.has('kept') ? null : load(land.n, board.places.length, board.sites.length), home = HOME[land.n] ?? 0, world = new World(board, kept?.s, home), mind = new Mind(world), h = towns[board.places[home].town]; pic.fill(ready);
   const say = new Say(world, board.places.map((p, i) => kept?.names[i] || (land.towns[p.town] ?? ''))), names = new Names($('#tags'), towns, land.towns), stage = new Stage(pic, ready, world), finder = new Finder(world, more, stage.ways), moves = new Moves(world, stage.places, stage.ways, finder), traffic = new Traffic(pic, more, world, stage); pic.props.also = (t, d) => traffic.draw(t, d); stage.named = (n, t) => names.add(t, say.christen(n)); stage.sync(0);
   const view = new View(land.home ?? {}, land.tall ?? {}, innerWidth, innerHeight, calm || shot); let dense = 0;
   const size = () => { dense = devicePixelRatio; view.size(innerWidth, innerHeight); pic.size(innerWidth, innerHeight, dense, watch.scale); stage.lines.size(innerHeight * dense); names.measure(); }; watch.begin(); size(); let later = 0; addEventListener('resize', () => { clearTimeout(later); later = window.setTimeout(size, 140); });
-  view.jump(kept?.at ?? { x: h.cx - 7.2, y: h.cy + 4, k: 0.84, tilt: 0.42, turn: -0.75 }); if (kept) pic.light.time = kept.time as Time; if (local) view.jump({ x: num('x', view.at.x), y: num('y', view.at.y), k: num('zoom', view.at.k), tilt: num('tilt', view.at.tilt), turn: num('turn', view.at.turn) });
+  const gate = { x: h.cx - 7.2, y: h.cy + 4, k: 0.84, tilt: 0.42, turn: -0.75 }; view.jump(kept?.at ?? gate); if (kept) pic.light.time = kept.time as Time; if (local) view.jump({ x: num('x', view.at.x), y: num('y', view.at.y), k: num('zoom', view.at.k), tilt: num('tilt', view.at.tilt), turn: num('turn', view.at.turn) });
   if (local && Q.has('time')) pic.light.time = Q.get('time') as Time; if (shot) await full; await near;
   view.listen(canvas); pic.light.step(1); let clock = local ? num('clock', 40) : 40, last = performance.now(), frames = 0, spent = 0, changing = false; const open = 1.4;
   // on this PC the land can play by itself: ?auto=1, and hours=80 lets that much time pass before one sees it
   const auto = local && Q.has('auto'), pace = local ? num('pace', 1) : 1; let next = 0; const log: string[] = [], alone = () => { if (world.s.hour < next) return; next = world.s.hour + 0.8; for (const w of mind.wants()) if (w.offers.some((o) => { const ok = moves.act(o.act); log.push(`${world.s.hour.toFixed(1)} ${ok ? '' : 'NOT '}${JSON.stringify(o.act).slice(0, 150)} for ${w.id}`); return ok; })) return; };
   const play = (hours: number) => { const until = world.s.hour + hours; while (world.s.hour < until) { world.step(0.1); alone(); if (Math.round(world.s.hour * 10) % 5 === 0) stage.sync(60); } stage.sync(60); stage.settle(); }; if (auto && num('hours', 0)) play(num('hours', 0));
   // what the player touches, and what is kept of it
-  let gone = false; const seen = new Set(kept?.seen ?? []), sound = new Sound(wish('sound', 'on') === 'on'), keep = () => { if (!gone && !auto && !shot) save(land.n, { s: world.s, names: say.names, at: { ...view.at }, time: pic.light.time, seen: [...seen] }); };
-  const panels = new Panels({ world, mind, moves, finder, stage, more, view, say, land, pic, traffic, sound, canvas, seen, calm, touch, again: () => { gone = true; forget(land.n); location.href = `?land=${land.n}`; }, hush: () => { sound.on = !sound.on; wished('sound', sound.on ? 'on' : 'off'); }, setTime: (t) => { pic.light.time = t; document.body.dataset.time = t; } });
+  let gone = false; const seen = new Set(kept?.seen ?? []), sound = new Sound(wish('sound', 'on') === 'on'), keep = () => { if (!gone && !auto && !shot && !trial) save(land.n, { s: world.s, names: say.names, at: { ...view.at }, time: pic.light.time, seen: [...seen] }); };
+  const panels = new Panels({ world, mind, moves, finder, stage, more, view, say, land, pic, traffic, sound, canvas, seen, calm, touch, again: () => { gone = true; if (trial) { location.reload(); return; } forget(land.n); location.href = `?land=${land.n}`; }, tour: () => guide.begin(), hush: () => { sound.on = !sound.on; wished('sound', sound.on ? 'on' : 'off'); }, setTime: (t) => { pic.light.time = t; document.body.dataset.time = t; } });
+  // whoever is here for the first time is met by the surveyor, and whoever left in the middle goes on there. ?tour=1 asks for it, ?tour=0 goes without
+  const guide = new Guide({ panels, world, view, say, land, sound, touch, calm: calm || shot, start: gate, note: (id) => { if (id === 'want') seen.add('move'); if (!auto && !shot && !trial) wished('tour', id); } }), ask = Q.get('tour'), tour = ask === '1' ? 'hello' : ask === '0' ? 'done' : ask ?? (auto || shot ? 'done' : wish('tour', newcomer(LANDS.map((l) => l.n)) ? 'hello' : 'done')); if (tour !== 'done') guide.begin(tour, true);
   setInterval(keep, 10000); addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
   const step = (dt: number) => {
-    if (!calm) clock += dt; if (pic.light.step(calm ? 1 : 1 - Math.exp(-dt * 3.2))) pic.touch(); if (auto) alone(); world.step((dt * pace * panels.speed) / 12); stage.sync(dt); view.step(dt); pic.draw(view, clock, 0, open, stage.now); panels.tick(dt); names.draw(view, ss(1, 1.3, open), panels.boxes);
+    if (!calm) clock += dt; if (pic.light.step(calm ? 1 : 1 - Math.exp(-dt * 3.2))) pic.touch(); if (auto) alone(); world.step((dt * pace * (guide.holds ? 0 : panels.speed)) / 12); stage.sync(dt); view.step(dt); pic.draw(view, clock, 0, open, stage.now); panels.tick(dt); guide.tick(dt); names.draw(view, ss(1, 1.3, open), panels.boxes);
   };
   const loop = (at: number) => {
     if (lost) return; requestAnimationFrame(loop); if (!watch.due(at)) return; const ms = at - last; last = at;
@@ -78,7 +82,7 @@ async function start(): Promise<void> {
     step(clamp(ms / 1000, 0, 0.1)); frames++; spent += ms / 1000; if (local && spent > 1) { Object.assign(window, { __fps: frames / spent }); frames = 0; spent = 0; }
     if (local) Object.assign(window, { __ready: pic.frames, __info: { tris: Math.round(pic.R.info.render.triangles / 1000) + 'k', calls: pic.R.info.render.calls, level: pic.level, scale: +watch.scale.toFixed(2), easy: pic.easy } });
   };
-  if (local) Object.assign(window, { __study: { pic, watch, ready, world, mind, stage, moves, traffic, panels, say, keep, play, log, laps, q: () => pic.q, props: pic.props, land: pic.land, scene: pic.scene, post: () => pic.post, view: view.at, View: view, spot: (x: number, y: number) => view.spot(x, y), eye: () => view.eye } });
+  if (local) Object.assign(window, { __study: { pic, watch, ready, world, mind, stage, moves, traffic, panels, guide, say, keep, play, log, laps, q: () => pic.q, props: pic.props, land: pic.land, scene: pic.scene, post: () => pic.post, view: view.at, View: view, spot: (x: number, y: number) => view.spot(x, y), eye: () => view.eye } });
   if ((import.meta as ImportMeta & { env: { DEV: boolean } }).env.DEV && Q.has('models')) (await import('../dev/showModels')).show(pic, ready, Q);
   step(0); names.measure(); void document.fonts?.ready.then(() => names.measure()); laid(1); await breath(); if (lost) return; last = performance.now(); requestAnimationFrame(loop); up();
 }

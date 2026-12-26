@@ -1,0 +1,51 @@
+/* The first visit: the surveyor, the sheet they stand on, and the hand that points. guide.ts decides what is said and when. */
+
+/* ---- the sheet: at first it comes up from below with the surveyor behind its edge, then it hangs beside the wanted list */
+#tour { position: fixed; z-index: 1; isolation: isolate; top: 0; left: 474px; width: min(556px, calc(100vw - 496px)); display: grid; grid-template-columns: 86px minmax(0, 1fr); column-gap: 20px; padding: calc(14px + var(--t)) 36px 18px 32px; } #tour[hidden] { display: none; } #tour > :not(.paper) { position: relative; z-index: 1; }
+#tour :is(h2, p) { margin: 0; } #tour h2 { font-size: 21px; line-height: 1.12; font-weight: 800; letter-spacing: -.015em; text-wrap: balance; } #tour p { margin-top: 5px; font-size: 15.5px; line-height: 1.38; color: #d9eeec; text-wrap: pretty; }
+#tour .who { grid-row: 1 / 3; align-self: end; } #tour .doll { width: 86px; height: 109px; } #tour .acts { display: flex; align-items: center; gap: 6px 10px; min-height: 40px; margin-top: 10px; align-self: end; } #tour .do { min-height: 40px; padding: 0 18px 1px; } #tour .do + .skip { margin-left: 4px; }
+.skip { min-height: 40px; padding: 0 8px; margin-left: -8px; font-weight: 650; color: var(--soft); } .skip:hover { color: #fff; } #tour .rods { height: 24px; margin: 0 2px 0 auto; } .rods .slit { fill: #06252e; }
+.new { animation: told .32s cubic-bezier(.2, .8, .3, 1); } @keyframes told { from { opacity: 0; transform: translateY(8px); } }
+#tour:not(.hello) { animation: drop .6s cubic-bezier(.2, .85, .3, 1.04) backwards; } #tour.gone { transform: translateY(-115%); transition: transform .5s cubic-bezier(.5, 0, .8, .5); } @keyframes drop { from { transform: translateY(-115%); } }
+
+#tour.hello { top: auto; bottom: 0; left: 50%; translate: -50% 0; width: min(800px, calc(100vw - 170px)); grid-template-columns: minmax(0, 1fr) auto; column-gap: 44px; padding: 0 34px calc(28px + var(--u)); z-index: 5; } #tour.hello > .over { z-index: 2; } #tour.hello :is(.told, .acts) { z-index: 3; }
+#tour.hello .who { grid-area: 1 / 1; justify-self: start; width: 190px; height: 204px; margin: 0 0 34px 6px; } #tour.hello .doll { width: 180px; height: 228px; margin: auto; } #tour.hello .told { grid-area: 2 / 1; } #tour.hello .acts { grid-area: 2 / 2; flex-direction: column; align-items: stretch; align-self: center; margin: 0; gap: 4px; }
+#tour.hello h2 { font-size: 34px; line-height: 1.04; letter-spacing: -.025em; } #tour.hello p { margin-top: 9px; font-size: 16.5px; line-height: 1.42; max-width: 56ch; } #tour.hello .do { min-height: 48px; padding: 0 24px 1px; font-size: 16.5px; } #tour.hello .skip { margin: 0; min-height: 44px; } #tour.hello.gone { transform: translateY(105%); transition-duration: .42s; }
+.up:not(.shot) #tour.hello { animation: rise .75s .45s cubic-bezier(.2, .8, .3, 1) backwards; } .up:not(.shot) .hello .doll { animation: popup .6s 1.05s cubic-bezier(.3, 1.45, .5, 1) backwards; } @keyframes popup { from { transform: translateY(100%); } }
+
+/* ---- what has not been explained yet is not there yet */
+.no-list #wants, .no-bar #bar, .no-clock #pace > div, .welcome #north { display: none; } .tour:not(.no-list) #wants { animation: drop .6s .1s cubic-bezier(.2, .85, .3, 1.04) backwards; }
+
+/* news comes out from behind the sheet the surveyor stands on, and goes back there */
+.tour:not(.welcome) #says { z-index: 0; } .tour:not(.welcome) #says:not(.on) .scrap { transform: translateY(-100px); }
+
+/* ---- the surveyor: arms on pins. --a is how far the upper arm turns, --b how far the lower one; hanging down is 0, and more turns it clockwise */
+.doll { width: 98px; height: 124px; } .doll .slit { fill: #06252e; stroke: var(--rim); stroke-width: .9px; } .hello .doll .slit { display: none; }
+.doll .arm { transform: translate(var(--x), 50.6px) rotate(var(--a, 0deg)); } .doll .l { --x: 37px; } .doll .r { --x: 59px; } .doll .fore { transform: translate(0, 20px) rotate(var(--b, 0deg)); } .doll :is(.arm, .fore, .hat) { transition: transform .55s cubic-bezier(.3, 1.5, .5, 1); }
+.doll :is(.rod, .scope, .sheet, .watch) { opacity: 0; transform-box: fill-box; transform-origin: 50% 60%; scale: .6; transition: opacity .15s, scale .4s cubic-bezier(.3, 1.6, .5, 1); } .doll[data-pose=look] .scope, .doll[data-pose=plan] .sheet, .doll[data-pose=watch] .watch, .doll[data-pose=rod] .rod { opacity: 1; scale: 1; }
+.doll .hat { transform-origin: 48px 22px; } .doll[data-pose=hello] .hat { transform: translate(17px, -11px) rotate(20deg); } .doll[data-pose=hello] .r { --a: -138deg; } .doll[data-pose=hello] .r .fore { --b: -46deg; } .doll[data-pose=hello] .l { --a: 14deg; } .doll[data-pose=hello] .l .fore { --b: -8deg; }
+.doll[data-pose=look] .r { --a: -112deg; } .doll[data-pose=look] .r .fore { --b: -78deg; } .doll:is([data-pose=look], [data-pose=watch], [data-pose=rod]) .l { --a: 34deg; } .doll:is([data-pose=look], [data-pose=watch], [data-pose=rod]) .l .fore { --b: -100deg; }
+.doll[data-pose=list] .l { --a: 78deg; } .doll[data-pose=list] .l .fore { --b: 8deg; } .doll[data-pose=list] .r { --a: -34deg; } .doll[data-pose=list] .r .fore { --b: 100deg; }
+.doll[data-pose=plan] .l { --a: 42deg; } .doll[data-pose=plan] .l .fore { --b: -46deg; } .doll[data-pose=plan] .r { --a: -42deg; } .doll[data-pose=plan] .r .fore { --b: 46deg; }
+.doll[data-pose=watch] .r { --a: -30deg; } .doll[data-pose=watch] .r .fore { --b: -100deg; }
+.doll[data-pose=rod] .r { --a: -46deg; } .doll[data-pose=rod] .r .fore { --b: -70deg; }
+.doll[data-pose=open] .l { --a: 66deg; } .doll[data-pose=open] .l .fore { --b: 44deg; } .doll[data-pose=open] .r { --a: -66deg; } .doll[data-pose=open] .r .fore { --b: -44deg; }
+
+/* ---- the hand that points: it knocks softly at what one is to press */
+#point { --k: 1; position: fixed; left: 0; top: 0; z-index: 7; pointer-events: none; opacity: 0; transition: transform .45s cubic-bezier(.3, 1.2, .5, 1), opacity .15s; } #point.on { opacity: 1; } #point i { display: block; transform-origin: 0 0; } #point .fig { width: calc(92px * var(--k)); height: calc(46px * var(--k)); animation: knock 1.5s cubic-bezier(.4, 0, .4, 1) infinite; }
+#point[data-side=left] i { transform: translateX(calc(92px * var(--k))) scaleX(-1); } #point[data-side=below] i { transform: translateX(calc(46px * var(--k))) rotate(90deg); } #point[data-side=above] i { transform: translateY(calc(92px * var(--k))) rotate(-90deg); } @keyframes knock { 0%, 50%, 100% { transform: translateX(9px); } 25% { transform: none; } }
+
+@media (min-width: 2000px) and (min-height: 1100px) { #tour { left: 590px; width: 690px; grid-template-columns: 110px minmax(0, 1fr); column-gap: 26px; padding: 18px 44px 24px 40px; } #tour .doll { width: 110px; height: 139px; } #tour h2 { font-size: 26px; } #tour p { font-size: 19px; } #tour :is(.do, .skip) { font-size: 18px; min-height: 48px; } #tour .rods { zoom: 1.25; } #tour.hello { width: 1000px; padding: 0 46px 38px; } #tour.hello h2 { font-size: 44px; } #tour.hello p { font-size: 20.5px; } #tour.hello .do { font-size: 20px; min-height: 58px; } #tour.hello .who { width: 236px; height: 256px; margin-bottom: 40px; } #tour.hello .doll { width: 226px; height: 286px; } }
+@media (min-width: 700px) and (max-width: 1479px) and (min-height: 481px) { .card #tour:not(.hello) { display: none; } } /* there is no room for both, and a card has been asked for */
+@media (max-width: 899px) and (min-width: 700px) and (min-height: 481px) { #tour:not(.hello) { left: 462px; width: calc(100vw - 474px); grid-template-columns: minmax(0, 1fr); } #tour:not(.hello) .who { display: none; } #tour.hello { width: calc(100vw - 90px); } }
+@media (max-width: 699px) { /* phones: right under the top bar */
+  #tour { left: 0; width: 100%; grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; padding: calc(71px + var(--t)) 14px 13px 12px; } #tour .doll { width: 64px; height: 81px; } #tour h2 { font-size: 18px; } #tour p { margin-top: 3px; font-size: 15px; line-height: 1.33; } #tour .acts { margin-top: 5px; } #tour[data-step=time] .told { padding-right: 54px; }
+  #tour.hello { left: 0; translate: none; width: 100%; grid-template-columns: minmax(0, 1fr); padding: 0 22px calc(18px + var(--u)); } #tour.hello .who { width: 150px; height: 150px; margin: 0 0 30px; } #tour.hello .doll { width: 134px; height: 170px; } #tour.hello h2 { font-size: 27px; } #tour.hello p { margin-top: 7px; font-size: 16px; } #tour.hello .acts { grid-area: 3 / 1; flex-direction: row; margin-top: 16px; } #tour.hello .do { flex: 1; } #tour.hello .skip { min-width: 84px; }
+  .tour.no-bar #wants { bottom: 0; } .tour #wants { transition: bottom .5s cubic-bezier(.2, .8, .3, 1); } .tour:not(.no-list) #wants { animation-name: rise; }
+  .doll[data-pose=list] .l { --a: 44deg; }
+}
+@media (max-height: 480px) { /* held sideways */
+  #tour:not(.hello) { left: auto; right: 0; width: min(430px, 50vw); grid-template-columns: 50px minmax(0, 1fr); column-gap: 10px; padding: calc(8px + var(--t)) calc(14px + var(--r)) 10px 12px; } #tour .doll { width: 50px; height: 63px; } #tour h2 { font-size: 17px; } #tour p { margin-top: 2px; font-size: 14px; line-height: 1.3; } #tour .acts { margin-top: 2px; min-height: 36px; } .plan #tour:not(.hello) { left: 0; right: auto; width: calc(100vw - min(540px, 68vw) - 30px); padding-top: calc(66px + var(--t)); } .card #tour:not(.hello) { display: none; } .tour #north { top: calc(50vh + 36px); }
+  #tour.hello { width: calc(100vw - 60px); padding: 0 24px calc(14px + var(--u)); column-gap: 26px; } #tour.hello .who { width: 120px; height: 122px; margin: 0 0 20px; } #tour.hello .doll { width: 110px; height: 139px; } #tour.hello h2 { font-size: 23px; } #tour.hello p { margin-top: 4px; font-size: 14.5px; line-height: 1.32; max-width: none; }
+  .tour.no-bar #wants { bottom: 0; } .tour #wants { transition: bottom .5s cubic-bezier(.2, .8, .3, 1); } .tour:not(.no-list) #wants { animation-name: rise; } .doll[data-pose=list] .l { --a: 44deg; }
+}

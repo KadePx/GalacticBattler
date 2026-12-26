@@ -17,6 +17,8 @@ export function load(land: number, places: number, sites: number): Kept | null {
 /** Gives false where the browser will not keep it. */
 export function save(land: number, k: Omit<Kept, 'v' | 'goods'>): boolean { try { localStorage.setItem(key(land), JSON.stringify({ v: LAYOUT, goods: IDS.join(), ...k }, short)); return true; } catch { return false; } }
 export function forget(land: number): void { try { localStorage.removeItem(key(land)); } catch { /* there is nothing to forget */ } }
+/** Nothing of the game is kept in this browser: somebody is here for the first time. */
+export const newcomer = (lands: number[]): boolean => { try { return !lands.some((n) => localStorage.getItem(key(n)) !== null); } catch { return true; } };
 /** Small choices that hold for every land. */
 export const wish = (k: string, d: string): string => { try { return localStorage.getItem(`groundwork-${k}`) ?? d; } catch { return d; } };
 export const wished = (k: string, v: string): void => { try { localStorage.setItem(`groundwork-${k}`, v); } catch { /* it holds until the page is closed */ } };

@@ -20,12 +20,12 @@ import { Plan, type Tools, type Worked } from './plan';
 import { amount, list, many, noun, type Say, siteOf, up, word } from './say';
 import { Panel, safe } from './sheet';
 import type { Sound } from './sound';
-import type { Offer, Want } from './think';
+import type { Offer, Sort, Want } from './think';
 import type { Traffic } from './traffic';
 import { G, GI, opts, works, type Action, type Job } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T, on = document.body.classList;
-export interface Page extends Tools { view: View; say: Say; land: Land; pic: Picture; traffic: Traffic; sound: Sound; canvas: HTMLCanvasElement; /** What the player has been told already. */ seen: Set<string>; calm: boolean; touch: boolean; again: () => void; hush: () => void; setTime: (t: Time) => void }
+export interface Page extends Tools { view: View; say: Say; land: Land; pic: Picture; traffic: Traffic; sound: Sound; canvas: HTMLCanvasElement; /** What the player has been told already. */ seen: Set<string>; calm: boolean; touch: boolean; again: () => void; tour: () => void; hush: () => void; setTime: (t: Time) => void }
 export type Speed = 0 | 1 | 3;
 const TOOLS: [id: string, figure: string, name: string, card: Card][] = [['roads', 'wagon', 'Roads', { k: 'roads' }], ['dig', 'windmill', 'Resources', { k: 'dig' }], ['mills', 'mill', 'Works', { k: 'mills' }], ['towns', 'houses', 'Villages', { k: 'towns' }], ['goods', 'crates', 'Goods', { k: 'goods' }], ['ideas', 'lamp', 'Ideas', { k: 'ideas' }]];
 /** A sheet that comes up from the lower edge, on phones. Where the phone is held sideways it only takes one side. */
@@ -52,7 +52,7 @@ export class Panels {
     // the sheets they are on
     paper($('#top'), (w, h) => hang(w, h, 11, false, w < innerWidth - 4)); paper(bar, shelf); paper(this.wants.el, (w, h) => (phone() ? low(w, h, 71, false) : hang(w, h, 71, false, true))); paper(this.card.el, (w, h) => (phone() ? low(w, h, 83) : hang(w, h, 83, true, false))); paper(this.send.el, (w, h) => this.under(w, h));
     paper(north, (w, h) => { const line = (o: number) => cut([[w + 40, -30 - o], [w - 1, -9 - o], [w - 16, 1 - o], [12 - o, 4 - o], [-o, h * 0.5], [13 - o, h - 3 + o], [w - 16, h + 1 + o], [w - 1, h + 11 + o], [w + 40, h + 30 + o]], 41 + o, { r: 14, sway: 0.6 }); return { under: [{ c: 'half', d: line(5) }, { c: 'deep', d: line(0) }] }; });
-    $('#north').addEventListener('transitionend', () => this.fit()); const room = new ResizeObserver(() => this.fit()); document.querySelectorAll('[data-room]').forEach((e) => room.observe(e)); addEventListener('resize', () => { again(this.wants.el); again(this.card.el); again(this.send.el); this.fit(); this.marks.measure(); }); void document.fonts?.ready.then(() => { again(bar); this.fit(); this.marks.measure(); });
+    $('#north').addEventListener('transitionend', () => this.fit()); addEventListener('animationend', (e) => { if (e.target instanceof Element && e.target.matches('[data-room]')) this.fit(); }); const room = new ResizeObserver(() => this.fit()); document.querySelectorAll('[data-room]').forEach((e) => room.observe(e)); addEventListener('resize', () => { again(this.wants.el); again(this.card.el); again(this.send.el); this.fit(); this.marks.measure(); }); void document.fonts?.ready.then(() => { again(bar); this.fit(); this.marks.measure(); });
 
     // the land itself, and the keys
     view.tapped = (x, y) => this.tap(x, y); view.over = (x, y) => this.hover(x, y); view.used = () => { p.seen.add('move'); };
@@ -64,6 +64,20 @@ export class Panels {
   }
   /** Where a point of a way is being dragged to, and where it was taken hold of, as long as it has not moved. */
   private pull: Pt | null = null; private held: Pt | null = null; private steered = 0;
+
+  // ---------- for the surveyor who shows how it is done ----------
+  /** A plan lies open and waits for a yes. */
+  get planning(): boolean { return !!this.plan; }
+  /** The plan is one for a road. */
+  get laying(): boolean { return this.plan?.choices[0]?.act.do === 'road'; }
+  /** The wanted list is only one line, as on phones until somebody opens it. */
+  get folded(): boolean { return phone() && !this.unfolded; }
+  /** What stands at the top of the wanted list. */
+  get top(): Want | undefined { return this.list.find((w) => w.id === this.open); }
+  /** Whether something of a kind is wanted, and something can be done about it. */
+  has(sort: Sort): boolean { return this.list.some((w) => w.sort === sort && this.offers(w).length > 0); }
+  /** Turns the list to it. */
+  turn(sort: Sort): boolean { const w = this.list.find((q) => q.sort === sort && this.offers(q).length); if (!w) return false; if (this.open !== w.id) { this.open = w.id; this.slow = 9; this.refresh(); this.wants.box.scrollTop = 0; } return true; }
 
   // ---------- the clock ----------
   setSpeed(v: Speed): void { if (v) this.before = v; this.speed = v; document.querySelectorAll('#pace [data-v]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-v')) === v))); this.p.say.speed = (v || this.before) / 12; on.toggle('still', !v); this.since = 9; }
@@ -78,7 +92,7 @@ export class Panels {
     if (this.slow > (this.wants.el.matches(':hover') ? 6 : 0.6)) { this.slow = 0; // under the mouse the list holds still
       this.list = p.mind.wants(); this.ask(); if (this.worked.size > 300) this.worked.clear(); }
     if (this.since > 0.25) { this.since = 0; this.refresh(); }
-    if (!p.seen.has('move') && this.clock > 12) { p.seen.add('move'); this.tell(p.touch ? 'Drag to move, pinch to come closer, twist to turn' : 'Drag to move, scroll to come closer, right-drag to turn'); }
+    if (!p.seen.has('move') && this.clock > 12 && !on.contains('tour')) { p.seen.add('move'); this.tell(p.touch ? 'Drag to move, pinch to come closer, twist to turn' : 'Drag to move, scroll to come closer, right-drag to turn'); }
     this.speak(dt); const turned = Math.abs(view.at.turn) > 0.02; if (turned !== on.contains('turned')) { on.toggle('turned', turned); this.fit(); } const star = $('#north svg'); if (star) star.style.transform = `rotate(${view.at.turn}rad)`; const far = view.eye > 120; if (far !== this.far) { this.far = far; $('#signs').classList.toggle('far', far); this.marks.measure(); } this.marks.draw(view);
   }
   /** Signs on the land, for the names to keep clear of. */
@@ -93,7 +107,7 @@ export class Panels {
     document.querySelectorAll('#bar [data-tool]').forEach((e) => { if (e.getAttribute('data-tool') === tool) e.setAttribute('aria-current', 'true'); else e.removeAttribute('aria-current'); });
     this.signs(); this.flow(c); if (all) this.fit(); if (s.done && !p.seen.has('end')) p.seen.add('end');
   }
-  private go(q: Panel): Go { const { p } = this; return { on: (f) => q.on(() => { f(); p.sound.play('open'); this.refresh(); }), card: (c) => this.show(c), swap: (c) => { this.stack.pop(); this.show(c); }, plan: (l, gain, ends) => this.think(l, gain, ends), look: (pts, near) => this.look(pts, near, true), shut: () => this.shut(), again: p.again, loud: p.sound.on, hush: p.hush, lands: LANDS.filter((l) => l !== p.land).map((l) => ({ n: l.n, name: l.name })), land: p.land.name }; }
+  private go(q: Panel): Go { const { p } = this; return { on: (f) => q.on(() => { f(); p.sound.play('open'); this.refresh(); }), card: (c) => this.show(c), swap: (c) => { this.stack.pop(); this.show(c); }, plan: (l, gain, ends) => this.think(l, gain, ends), look: (pts, near) => this.look(pts, near, true), shut: () => this.shut(), again: p.again, tour: () => { this.stack = []; p.tour(); }, loud: p.sound.on, hush: p.hush, lands: LANDS.filter((l) => l !== p.land).map((l) => ({ n: l.n, name: l.name })), land: p.land.name }; }
 
   // ---------- the wanted list ----------
   /** Makes sure that every way out that is shown can really be walked. */
@@ -189,11 +203,11 @@ export class Panels {
   }
   /** Tells something in a line at the top of the window. */
   tell(text: string, act?: () => void): void { this.news.push({ text, act }); if (this.news.length > 3) this.news.shift(); }
-  private speak(dt: number): void { this.told -= dt; const box = $('#says'); if (this.told > 0) return; const n = this.news.shift(); if (!n) { if (this.shown && this.told < -0.1) { box.classList.remove('on'); this.shown = ''; this.marks.taken = null; } return; } this.told = this.news.length ? 2.6 : 5; this.shown = n.text; box.classList.add('on'); box.replaceChildren(); const e = document.createElement(n.act ? 'button' : 'span'); e.className = 'scrap'; e.textContent = n.text; if (n.act) e.addEventListener('click', n.act); box.append(e); this.perch(); }
-  /** The news hangs from the upper edge, clear of the sheets to the left and right, and under the one across the top where there is no room beside it. */
+  private speak(dt: number): void { this.told -= dt; const box = $('#says'); if (this.told > 0) return; const n = this.news.shift(); if (!n) { if (this.shown && this.told < -0.1) { box.classList.remove('on'); this.shown = ''; this.marks.taken = null; } return; } this.told = this.news.length ? 2.6 : 5; this.shown = n.text; box.classList.remove('on'); box.replaceChildren(); const e = document.createElement(n.act ? 'button' : 'span'); e.className = 'scrap'; e.textContent = n.text; if (n.act) e.addEventListener('click', n.act); box.append(e); this.perch(); void e.offsetWidth; box.classList.add('on'); }
+  /** The news hangs from the upper edge, clear of the sheets to the left and right, and under the one across the top where there is no room beside it. While the surveyor speaks it comes out from behind their sheet. */
   private perch(): void {
-    const box = $('#says'); if (!box.firstElementChild) return; const t = $('#top').getBoundingClientRect(), [l, , r] = this.free(); let x = l, under = t.width > innerWidth - 10; if (!under) { const beside = Math.max(l, t.right - 26); if (r - beside >= 300) x = beside; else under = true; }
-    box.style.maxWidth = `${Math.round(r - x - 16)}px`; const w = box.offsetWidth / 2 + 8; box.style.left = `${Math.round(Math.max(x + w, Math.min(r - w, innerWidth / 2)))}px`; box.style.top = under ? `${Math.round(t.bottom + 7)}px` : ''; const b = box.getBoundingClientRect(); this.marks.taken = this.shown ? [b.left, b.top, b.right, b.bottom].map(Math.round) : null;
+    const box = $('#says'); if (!box.firstElementChild) return; const t = $('#top').getBoundingClientRect(), [l, , r] = this.free(), g = this.guide(); let x = l, under = t.width > innerWidth - 10; if (g) { under = true; x = g.left; } else if (!under) { const beside = Math.max(l, t.right - 26); if (r - beside >= 300) x = beside; else under = true; }
+    box.style.maxWidth = `${Math.round(r - x - 16)}px`; const w = box.offsetWidth / 2 + 8; box.style.left = `${Math.round(Math.max(x + w, Math.min(r - w, g ? (g.left + g.right) / 2 : innerWidth / 2)))}px`; box.style.top = under ? `${Math.round((g ?? t).bottom + 7)}px` : ''; const b = box.getBoundingClientRect(); this.marks.taken = this.shown ? [b.left, b.top, b.right, b.bottom].map(Math.round) : null;
   }
 
   // ---------- hands on the land ----------
@@ -216,12 +230,15 @@ export class Panels {
   private hover(x: number, y: number): void { if (this.clock - this.hovered < 0.05) return; this.hovered = this.clock; const { canvas } = this.p, c = this.plan ? (this.plan.moves ? 'crosshair' : '') : this.at(x, y, false) ? 'pointer' : ''; if (canvas.style.cursor !== c) canvas.style.cursor = c; }
   private key(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return; const t = e.target as Element, own = t.matches?.('button, a, input'); if (e.key === 'Escape') { if (this.plan) this.drop(); else if (this.stack.length) this.shut(); else if (this.unfolded) { this.unfolded = false; this.refresh(true); } } else if (own && (e.key === ' ' || e.key === 'Enter')) return;
-    else if (e.key === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : this.before); } else if (e.key === 'Enter' && this.plan) this.build(); else if (/^[1-6]$/.test(e.key) && !e.repeat) this.toggle(TOOLS[Number(e.key) - 1][3]);
+    else if (e.key === ' ') { e.preventDefault(); if (!on.contains('no-clock')) this.setSpeed(this.speed ? 0 : this.before); } else if (e.key === 'Enter' && this.plan) this.build(); else if (/^[1-6]$/.test(e.key) && !e.repeat) this.toggle(TOOLS[Number(e.key) - 1][3]);
   }
 
   // ---------- the view ----------
+  /** The sheet of the surveyor, while it hangs from the upper edge. */
+  private guide(): DOMRect | null { const e = $('#tour'); return e.hidden || e.matches('.hello, .gone') ? null : e.getBoundingClientRect(); }
   /** The part of the window no sheet covers. */
-  private free(): [number, number, number, number] {
+  private free(): [number, number, number, number] { const o = this.clear(), g = this.guide(); if (g && Math.min(g.right, o[2]) - Math.max(g.left, o[0]) > (o[2] - o[0]) * 0.3 && o[3] - g.bottom > 90) o[1] = Math.max(o[1], g.bottom); return o; }
+  private clear(): [number, number, number, number] {
     const r = (q: string) => { const e = $(q); if (e.hidden || getComputedStyle(e).visibility === 'hidden') return null; const b = e.getBoundingClientRect(); return b.width ? b : null; }, a = r('#wants'), c = r('#card'), s = r('#send'), b = r('#bar'), t = r('#top'), o: [number, number, number, number] = [0, 10, innerWidth, innerHeight - 10];
     if (phone() && innerWidth >= 640) { if (t && t.width > innerWidth - 10) o[1] = t.bottom; if (c || s) o[2] = Math.min(c?.left ?? innerWidth, s?.left ?? innerWidth); else if (a && this.unfolded) o[0] = a.right; else if (a) o[3] = a.top; if (b && !s) o[3] = Math.min(o[3], b.top); return o; }
     if (phone()) { if (t) o[1] = t.bottom; for (const q of [a, c, s, b]) if (q) o[3] = Math.min(o[3], q.top); return o[3] - o[1] < 120 ? [0, 0, innerWidth, innerHeight * 0.5] : o; }
@@ -235,5 +252,5 @@ export class Panels {
   /** How large the land is drawn at a point: the side of a square there, in points of the screen. */
   private grain(x: number, y: number): number { const { view } = this.p, o = this.marks.at(view, x, y), a = this.marks.at(view, x + 1, y), b = this.marks.at(view, x, y + 1); return o && a && b ? Math.sqrt(Math.abs((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]))) : 0; }
   /** Where the sheets are has changed: names, signs and the news keep clear of them. */
-  private fit(): void { measure(); this.marks.walls = [...rooms]; this.perch(); }
+  fit(): void { measure(); this.marks.walls = [...rooms]; this.perch(); }
 }
