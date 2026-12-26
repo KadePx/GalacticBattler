@@ -1,0 +1,32 @@
+/* The parts the page is made of. What carries things is a sheet of sea paper, cut in waves like the land (drawn by ui-paper.ts).
+   What people press is a scrap cut straight, like their houses. What is chosen is mint, and it also stands up. */
+:root {
+  --sea: #0d4a5c; --deep: #0f3d48; --mid: #18535d; --lit: #9ff0da; --side: #57ab9b; --ink: #eafaf4; --soft: #b5d8d8; --dark: #12343c; --coral: #ff9d8a; --sun: #ffd873;
+  --rim: #a9dbe1; --back: #1c6d82; --half: #15596c; color-scheme: dark;
+  --f-w: #fff1da; --f-W: #e2bfa8; --f-r: #e8604c; --f-R: #b8433c; --f-t: #37a094; --f-T: #1f6f6e; --f-p: #4a3f5e; --f-P: #332a47; --f-y: #f3c14f; --f-Y: #d3953f; --f-g: #a6cd60; --f-G: #4f9f58; --f-d: #3a9a6a; --f-D: #1d6a50; --f-s: #f0c084; --f-S: #c98a55; --f-k: #cdb0a8; --f-K: #957a82; --f-n: #fcfdf8; --f-N: #b3d0e4; --f-b: #45c0c4; --f-B: #178a9f; --f-l: #ffe9a8; --f-o: #5a4960; --f-e: #ffffff80;
+}
+/* the light of the hour falls on the figures and on every cut edge */
+[data-time='dusk'] { --rim: #eba9a4; --back: #21607a; --half: #194f63; --f-w: #ffd9bd; --f-W: #c48f9a; --f-r: #e2584a; --f-R: #96384a; --f-t: #2f8a8c; --f-T: #235a6c; --f-p: #433757; --f-y: #f0a84a; --f-Y: #b9743f; --f-g: #a9b957; --f-G: #5a874f; --f-d: #37805f; --f-D: #1f544c; --f-s: #ecab78; --f-S: #a96c55; --f-k: #c79a9c; --f-K: #7d6076; --f-n: #ffe6dc; --f-N: #a99ac4; --f-b: #4aa3b4; --f-B: #256f90; --f-l: #ffe28c; --f-o: #ffd77e; --f-e: #ffd9cc70; }
+[data-time='night'] { --rim: #4f9aa3; --back: #124c5e; --half: #0f404f; --f-w: #8aa7ac; --f-W: #5a7b85; --f-r: #a54c4e; --f-R: #703540; --f-t: #2d8082; --f-T: #1c5a63; --f-p: #2c2e4a; --f-y: #a8954f; --f-Y: #7c6c49; --f-g: #568d5d; --f-G: #2f6c53; --f-d: #2a7459; --f-D: #174d40; --f-s: #928a6d; --f-S: #6d6258; --f-k: #75838d; --f-K: #4d5d6b; --f-n: #bfd7dc; --f-N: #729dae; --f-b: #22858f; --f-B: #146070; --f-l: #ffe08a; --f-o: #ffdb80; --f-e: #9ff0da50; }
+
+.paper-tools { position: absolute; width: 0; height: 0; }
+.paper { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 0; }
+.paper .fall { fill: #04222b; opacity: .5; } .paper .rim { fill: var(--rim); } .paper .face { fill: var(--deep); } .paper .back .face { fill: var(--back); } .paper .half .face { fill: var(--half); } .paper .back .rim, .paper .half .rim { opacity: .75; } .paper path { transition: fill .8s; }
+
+.fig { display: block; width: 58px; height: 48px; overflow: visible; pointer-events: none; } .fig path { transition: fill .8s; }
+.fig .w { fill: var(--f-w); } .fig .W { fill: var(--f-W); } .fig .r { fill: var(--f-r); } .fig .R { fill: var(--f-R); } .fig .t { fill: var(--f-t); } .fig .T { fill: var(--f-T); } .fig .p { fill: var(--f-p); } .fig .P { fill: var(--f-P); } .fig .y { fill: var(--f-y); } .fig .Y { fill: var(--f-Y); } .fig .g { fill: var(--f-g); } .fig .G { fill: var(--f-G); } .fig .d { fill: var(--f-d); } .fig .D { fill: var(--f-D); }
+.fig .s { fill: var(--f-s); } .fig .S { fill: var(--f-S); } .fig .k { fill: var(--f-k); } .fig .K { fill: var(--f-K); } .fig .n { fill: var(--f-n); } .fig .N { fill: var(--f-N); } .fig .b { fill: var(--f-b); } .fig .B { fill: var(--f-B); } .fig .l { fill: var(--f-l); } .fig .o { fill: var(--f-o); } .fig .e { fill: none; stroke: var(--f-e); stroke-width: .8; }
+
+/* a scrap: the paper, and its cut side below. Give it --paper and --under to change the colour */
+.scrap { position: relative; isolation: isolate; }
+.scrap::before, .scrap::after { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--paper, var(--mid)); clip-path: polygon(0 2px, 100% 0, calc(100% - 2px) 100%, 3px calc(100% - 1px)); }
+.scrap::after { z-index: -2; translate: 0 3px; background: var(--under, #0a2c35); }
+.scrap.b::before, .scrap.b::after { clip-path: polygon(3px 0, calc(100% - 1px) 2px, 100% calc(100% - 2px), 0 100%); }
+.scrap.c::before, .scrap.c::after { clip-path: polygon(1px 1px, calc(100% - 3px) 0, 100% 100%, 0 calc(100% - 3px)); }
+.lit { --paper: var(--lit); --under: var(--side); color: var(--dark); }
+.do { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px 1px; border: 0; background: none; color: var(--ink); font: 650 15px/1.2 'Figtree Variable', Figtree, system-ui, sans-serif; text-decoration: none; cursor: pointer; } .do.lit { color: var(--dark); font-weight: 750; }
+.do:hover { --paper: #236a75; } .do.lit:hover { --paper: #c0f8e8; } .do:active { translate: 0 2px; } .do:active::after { translate: 0 1px; }
+/* a few things to choose from, side by side: the chosen one is mint and stands higher */
+.choose { display: flex; flex-wrap: wrap; gap: 9px 8px; } .choose > button { min-height: 40px; padding: 0 14px 2px; border: 0; background: none; color: var(--ink); font-weight: 600; white-space: nowrap; cursor: pointer; --paper: #1d606c; transition: translate .35s cubic-bezier(.3, 1.7, .5, 1); } .choose > button:hover { --paper: #26717d; } .choose > button:active { translate: 0 2px; } .choose > [aria-pressed=true] { --paper: var(--lit); --under: var(--side); color: var(--dark); font-weight: 750; translate: 0 -3px; } .choose > [aria-pressed=true]:hover { --paper: var(--lit); }
+.do[disabled], .choose > [disabled] { --paper: #163f49; --under: #0c313b; color: #93b8b9; cursor: default; translate: none; }
+:is(a, button, input, [tabindex]):focus-visible { outline: 3px solid #fff; outline-offset: 3px; }

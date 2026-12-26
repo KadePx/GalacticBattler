@@ -246,6 +246,19 @@
       "desc": "Balls rain into a bowl, and every gap gets the biggest one that fits. Then the pattern starts to flow, closes into a globe and turns inside out.",
       "tags": ["Watch it", "Best with sound", "New colors each round"],
       "changefreq": "monthly"
+    },
+    {
+      "slug": "groundwork",
+      "entry": "groundwork",
+      "src": ["src/groundwork"],
+      "name": "Groundwork",
+      "section": "worlds",
+      "status": "draft",
+      "thumb": "/thumbs/groundwork.jpg",
+      "short": "One land in cut paper, built up by everyone together.",
+      "desc": "A land in cut paper, as it was in 1800 and as it could be by 1890. Fly over it, come down into the streets, and watch the trains run.",
+      "tags": ["Draft", "Fly over", "Day and night"],
+      "changefreq": "monthly"
     }
   ]
 }

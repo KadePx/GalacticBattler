@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Not listed anywhere on purpose: "draft" in games.json keeps it off the home page and out of the sitemap. -->
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="theme-color" content="#0d4a5c" />
+    <title>Groundwork</title>
+    <meta name="description" content="A land in cut paper, as it was in 1800 and as it could be by 1890. Fly over it, come down into the streets, and watch the trains run." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="itskade.space" />
+    <meta property="og:url" content="https://itskade.space/groundwork/" />
+    <meta property="og:title" content="Groundwork" />
+    <meta property="og:description" content="A land in cut paper, as it was in 1800 and as it could be by 1890. Fly over it, come down into the streets, and watch the trains run." />
+    <meta property="og:image" content="https://itskade.space/groundwork/cover.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="stylesheet" href="/src/shared/home-link.css" />
+    <link rel="stylesheet" href="/src/groundwork/ui.css" />
+    <style>
+      #wait { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; background: #0d4a5c; transition: opacity .6s; } .up #wait { opacity: 0; pointer-events: none; }
+      #wait p { margin: 0; font: 800 clamp(34px, 6vmin, 58px)/1 'Figtree Variable', system-ui, sans-serif; letter-spacing: -.025em; color: #eafaf4; text-align: center; } #wait small { display: block; min-height: 1.3em; margin-top: 10px; font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: 0; color: #b5d8d8; }
+      .model { position: relative; width: min(88vw, 88vh, 760px); aspect-ratio: 474 / 371; margin: -6vh 0 -2vh; transform: perspective(1100px) rotateX(50deg); transform-style: preserve-3d; } /* the land one is going to, as a paper model: its sheets come down one by one while the page gets ready */
+      .model svg { --z: calc(var(--n) * 10px); position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transform: translateZ(calc(var(--z) + 130px)); transition: transform .5s cubic-bezier(.25, .9, .35, 1), opacity .2s; filter: drop-shadow(0 2px 0 #0000002e) drop-shadow(0 7px 4px #04222b66); } .model svg.in { opacity: 1; transform: translateZ(var(--z)); }
+      .model .in + svg:not(.in) { opacity: 1; transform: translateZ(calc(var(--z) + 30px)); animation: next 1.6s .5s step-end infinite; } @keyframes next { 25% { transform: translateZ(calc(var(--z) + 38px)) rotate(-.5deg); } 75% { transform: translateZ(calc(var(--z) + 22px)) rotate(.5deg); } } /* the next one is held over the model until its turn comes, so a long wait does not look stuck. In poses, like a paper film: a smooth glide would slow the loading down */
+      .model > :first-child { --n: 0; } .model > :nth-child(2) { --n: 1; } .model > :nth-child(3) { --n: 2; } .model > :nth-child(4) { --n: 3; } .model > :nth-child(5) { --n: 4; } .model > :nth-child(6) { --n: 5; } .model > :nth-child(7) { --n: 6; } .model > :nth-child(8) { --n: 7; }
+      @media (prefers-reduced-motion: reduce) { #wait, .model svg { transition: none !important; animation: none !important; } }
+    </style>
+  </head>
+  <body>
+    <canvas id="view" tabindex="0" aria-label="A land in cut paper, seen from above. Drag or use the arrow keys to move, plus and minus to come closer or go higher, Q and E to turn, R and F to tilt."></canvas>
+    <div id="tags" aria-hidden="true"></div>
+    <header id="top" data-room><a class="kade-home" href="/" title="Back to all games on itskade.space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.4l5.8 5.2M3.9 6.3V13.6h3.2V9.8h1.8v3.8h3.2V6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>itskade.space</span></a><h1>Groundwork</h1></header>
+    <nav id="lands" data-room aria-label="Which land" hidden></nav>
+    <p id="hint" data-room><b>A land in cut paper, from 1800 to 1890.</b> <span>Drag to move, scroll to zoom, right-drag to turn and tilt.</span></p>
+    <button id="north" data-room aria-label="Face north" title="Face north" tabindex="-1"></button>
+    <div id="bar" data-room>
+      <div id="go" role="group" aria-label="Go to"></div>
+      <fieldset class="years"><legend>Year</legend><label><input type="radio" name="year" value="1800" aria-label="1800" /><span class="card scrap" aria-hidden="true"><b>1800</b><i></i></span></label><label><input type="radio" name="year" value="1890" aria-label="1890" /><span class="card scrap b" aria-hidden="true"><b>1890</b><i></i></span></label></fieldset>
+      <fieldset class="hours"><legend>Time of day</legend><label><input type="radio" name="time" value="day" /><i></i><span class="scrap">Day</span></label><label><input type="radio" name="time" value="dusk" /><i></i><span class="scrap b">Dusk</span></label><label><input type="radio" name="time" value="night" /><i></i><span class="scrap c">Night</span></label></fieldset>
+    </div>
+    <div id="wait" role="status" aria-label="Getting the land ready"><div class="model" aria-hidden="true"></div><p aria-hidden="true">Groundwork<small></small></p></div>
+    <div class="note" id="note" role="alert" hidden><svg class="fig" viewBox="0 0 60 50" aria-hidden="true"></svg><p></p><button class="do scrap lit">Reload the page</button></div>
+    <noscript><div class="note"><p>The land is drawn by a script. Turn on JavaScript to see it.</p></div></noscript>
+    <script type="module" src="/src/groundwork/main.ts"></script>
+  </body>
+</html>

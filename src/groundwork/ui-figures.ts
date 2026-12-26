@@ -1,0 +1,42 @@
+// The sights of a land as small folded figures, cut from the same papers as the land itself.
+// A figure is a list of pieces: a letter for the paper, then its outline, on a sheet 60 wide and 50 high with the ground at 44.
+// Papers, light side and shaded side: w W walls, r R coral, t T teal, p P plum, y Y sun, g G field, d D fir, s S sand, k K rock, n N snow, b B sea; l lamps, o windows, e a pale cut edge.
+type Pieces = string;
+const m = (n: number) => Math.round(n * 10) / 10;
+/** A fold that runs from a middle to a tip: its light half and its shaded half. a: where it points, 0 is up; r: how far; w: how wide at the foot, s: how far from the middle the foot lies. */
+const fold = (x: number, y: number, a: number, r: number, w: number, s: number, light: string, dark: string): Pieces => { const p = (b: number, q: number) => `${m(x + Math.sin(b) * q)} ${m(y - Math.cos(b) * q)}`; return `${light}${p(a, r)}L${p(a - w, s)}L${x} ${y}z|${dark}${p(a, r)}L${p(a + w, s)}L${x} ${y}z`; };
+const ring = (n: number, x: number, y: number, r: number, w: number, s: number, light: string, dark: string, from = 0, to = n): Pieces => Array.from({ length: to - from }, (_, i) => fold(x, y, ((i + from) / n) * 6.2832, r, w, s, light, dark)).join('|');
+/** A fir of tiers laid over each other: x of its middle, y of its foot, how high, how wide. */
+const fir = (x: number, y: number, h: number, w: number): Pieces => [`S${x - 1.2} ${y}v-7h2.4v7z`, ...[0, 1, 2, 3].map((i) => { const b = y - 4 - h * 0.2 * i, t = b - h * (0.4 - i * 0.02), r = (w / 2) * (1 - i * 0.2); return `d${m(x)} ${m(t)}L${m(x - r)} ${m(b)}Q${m(x - r / 2)} ${m(b + 2.4)} ${m(x)} ${m(b + 2)}z|D${m(x)} ${m(t)}L${m(x + r)} ${m(b)}Q${m(x + r / 2)} ${m(b + 2.4)} ${m(x)} ${m(b + 2)}z|e${m(x - r)} ${m(b)}Q${m(x - r / 2)} ${m(b + 2.4)} ${m(x)} ${m(b + 2)}Q${m(x + r / 2)} ${m(b + 2.4)} ${m(x + r)} ${m(b)}`; })].join('|');
+
+export const FIGURES: Record<string, Pieces> = {
+  lighthouse: 'S6 50V41Q14 36 26 38T54 39V50z|s6 50V43Q16 38.5 28 40.5T54 42V50z'
+    + '|w36 43V34L40.5 28L45 34V43z|W45 43V34H53V43z|r40.5 27L50 27L54.5 34.4H45.6z|R40.5 27L45.6 34.4L44 35L40.5 29.6L37 35L35 34.4z|o39 43V38h3v5z|o48 39v-3h2.6v3z'
+    + '|w19 43L20.6 34H26V43z|W26 43V34H31.4L33 43z|r20.6 34L22 26H26V34z|R26 34V26H30L31.4 34z|w22 26L23.2 19H26V26z|W26 26V19H28.8L30 26z|r23.2 19L24.2 13H26V19z|R26 19V13H27.8L28.8 19z'
+    + '|p20.8 13.4V11.6H31.2V13.4z|l23 11.6V7H29V11.6z|p25.6 11.6V7h.8V11.6z|r21.6 7.4L26 1.6V7.4z|R26 1.6L30.4 7.4H26z',
+  windmill: 'G2 50V43Q16 34 32 37T58 42V50z|g2 50V45Q18 37 34 40T58 45V50z|y6 50L14 41L18 39.8L13 50z|y21 50L24 39L28 39L28 50z|y35 50L33 39.4L37 39.8L42 50z|y49 50L42 41L46 42L56 50z'
+    + '|w23.4 45L25.6 21H30V45z|W30 45V21H34.4L36.6 45z|o28 45V39.5h4V45z|o31.4 32v-3.4h2.2V32z|r24 21.4L30 14V21.4z|R30 14L36 21.4H30z'
+    + '|@w29.4 17.4L28.2 4.2L33.2 3.6L30.6 17.4z|w30.6 18.6L31.8 31.8L26.8 32.4L29.4 18.6z|W29.4 18.6L16.2 19.8L15.6 14.8L29.4 17.4z|W30.6 17.4L43.8 16.2L44.4 21.2L30.6 18.6z|p28.6 18a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0z@',
+  firs: `D3 50V45Q16 40 30 41.5T57 45V50z|${fir(13, 46, 27, 17)}|${fir(47, 46, 24, 16)}|${fir(30, 48, 40, 24)}`,
+  mountain: 'K30 50C36 42 39 33 43 27Q46 23.4 49 27C52.6 32 56 41 60 50z|k35 50C39.4 43 42 36 44.6 31Q46.4 28.4 48.4 31C51.4 36 54 43 56.4 50z|n42.6 31.4Q46 21.8 50 29.6Q51.6 32 50 32.4T47.4 32.6T44.8 33.4T42.6 31.4z'
+    + '|K0 50C7 44 10 36 15 27S20.6 9 25 4Q28.4 .8 31.6 5C36 11.6 38.4 24 42 31S50 45 55 50z|k3.6 50C10.4 44 13 37 17.4 29S22.6 12 26 7.4Q28.4 5 30.6 8.4C34 14.6 36.4 27 39.4 33S46.6 45.6 51 50z|K9.6 50C15 44.6 17 39.6 20.4 33.6S24.6 24 27.2 22T33 28.6C35.6 34.6 41 45 45.6 50z|k11.4 50C16.6 45 18.4 41 21.6 35.4S25.4 26.6 27.4 25T31.8 31C34.4 37 39 45.6 43.4 50z'
+    + '|N17.2 23.4C20.4 15.4 21.4 8.4 25 4Q28.4 .8 31.6 5C34.4 9.4 36.2 15.8 38 21.6Q38.4 25.4 35.4 24.4T31.6 26.6T27.4 24.8T22.8 27T17.2 23.4z|n18.2 20.4C20.6 14 22 8 25.2 4.6Q28.4 1.6 31.2 5.4C33.6 9.4 35.4 14.6 37 19.4Q37 22.6 34.6 21.4T31.2 23.6T27.2 21.8T23 24T18.2 20.4z|G0 50V46Q8 42 18 45T40 45.4T60 45V50z',
+  palm: 'D4 50V44Q10 36 20 38T40 40T57 45V50z|s22 50C27 41 27.6 31 29 19.6L32.6 20.6C31.6 32 31 42 28.4 50z|S28.4 50C31 42 31.6 32 32.6 20.6L31 20.2C30 31 29.4 41 25.6 50z'
+    + '|D31 19C24 9 14 9 7 17C15 13.6 23 15 31 19z|D31 19C36 8 47 5 55 12C46 11.4 38 13.6 31 19z|D31 19C40 16 49 20 52 30C46 22.6 39 20 31 19z|D31 19C22 17 13 22 10 32C16 24.4 23 20.6 31 19z'
+    + '|d31 19C22 10.6 12 12.4 5.6 21.6C14 16.4 22.6 16.6 31 19z|d31 19C38 9 49 9 57 17.4C47.6 14.4 39 15.2 31 19z|d31 19C38.6 18.4 46 24 47 34C42 26 36.6 21.4 31 19z|d31 19C24 19.4 17.4 25.6 17.4 35.6C21.4 27 25.6 22 31 19z|d31 19C28 12 29 5 34 .8C33 7 33.4 13 31 19z|D31 19C31 13 32 6 34 .8C35.6 7 34.4 14 31 19z'
+    + '|e31 19C22.6 16.6 14 16.4 5.6 21.6|e31 19C39 15.2 47.6 14.4 57 17.4|S28.6 21.4a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z|S31.8 22.6a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0z|d8 50Q8 42 14 41Q21 41 21 50z|g36 50Q37 43 43 43Q51 43.6 51 50z',
+  houses: 'S2 50V36Q10 25 24 27T46 26T58 34V50z|s2 50V39Q12 29 26 31T46 30T58 37V50z|Y2 50V44Q14 37 30 39T58 42V50z'
+    + '|S7 47V37h1.6V47z|Y2.4 34Q2 27 8 26.6T13.4 34Q8 37 2.4 34z|y3.4 31Q3.2 25.4 8 25T12.6 31Q8 33.6 3.4 31z|y5 27.4Q5 23 8 22.8T11.2 27.4Q8 29 5 27.4z'
+    + '|w17 47V27H33V47z|W33 47V27H39V47z|t17 27L19 24.6H40.4L39 27z|w23 24.6V14H34V24.6z|W34 24.6V14H38.6V24.6z|r23 14L24.6 12H40L38.6 14z|o26.4 21.6v-4h3v4z|o35.4 21.6v-3.6h1.8v3.6z|T21 47V38.6Q23.4 35.6 25.8 38.6V47z|o28.4 34v-3.6h2.6V34z|w39 47V36H48V47z|W48 47V36H52.4V47z|s39 36L40.4 34H53.8L52.4 36z|r42 47V40.4h3.2V47z',
+  viaduct: 'B0 50V44H60V50z|W0 24H60V50H53V38A6.5 6.5 0 0 0 40 38V50H36.5V38A6.5 6.5 0 0 0 23.5 38V50H20V38A6.5 6.5 0 0 0 7 38V50H0z|S7 50V38A6.5 6.5 0 0 1 11 32L9.4 38V50z|S23.5 50V38A6.5 6.5 0 0 1 27.5 32L25.9 38V50z|S40 50V38A6.5 6.5 0 0 1 44 32L42.4 38V50z|w-1 24V21.4H61V24z'
+    + '|w5 21V13H17V21z|r4 13L5.4 11H16.6L18 13z|o7 18.4v-3h2.4v3z|o12.4 18.4v-3h2.4v3z|w19.4 21V13H31.4V21z|t18.4 13L19.8 11H31L32.4 13z|o21.4 18.4v-3h2.4v3z|o26.8 18.4v-3h2.4v3z|r34 19.6V8.6H40.4V13H51.4Q53.6 13 53.6 16V19.6z|R34 19.6V17.6H53.6V19.6z|p33 8.8V7H41.6V8.8z|o35.4 13V10.4h3.2V13z|p47 13V6.4h2.8V13z|p34.6 19.6h18.6V21H34.6z|n46 5.4Q43.4 1.4 39 3.2Q35 .4 31.4 3.4Q35 6 38.6 5.2Q42.6 7 46 5.4z',
+  steamer: 'B0 56V41Q8 38.6 16 41T32 41T48 41T60 41V56z|p4 33L9 43H49L57.4 30.6L47 32.6V33z|R6.2 38L9 43.4H49L53 38z|w12 33V26.6H42V33z|W34 33V26.6H42V33z|w18 26.6V21H36V26.6z|W30 26.6V21H36V26.6z|o14.6 31v-2.4h2.4V31z|o19.6 31v-2.4h2.4V31z|o24.6 31v-2.4h2.4V31z|o21 24.8v-2h2.4v2z|r23 21L24 10H29.4L30.4 21z|R27.4 21L27 10H29.4L30.4 21z|p23.8 12.4L24 9.6H29.4L29.6 12.4z|p46 32.6L46.6 14h.9L48 32.6z|n28 8.6Q31 4.4 36 5.8Q40 .8 46 3.4Q51 2.4 53 5.4Q47 8.6 41 8Q34.6 11 28 8.6z|b0 56V44Q8 41.6 16 44T32 44T48 44T60 44V56z|e0 44Q8 41.6 16 44T32 44T48 44T60 44',
+  day: `${ring(10, 30, 27, 21, 0.3, 11, 'y', 'Y')}|l19.6 27a10.4 10.4 0 1 1 20.8 0a10.4 10.4 0 1 1 -20.8 0z|y30 16.6A10.4 10.4 0 0 1 30 37.4Q35 32 35 27T30 16.6z`,
+  dusk: `${ring(10, 30, 33, 21, 0.3, 11.4, 'y', 'R', -3, 4)}|r19 33a11 11 0 0 1 22 0v8H19z|R30 22A11 11 0 0 1 41 33V41H33Q36.6 34 35 29T30 22z|B6 50V37Q12 34 18 37T30 37T42 37T54 37V50z|e6 37Q12 34 18 37T30 37T42 37T54 37|b10 50V43Q16 40.4 22 43T34 43T46 43T54 43V50z`,
+  night: 'n36 8A17 17 0 1 0 45.4 38A15.4 15.4 0 0 1 36 8z|N36 8A17 17 0 1 0 45.4 38Q30 42.4 25.6 29.6T36 8z|l46 13L47.4 17.6L52 19L47.4 20.4L46 25L44.6 20.4L40 19L44.6 17.6z',
+  star: `${ring(4, 0, 0, 12.5, 0.5, 5, 'b', 'B', 0.5, 4.5)}|${ring(4, 0, 0, 16, 0.785, 5.2, 'w', 'W', 1, 4)}|${fold(0, 0, 0, 21, 0.785, 5.4, 'r', 'R')}`,
+  boat: 'B0 50V40Q7.5 37 15 40T30 40T45 40T60 40V50z|w30 6L16 33H30z|W30 6L44 33H30z|r4 27L16 33H30V43H16z|R56 27L44 33H30V43H44z|w4 27L16 33H22L12 28.6z|W56 27L44 33H38L48 28.6z|b0 50V44.6Q7.5 42 15 44.6T30 44.6T45 44.6T60 44.6V50z|e0 44.6Q7.5 42 15 44.6T30 44.6T45 44.6T60 44.6',
+};
+/** Draws a list of pieces. What stands between two @ is a wheel of its own. */
+export const drawn = (p: Pieces): string => p.split('@').map((q, i) => { const s = q.split('|').filter(Boolean).map((x) => `<path class="${x[0]}" d="M${x.slice(1)}"/>`).join(''); return i % 2 ? `<g class="wheel">${s}</g>` : s; }).join('');
+export const figure = (name: string): string => `<svg class="fig" viewBox="0 0 60 50" aria-hidden="true"><g filter="url(#paper-cast)"${name === 'steamer' ? ' transform="translate(0 -5)"' : ''}>${drawn(FIGURES[name])}</g></svg>`; // a ship lies deeper than what stands on land

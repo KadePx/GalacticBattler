@@ -1,0 +1,77 @@
+/* What lies over the picture: the name in one corner, the lands in the other, a hint that goes, a compass once the view is turned,
+   and along the lower edge the sights, the year and the hour. The parts themselves are in ui-kit.css. */
+@import '@fontsource-variable/figtree/wght.css';
+@import './ui-kit.css';
+:root { --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px); --t: env(safe-area-inset-top, 0px); --u: env(safe-area-inset-bottom, 0px); }
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; background: var(--sea); }
+body { font: 500 15px/1.35 'Figtree Variable', system-ui, sans-serif; color: var(--ink); -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: none; text-size-adjust: none; }
+body, body * { touch-action: none; }
+button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; } #view:active { cursor: grabbing; } #view:focus-visible { outline: none; } #view.ring { outline: 3px solid var(--lit); outline-offset: -5px; } /* only when it was reached with the Tab key */
+
+#tags { position: fixed; inset: 0; pointer-events: none; overflow: hidden; contain: strict; }
+#tags span { --o: #0b3440; position: absolute; left: 0; top: 0; font-weight: 700; font-size: clamp(14px, 1.45vh, 20px); white-space: nowrap; color: #fff; opacity: 0; will-change: transform; transition: opacity .25s; text-shadow: 2px 0 var(--o), -2px 0 var(--o), 0 2px var(--o), 0 -2px var(--o), 1.4px 1.4px var(--o), -1.4px 1.4px var(--o), 1.4px -1.4px var(--o), -1.4px -1.4px var(--o), 1.8px .8px var(--o), -1.8px .8px var(--o), 1.8px -.8px var(--o), -1.8px -.8px var(--o), .8px 1.8px var(--o), -.8px 1.8px var(--o), .8px -1.8px var(--o), -.8px -1.8px var(--o), 0 3px 6px #06222bb0; }
+
+/* ---- the corners */
+#top, #lands, #hint, #north { position: fixed; top: 0; z-index: 2; isolation: isolate; } :is(#top, #lands, #hint) > :not(.paper) { position: relative; z-index: 1; }
+#top { left: 0; display: flex; align-items: center; gap: 1px; padding: calc(3px + var(--t)) 14px 8px calc(6px + var(--l)); } #top h1 { margin: 0; font-size: 21px; font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+html .kade-home { position: relative; inset: auto; width: 44px; height: 44px; padding: 0; justify-content: center; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; } html .kade-home:hover { background: none; } html .kade-home svg { width: 22px; height: 22px; color: var(--lit); } html .kade-home:hover svg { color: #fff; } html .kade-home span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } html .kade-home:focus-visible { outline: 3px solid #fff; outline-offset: -4px; }
+#lands { right: 0; padding: calc(3px + var(--t)) calc(10px + var(--r)) 8px 14px; } #lands[hidden] { display: none; }
+#land-list { display: flex; gap: 6px; } #lands :is(a, button):focus-visible { outline-offset: -1px; } #land-list a, .which { display: flex; align-items: center; gap: 3px; min-height: 44px; padding: 0 3px; color: inherit; text-decoration: none; font-weight: 600; white-space: nowrap; } #lands .which { display: none; }
+.land { display: block; width: 46px; height: 36px; overflow: visible; transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); } #lands .scrap { padding: 4px 8px 5px; --paper: none; --under: none; } a:hover .land { transform: translateY(-3px); } #lands :is(a[aria-current], .which) .scrap { --paper: var(--lit); --under: var(--side); color: var(--dark); font-weight: 750; }
+#hint { left: 50%; translate: -50% 0; margin: 0; width: max-content; max-width: 480px; padding: calc(8px + var(--t)) 20px 13px; pointer-events: none; text-align: center; text-wrap: balance; transition: transform .7s cubic-bezier(.2, .8, .3, 1); } #hint b { display: block; font-weight: 750; } #hint span { color: #d3ecea; } :is(.used, .opening) #hint, #lands.open ~ #hint { transform: translateY(-140%); opacity: 0; transition: transform .6s cubic-bezier(.5, 0, .8, .5), opacity .1s .55s; } .opening #hint { transition: none; }
+#north { right: 0; top: calc(74px + var(--t)); width: calc(54px + var(--r)); height: 50px; padding: 0 var(--r) 0 5px; transform: translateX(130%); visibility: hidden; transition: transform .45s cubic-bezier(.3, 1.3, .5, 1), visibility 0s .45s; } .turned #lands:not(.open) ~ #north { transform: none; visibility: visible; transition-delay: 0s; } #north .fig { position: relative; z-index: 1; width: 44px; height: 44px; margin: auto; will-change: transform; } #north:focus-visible { outline-offset: -4px; }
+
+/* ---- the lower edge: a sheet, the figures, one more sheet, and the words on it */
+#bar { --words: 33px; position: fixed; left: 50%; bottom: 0; z-index: 2; translate: -50% 0; isolation: isolate; display: flex; align-items: flex-end; gap: 30px; padding-bottom: calc(3px + var(--u)); pointer-events: none; }
+#bar .over { z-index: 2; } #bar .last { z-index: 5; } #go, .years, .hours { display: flex; margin: 0; padding: 0; border: 0; min-width: 0; } legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#go button, #bar label { position: relative; display: grid; grid-template-rows: 45px 29px; justify-items: center; height: 74px; padding: 0 1px; cursor: pointer; pointer-events: auto; font-weight: 600; white-space: nowrap; } #bar input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+#bar .fig { position: relative; z-index: 1; transform: translateY(5px); transform-origin: 50% 100%; transition: transform .5s cubic-bezier(.3, 1.7, .5, 1); } #bar :is(button, label):hover .fig { transform: translateY(1px); } #bar :is([aria-current] .fig, input:checked + i .fig) { transform: translateY(-5px); } #bar :is(button, label):active .fig { transform: translateY(9px); transition-duration: .1s; }
+#bar .scrap { z-index: 3; align-self: center; padding: 3px 8px 5px; --paper: none; --under: none; } #bar :is([aria-current] .scrap, input:checked ~ .scrap) { --paper: var(--lit); --under: var(--side); color: var(--dark); font-weight: 750; }
+#bar :is(button:focus-visible .scrap, input:focus-visible ~ .scrap) { outline: 3px solid #fff; outline-offset: 2px; } #bar :is(button, input):focus-visible { outline: none; }
+.hours label { min-width: 54px; } .hours i { display: contents; } .hours .fig { width: 48px; height: 40px; margin-top: 7px; }
+.years { gap: 7px; } #bar .card { grid-row: 1 / 3; align-self: end; width: 58px; height: 36px; margin-bottom: 11px; padding: 0; perspective: 260px; transition: transform .45s cubic-bezier(.3, 1.7, .5, 1); } #bar .card::after { translate: 0 4px; } #bar .card :is(b, i) { position: absolute; inset: 0; display: grid; place-content: center; font: 650 17px/1 'Figtree Variable', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#bar input:not(:checked) + .card, .early #bar input:checked + .card { --paper: #1d606c; --under: #0a2c35; color: inherit; } #bar input:checked + .card { transform: translateY(-9px) scale(1.12); } .early #bar input:checked + .card { transform: none; } .early #bar label:first-of-type .card { --paper: var(--lit); --under: var(--side); color: var(--dark); transform: translateY(-9px) scale(1.12); } #bar input:checked + .card :is(b, i) { font-weight: 800; } #bar label:hover input:not(:checked) + .card { transform: translateY(-4px); }
+#bar .card i { opacity: 0; background: #b9f6e6; color: var(--dark); transform-origin: 50% 0; clip-path: polygon(0 2px, 100% 0, calc(100% - 2px) 100%, 3px calc(100% - 1px)); }
+
+/* ---- when something is wrong */
+.note { position: fixed; left: 50%; top: 50%; translate: -50% -50%; z-index: 20; isolation: isolate; width: min(420px, calc(100% - 56px)); padding: 20px 28px 28px; font-size: 17px; line-height: 1.5; } .note[hidden] { display: none; } .note > :not(.paper) { position: relative; z-index: 1; } .note p { margin: 8px 0 0; -webkit-user-select: text; user-select: text; } .note .fig { width: 84px; height: 70px; } .note .do { margin-top: 20px; } .note .do[hidden] { display: none; } noscript .note { background: var(--deep); }
+.clean :is(#top, #hint, #bar, #lands, #north), .off :is(#view, #tags, #hint, #bar, #north) { display: none; } .shot #wait { display: none; }
+
+/* ---- how it comes in: the sheets first, then the figures stand up one after the other */
+@keyframes rise { from { transform: translateY(105%); } } @keyframes stand { from { transform: translateY(calc(var(--words) * 1.6)); } }
+.up:not(.shot) #bar { animation: rise .7s .15s cubic-bezier(.2, .8, .3, 1) backwards; } .up:not(.shot) #bar :is(.fig, .card) { animation: stand .55s calc(.55s + var(--i, 0) * .07s) cubic-bezier(.3, 1.5, .5, 1) backwards; }
+
+/* ---- large windows: everything a good quarter larger, or it would look lost beside so much land */
+@media (min-width: 2000px) and (min-height: 1100px) {
+  :is(#top, #lands, #hint, #bar) { font-size: 18.5px; } #top h1 { font-size: 27px; } html .kade-home { width: 56px; height: 56px; } html .kade-home svg { width: 28px; height: 28px; } #land-list { gap: 10px; } #land-list a { min-height: 56px; gap: 5px; } .land { width: 60px; height: 47px; } #lands .scrap { padding: 5px 10px 7px; } #hint { max-width: 640px; padding: calc(10px + var(--t)) 28px 17px; }
+  #north { top: calc(96px + var(--t)); width: calc(70px + var(--r)); height: 64px; } #north .fig { width: 56px; height: 56px; }
+  #bar { --words: 42px; gap: 42px; } #go button, #bar label { height: 95px; grid-template-rows: 58px 37px; } #bar .fig { width: 75px; height: 62px; } #bar .scrap { padding: 4px 11px 7px; } .hours label { min-width: 72px; } .hours .fig { width: 62px; height: 52px; margin-top: 9px; } .years { gap: 10px; } #bar .card { width: 76px; height: 47px; margin-bottom: 14px; padding: 0; } #bar .card :is(b, i) { font-size: 22px; }
+}
+
+/* ---- narrow pages: the other lands are folded away, and only the place one is at, or points at, tells its name */
+@media (max-width: 1500px) and (min-width: 1241px) { #hint { left: calc(50% - 125px); } }
+@media (max-width: 1240px) {
+  #lands { padding-right: calc(8px + var(--r)); } #lands .which { display: flex; } #lands .which::before { content: ''; position: absolute; inset: 9px 0 6px 56px; rotate: 5deg; background: #2b7480; clip-path: polygon(0 2px, 100% 0, calc(100% - 2px) 100%, 3px calc(100% - 1px)); } /* there are more of them underneath */
+  #lands #land-list { display: none; position: absolute; z-index: -1; right: 0; top: 100%; padding: 10px calc(12px + var(--r)) 14px 18px; } #land-list a { position: relative; z-index: 1; } #lands.open #land-list { display: grid; gap: 4px; } .open #land-list a[aria-current] { display: none; }
+}
+@media (max-width: 1060px) {
+  #bar { gap: min(26px, 2.4vw); } #go button { width: 54px; padding: 0; min-width: 0; } #go .fig { margin: 0 -4px; } #go .scrap { position: absolute; bottom: 2px; left: 50%; translate: -50% 0; opacity: 0; } #go [aria-current] .scrap { opacity: 1; } #go button:first-child .scrap { left: 0; translate: none; } #go button:last-child .scrap { left: auto; right: 0; translate: none; }
+  #go:focus-within button:not(:focus) .scrap { opacity: 0; } #go button:focus-visible .scrap { opacity: 1; } .hours label { min-width: 50px; } #bar .card { width: 54px; }
+}
+@media (max-width: 1060px) and (hover: hover) { #go:hover [aria-current]:not(:hover) .scrap { opacity: 0; } #go button:hover .scrap { opacity: 1; } }
+@media (max-width: 960px) and (min-width: 701px) { #hint { max-width: calc(100vw - 440px - var(--l) - var(--r)); } }
+@media (max-width: 700px) { /* one sheet across the top */
+  #top { right: 0; z-index: 3; } #lands { position: absolute; z-index: auto; isolation: auto; } #lands .which { z-index: 4; } #lands #land-list { z-index: 2; isolation: isolate; } #hint { left: 0; top: 0; translate: none; width: 100%; max-width: none; padding: calc(68px + var(--t)) 22px 16px; z-index: 1; } #north { top: auto; bottom: calc(138px + var(--u)); }
+}
+@media (max-width: 360px) { #top h1 { font-size: 18px; } #lands .which { gap: 0; } .which .land { width: 40px; } #lands .which::before { left: 46px; } }
+@media (max-width: 700px) and (min-height: 481px) { /* phones: a second row on a terrace of its own */
+  #bar { --words: 30px; left: 0; right: 0; translate: none; display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 0; padding: 0 max(6px, var(--r)) calc(4px + var(--u)) max(6px, var(--l)); } #go { grid-column: 1 / 3; } #go button { flex: 1 1 0; width: auto; height: 67px; grid-template-rows: 41px 26px; } #go .fig { width: min(54px, 14.4vw); height: auto; }
+  #bar label { height: 57px; grid-template-rows: 31px 26px; } #bar .hours { gap: 4px; } #bar fieldset .fig { z-index: 4; width: 42px; height: 35px; margin-top: 0; } #bar fieldset .scrap { z-index: 6; } #bar .card { height: 34px; margin-bottom: 8px; } #bar input:checked + .card { transform: translateY(-4px) scale(1.08); }
+}
+@media (max-height: 480px) { /* phones held sideways: lower, so more of the land stays in sight */
+  #bar { --words: 27px; gap: min(26px, 2vw); font-size: 14px; } #go button, #bar label { height: 60px; grid-template-rows: 36px 24px; } #go button { width: clamp(42px, 6.65vw, 54px); } .hours label { min-width: 44px; } #bar .scrap { padding: 2px 7px 4px; } #bar .fig { width: min(48px, 7.2vw); height: 40px; } .hours .fig { width: 42px; height: 35px; margin-top: 4px; } #bar .card { width: min(54px, 8vw); height: 32px; margin-bottom: 9px; padding: 0; } #bar .card :is(b, i) { font-size: min(17px, 2.6vw); } #hint { font-size: 14px; } #north { top: calc(66px + var(--t)); }
+}
+@media (max-height: 480px) and (max-width: 700px) { #hint { padding: calc(71px + var(--t)) calc(62px + var(--r)) 11px calc(62px + var(--l)); } #hint b { display: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
