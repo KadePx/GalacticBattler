@@ -11,7 +11,11 @@ const FINE = [34, 13.5, 4.2], CUTS = 4, BINS = 12;
 /** The most trees of one kind that get each cut. What does not fit gets the next one. */
 const ROOM = [2500, 9000, Infinity, Infinity];
 
-export interface Woods { view(d: number, detail: number, pxPerRad: number): void }
+export interface Woods {
+  view(d: number, detail: number, pxPerRad: number): void;
+  /** Trees were changed: they are gathered again even if nothing has moved. */
+  touch(): void;
+}
 
 /** add puts a geometry into the scene. tree holds the shared settings of the shader: size, share that is shown, sway. */
 export function makeWoods(U: Uniforms, S: Shapes, tree: { value: THREE.Vector4 }, add: (g: THREE.BufferGeometry) => THREE.Mesh): Woods {
@@ -26,7 +30,7 @@ export function makeWoods(U: Uniforms, S: Shapes, tree: { value: THREE.Vector4 }
 
   /** size: how many pixels high a tree is from one step away. few: the share of trees that is shown. */
   const gather = (d: number, size: number, few: number): void => {
-    const vy = U.uVy.value, grow = U.uGrow.value, big = tree.value.x, sun = U.uSun.value, key = [...U.uVP.value.elements, grow, size, few, big, vy, sun.x, sun.z]; if (key.every((v, i) => v === seen[i])) return; seen.set(key); // nothing has moved
+    const vy = U.uVy.value, grow = U.uNow.value, big = tree.value.x, sun = U.uSun.value, key = [...U.uVP.value.elements, grow, size, few, big, vy, sun.x, sun.z]; if (key.every((v, i) => v === seen[i])) return; seen.set(key); // nothing has moved
     sides.setFromProjectionMatrix(U.uVP.value); const { x: ex, y: ey, z: ez } = U.uCam.value, [e0, e1, e2] = FINE.map((f) => size / f), low = Math.max(sun.y, 0.2);
     for (let i = 0; i < 4; i++) { const { normal: v, constant } = sides.planes[i]; pl.set([v.x, v.y, v.z, constant, -1 - Math.max(0, -(v.x * sun.x + v.z * sun.z) / low)], i * 5); } // the last one: how far outside of this side a tree may stand, in its own heights, and still throw its shadow in
     next.fill(0); for (const l of lists) l.n = 0; let n = 0;
@@ -46,5 +50,5 @@ export function makeWoods(U: Uniforms, S: Shapes, tree: { value: THREE.Vector4 }
     for (let i = 0; i < n; i++) { const l = lists[Math.floor(binOf[i] / BINS)], j = next[binOf[i]]++ * 4, { aP, aC, aR } = patches[patchOf[i]], k = treeOf[i] * 4; for (let e = 0; e < 4; e++) { l.p[j + e] = aP[k + e]; l.c[j + e] = aC[k + e]; l.r[j + e] = aR[k + e]; } }
     for (const l of lists) { l.g.instanceCount = l.n; l.o.visible = l.n > 0; if (l.n) send(l.all, l.n); }
   };
-  return { view(d, detail, pxPerRad) { const k = ss(150, 1100, d), big = lerp(1, 3.1, k), few = lerp(1, 0.2, k) * (detail < 1 ? lerp(1, detail, ss(60, 300, d)) : 1), t = tree.value; t.x = big; t.y = few * 1.06; t.z = d < 200 ? 0.035 : 0; gather(d, 0.67 * big * pxPerRad * detail, few); } };
+  return { touch() { seen[0] = NaN; }, view(d, detail, pxPerRad) { const k = ss(150, 1100, d), big = lerp(1, 3.1, k), few = lerp(1, 0.2, k) * (detail < 1 ? lerp(1, detail, ss(60, 300, d)) : 1), t = tree.value; t.x = big; t.y = few * 1.06; t.z = d < 200 ? 0.035 : 0; gather(d, 0.67 * big * pxPerRad * detail, few); } };
 }

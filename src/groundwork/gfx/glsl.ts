@@ -1,4 +1,6 @@
 // Shared shader code: the stack of paper sheets, the light, and the paper itself.
+import { TOWNS } from './uniforms';
+
 export const HEAD = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DShadow;
 uniform sampler2D uF, uMac, uLamp, uAux; uniform sampler2DShadow uSh; uniform mat4 uShM; uniform vec4 uShK;
@@ -8,7 +10,7 @@ uniform sampler2D uF, uMac, uLamp, uAux; uniform sampler2DShadow uSh; uniform ma
 #else
 #define SHADED(p) textureLod(uSh, p, 0.)
 #endif
-uniform float uVy, uTime, uGrow, uNight, uPen, uPx, uOpen; uniform float uPxA; uniform vec3 uCam, uSun, uSunC, uSkyC, uGndC, uFogC; uniform vec4 uFogK; uniform vec4 uCl[8]; uniform float uClK, uDusk;
+uniform float uVy, uTime, uGrow, uNow, uNight, uPen, uPx, uOpen; uniform float uPxA; uniform vec3 uCam, uSun, uSunC, uSkyC, uGndC, uFogC; uniform vec4 uFogK; uniform vec4 uCl[8]; uniform vec2 uTC[${TOWNS}]; uniform float uClK, uDusk;
 const vec2 MAP = vec2(1024., 768.), FS = vec2(1312., 1056.); const float FAN = .5, THICK = .26;
 vec4 fld(vec2 p, float lod) { vec4 t = textureLod(uF, p / FS + .5, lod); return vec4(t.x + t.w, t.yz, 0.); } // whole levels and the rest are kept apart, or flat ground would come out in steps
 vec2 muv(vec2 p) { return p / MAP + .5; }
@@ -65,7 +67,7 @@ float propSun(vec3 P, float bias) { vec3 q = (uShM * vec4(P, 1.)).xyz; if (uShK.
 #endif
   for (int n = 0; n < TAPS; n++) s += SHADED(vec3(q.xy + T * VD[n] * uShK.x, q.z - bias * uShK.z)); return s / float(TAPS); }
 vec3 lampC(float x) { return vec3(1., .5, .16) * x + vec3(.35, .42, .3) * x * x; }
-float lampAt(vec2 p) { if (uNight < .01) return 0.; vec2 m = muv(p); vec4 t = textureLod(uLamp, m, 0.); float v = mix(t.x, t.y, uGrow) * (2.4 - 1.05 * uPx); if (uPx < .99) { vec4 x = textureLod(uAux, m, 0.); float d = (mix(x.a, x.b, smoothstep(.04, .9, uGrow)) * 255. - 128.) / 127.; v += (1. - uPx) * (.75 * smoothstep(.98, .1, d) + .5 * smoothstep(.3, -.5, d)); } return v * uNight; }
+float lampAt(vec2 p) { if (uNight < .01) return 0.; vec2 m = muv(p); vec4 t = textureLod(uLamp, m, 0.); int k = int(texelFetch(uAux, clamp(ivec2((p + MAP * .5) * 2.), ivec2(0), ivec2(MAP * 2.) - 1), 0).g * 255. + .5) - 1; float y = k < 0 ? uGrow : uTC[k].x, v = mix(t.x, t.y, y) * (2.4 - 1.05 * uPx); if (uPx < .99) { vec4 x = textureLod(uAux, m, 0.); float d = (mix(x.a, x.b, smoothstep(.04, .9, y)) * 255. - 128.) / 127.; v += (1. - uPx) * (.75 * smoothstep(.98, .1, d) + .5 * smoothstep(.3, -.5, d)); } return v * uNight; }
 vec3 pk(vec3 c) { c = max(c, vec3(0.)); return c / (1. + max(c.r, max(c.g, c.b))); } // squeezed below one, so smoothed edges stay smooth where paper is bright
 vec3 fog(vec3 c, vec3 P) { float d = length(P - uCam); float f = 1. - exp(-pow(max(0., d - uFogK.x) / uFogK.y, 1.5)); return mix(c, uFogC, f * uFogK.z); }
 vec3 haze(vec3 c, vec3 P) { return pk(fog(c, P)); }

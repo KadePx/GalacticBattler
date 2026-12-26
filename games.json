@@ -259,6 +259,19 @@
       "desc": "A land in cut paper, as it was in 1800 and as it could be by 1890. Fly over it, come down into the streets, and watch the trains run.",
       "tags": ["Draft", "Fly over", "Day and night"],
       "changefreq": "monthly"
+    },
+    {
+      "slug": "groundwork/play",
+      "entry": "groundworkplay",
+      "src": ["src/groundwork"],
+      "name": "Groundwork, playable",
+      "section": "worlds",
+      "status": "draft",
+      "thumb": "/thumbs/groundwork.jpg",
+      "short": "A village in 1800, no road out of it, and everything still to build.",
+      "desc": "A land in cut paper in the year 1800. Dig a well, lay the first road, set up works, and bring the land as far as its first engine works.",
+      "tags": ["Draft", "One player", "Saves on this device"],
+      "changefreq": "monthly"
     }
   ]
 }

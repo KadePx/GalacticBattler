@@ -64,17 +64,25 @@ export const PS = 2; // samples per cell of the two maps below
 /** For every spot: nothing yet, which town it belongs to (its number + 1), and how far it is from the paving of 1890
  *  and of 1800: 128 at the edge, below that on it. */
 export function pavingMap(towns: Town[]): U8 {
-  const S = PS, w = W * S, h = H * S, px = new Uint8Array(w * h * 4), byte = (v: number) => clamp(Math.round((v / 3) * 127 + 128), 0, 255); for (let i = 0; i < px.length; i += 4) px[i + 2] = px[i + 3] = 255;
-  const box = (u: number, v: number, a: number, b: number, r: number) => { const x = Math.abs(u) - a + r, y = Math.abs(v) - b + r; return hypot(Math.max(x, 0), Math.max(y, 0)) + Math.min(Math.max(x, y), 0) - r; };
-  for (const t of towns) {
-    const m = t.reach + 5, sn = t.stn, far = sn.yard;
-    for (let y = Math.max(0, Math.floor((t.cy - m) * S)); y < Math.min(h, (t.cy + m) * S); y++) for (let x = Math.max(0, Math.floor((t.cx - m) * S)); x < Math.min(w, (t.cx + m) * S); x++) {
-      const X = (x + 0.5) / S - 0.5, Y = (y + 0.5) / S - 0.5, [u, v] = toPlan(t, X, Y), k = (y * w + x) * 4, dx = X - sn.x, dy = Y - sn.y, yard = box(dx * sn.ny - dy * sn.nx, dx * sn.nx + dy * sn.ny - (far - 0.72) / 2, 1.75, (far + 0.72) / 2, 0.3); let a = 3, b = 3;
-      t.blocks.forEach((q, n) => { const e = box(u - q.i * BW, v - q.j * BD, BW / 2 + 0.38, BD / 2 + 0.38, 0.5); a = Math.min(a, e); if (n < 3) b = Math.min(b, e + 0.12); });
-      px[k + 1] = t.k + 1; px[k + 2] = Math.min(px[k + 2], byte(Math.min(a, yard))); px[k + 3] = Math.min(px[k + 3], byte(b));
-    }
+  const px = new Uint8Array(W * PS * H * PS * 4); for (let i = 0; i < px.length; i += 4) px[i + 2] = px[i + 3] = 255; for (const t of towns) pave(px, t); return px;
+}
+const byte = (v: number) => clamp(Math.round((v / 3) * 127 + 128), 0, 255), box = (u: number, v: number, a: number, b: number, r: number) => { const x = Math.abs(u) - a + r, y = Math.abs(v) - b + r; return hypot(Math.max(x, 0), Math.max(y, 0)) + Math.min(Math.max(x, y), 0) - r; };
+/** A part of a map, from one corner to just before the other. */
+export type Rect = [x0: number, y0: number, x1: number, y1: number];
+const round = (x: number, y: number, m: number): Rect => [Math.max(0, Math.floor((x - m) * PS)), Math.max(0, Math.floor((y - m) * PS)), Math.min(W * PS, Math.ceil((x + m) * PS)), Math.min(H * PS, Math.ceil((y + m) * PS))];
+/** Paves one town. later: it comes to a map that is in use, and leaves alone what lies nearer to another town. Gives the part of the map it has changed. */
+export function pave(px: U8, t: Town, later = false): Rect {
+  const S = PS, w = W * S, sn = t.stn, far = sn.yard, r = round(t.cx, t.cy, t.reach + 5);
+  for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) {
+    const X = (x + 0.5) / S - 0.5, Y = (y + 0.5) / S - 0.5, [u, v] = toPlan(t, X, Y), k = (y * w + x) * 4, dx = X - sn.x, dy = Y - sn.y, yard = box(dx * sn.ny - dy * sn.nx, dx * sn.nx + dy * sn.ny - (far - 0.72) / 2, 1.75, (far + 0.72) / 2, 0.3); let a = 3, b = 3;
+    t.blocks.forEach((q, n) => { const e = box(u - q.i * BW, v - q.j * BD, BW / 2 + 0.38, BD / 2 + 0.38, 0.5); a = Math.min(a, e); if (n < 3) b = Math.min(b, e + 0.12); });
+    if (later) { if (px[k + 1] && byte(a) >= px[k + 2]) continue; px[k + 2] = px[k + 3] = 255; } px[k + 1] = t.k + 1; px[k + 2] = Math.min(px[k + 2], byte(Math.min(a, yard))); px[k + 3] = Math.min(px[k + 3], byte(b));
   }
-  return px;
+  return r;
+}
+/** Paves a block ahead of its time: it counts among those that are there from the start. */
+export function paveBlock(px: U8, t: Town, q: { i: number; j: number }, [cx, cy]: [number, number]): Rect {
+  const S = PS, w = W * S, r = round(cx, cy, 5); for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) { const k = (y * w + x) * 4; if (px[k + 1] !== t.k + 1) continue; const [u, v] = toPlan(t, (x + 0.5) / S - 0.5, (y + 0.5) / S - 0.5); px[k + 3] = Math.min(px[k + 3], byte(Math.min(3, box(u - q.i * BW, v - q.j * BD, BW / 2 + 0.38, BD / 2 + 0.38, 0.5) + 0.12))); } return r;
 }
 const DARK = ['rock', 'heap', 'mill', 'pier', 'stop', 'sheep', 'quay', 'crossing', 'stall', 'well', 'skiff'];
 /** How much lamplight falls on every spot, in 1800 and in 1890. */

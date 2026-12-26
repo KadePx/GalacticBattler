@@ -86,17 +86,17 @@ float surf(vec2 p, float off, float px) { float r = 0.;
 // a town lies on a sheet of its own. x: how much of this pixel it covers, y: which town, z: distance to its edge
 float aux3(float t) { return (t * 255. - 128.) / 127.; }
 vec3 paved(int i, vec2 p, float px) {
-  int t = int(texelFetch(uAux, clamp(ivec2((p + MAP * .5) * 2.), ivec2(0), ivec2(MAP * 2.) - 1), 0).g * 255. + .5) - 1; vec4 x = textureLod(uAux, muv(p), 0.); float g = smoothstep(.04, .9, uGrow), pl = mix(aux3(x.a), aux3(x.b), g) * 3., on = clamp(-pl / px + .5, 0., 1.);
-  return t < 0 || i < 1 || i != int(uTB[t].z + .5) ? vec3(0., 0., 9.) : vec3(on, float(t), pl); }
+  int t = int(texelFetch(uAux, clamp(ivec2((p + MAP * .5) * 2.), ivec2(0), ivec2(MAP * 2.) - 1), 0).g * 255. + .5) - 1; vec4 x = textureLod(uAux, muv(p), 0.); float g = smoothstep(.04, .9, uTC[max(t, 0)].x), pl = mix(aux3(x.a), aux3(x.b), g) * 3., on = clamp(-pl / px + .5, 0., 1.);
+  return t < 0 || i < 1 || abs(float(i) - uTB[t].z) > uTB[t].w + .5 ? vec3(0., 0., 9.) : vec3(on, float(t), pl); }
 // a point in the town's own street plan, and the distance to the edge of the block it is in
 const vec2 BL = vec2(3.7, 2.7);
 vec2 plan(int t, vec2 p) { vec2 d = p - uTA[t].xy, r = vec2(dot(d, uTA[t].zw), dot(d, vec2(-uTA[t].w, uTA[t].z))), q = r; for (int n = 0; n < 4; n++) q = r - vec2(.55 * sin(q.y * .4 + uTB[t].x), .5 * sin(q.x * .36 + uTB[t].y)); return q; }
-float isle(int t, vec2 q, out float kind) { vec2 b = floor(q / BL + .5), e = abs(q - b * BL) - BL * .5 + .53; kind = texelFetch(uBl, ivec2(int(b.y) * 16 + int(b.x) + 136, t), 0).r * 255.; if (kind < .5 || kind > 2.5 + uGrow * 200.) { kind = 0.; return 9.; } return length(max(e, 0.)) + min(max(e.x, e.y), 0.) - .16; }
+float isle(int t, vec2 q, out float kind) { vec2 b = floor(q / BL + .5), e = abs(q - b * BL) - BL * .5 + .53; kind = texelFetch(uBl, ivec2(int(b.y) * 16 + int(b.x) + 136, t), 0).r * 255.; if (kind < .5 || kind > 2.5 + uTC[t].x * 200.) { kind = 0.; return 9.; } return length(max(e, 0.)) + min(max(e.x, e.y), 0.) - .16; }
 #ifdef AFAR
-vec3 streets(vec3 soil, int t, vec2 p, float px, vec2 dir) { return mix(YARD0, YARD, smoothstep(0., .5, uGrow)) * .97; }
+vec3 streets(vec3 soil, int t, vec2 p, float px, vec2 dir) { return mix(YARD0, YARD, smoothstep(0., .5, uTC[t].y)) * .97; }
 #else
 vec3 streets(vec3 soil, int t, vec2 p, float px, vec2 dir) {
-  vec2 q = plan(t, p), f = abs(q - floor(q / BL + .5) * BL); float st = min(BL.x * .5 - f.x, BL.y * .5 - f.y), kind, k2, is = isle(t, q, kind), near = smoothstep(.14, .05, px); vec3 way = mix(YARD0, YARD, smoothstep(0., .5, uGrow)), c = way * mix(1., .93, near * smoothstep(.02, .0, st - .27));
+  vec2 q = plan(t, p), f = abs(q - floor(q / BL + .5) * BL); float st = min(BL.x * .5 - f.x, BL.y * .5 - f.y), kind, k2, is = isle(t, q, kind), near = smoothstep(.14, .05, px); vec3 way = mix(YARD0, YARD, smoothstep(0., .5, uTC[t].y)), c = way * mix(1., .93, near * smoothstep(.02, .0, st - .27));
   c *= 1. - .3 * near * clamp((.014 - abs(st - .27)) / px + .5, 0., 1.); if (px < .035) { vec2 b = q / vec2(.13, .075); b.x += .5 * mod(floor(b.y), 2.); vec2 e = (.5 - abs(fract(b) - .5)) * vec2(.13, .075); c *= 1. - .13 * smoothstep(.035, .012, px) * (1. - smoothstep(.002, .008 + px, min(e.x, e.y))); }
   #ifndef FAST
   c *= mix(vec3(1.), vec3(.55, .58, .66), smoothstep(.03 + px, -.03 - px, isle(t, plan(t, p + dir * .085), k2)) * smoothstep(-px, px, is));
@@ -119,6 +119,17 @@ float glint(vec2 p, float s, float px, float k) { vec2 q = vec2(p.x * uTurn.x - 
 void flaps(inout vec3 c, vec2 p, float px, float many) {
   #ifndef AFAR
   if (px > .085) return; vec2 g = p / .74, id = floor(g), f = fract(g) - .5; if (h1(id + .5) > many) return; vec2 o = (vec2(h1(id + 3.1), h1(id + 7.7)) - .5) * .5, q = (f - o) * .74; float r = .07 + .05 * h1(id + 11.), k = smoothstep(.085, .05, px) * uFine; q.x += q.y * (h1(id + 5.) - .5); float a = max(length(q) - r, r * .92 - length(q - vec2(0., r * .5))), b = max(length(q - vec2(.02, .035)) - r, r * .92 - length(q - vec2(.02, .035 + r * .5))); c *= 1. - .34 * k * clamp(-b / (px * 1.6) + .5, 0., 1.); c = mix(c, c * 1.32 + .02, k * clamp(-a / px + .5, 0., 1.));
+  #endif
+}
+
+// open ground close by: drifts of a second paper. The lighter ones are glued onto the sheet, the darker ones cut out of it, both with a small shadow and no pale edge, or else they would look like paths
+float drift(vec2 p) { vec2 w = p + (vec2(vn(p * .8 + 13.), vn(p * .8 + 57.)) - .5) * 1.1; return vn(w * .23 + 90.) * .74 + vn(w * .71 + 17.) * .26; }
+void drifts(inout vec3 c, vec2 p, float px, vec2 dir) {
+  #ifndef AFAR
+  float near = smoothstep(.13, .07, px) * uFine; if (near <= 0.) return; float m = drift(p), k = m > .51 ? 1. : -1.; if (abs(m - .51) < .03) return;
+  vec2 g = (vec2(drift(p + vec2(.2, 0.)), drift(p + vec2(0., .2))) - m) * 5. * k; float l = max(length(g), .09), d = (m * k - (k > 0. ? .61 : -.41)) / l, on = clamp(d / px + .5, 0., 1.); // d: how far inside
+  float r = .02 + px, q = clamp((d + dot(g, dir) / l * .06) / r + .5, 0., 1.); c *= mix(vec3(1.), vec3(.6, .67, .72), near * (k > 0. ? q * (1. - on) : (1. - q) * on * .8));
+  c = mix(c, c * (k > 0. ? vec3(1.17, 1.13, 1.) : vec3(.8, .89, .87)), on * near);
   #endif
 }
 
@@ -159,7 +170,7 @@ vec3 topOf(int i, vec3 P, vec4 s, float px, float wd, vec2 k, vec3 V, vec2 mac, 
     if (loB > 0 && i > 0) { float th = max(.16 * uVy, px * 1.2), r = th * .45 + px * .5; int a2, b2; float d2; pick(p + dir * th, a2, b2, d2); float q = uRank[a2] > uRank[loB] ? d2 : b2 > 0 && uRank[b2] > uRank[loB] ? -d2 : -9.; cL *= mix(vec3(1.), vec3(.5, .56, .62), smoothstep(-r, r, q)) * (1. - .2 * exp(-d / (.25 + px))); cH = mix(cH, CORE, .36 * (1. - smoothstep(rw * .8, rw * .8 + px, abs(sd)))); }
     #endif
     c = mix(cL, cH, cov); int id = up ? a : b; vec3 bare = c;
-    if (i > 0) { if (id == 9 || id == 10 || id == 12 || id == 13) { float k2 = smoothstep(.2, .06, px), f = p.y * 3.1 + p.x * .9 + vn(p * .35) * 7.; N.xz += vec2(.28, .96) * cos(f) * .2 * k2; } if (id == 1) { float k2 = smoothstep(.16, .05, px), f = p.x * 2.3 - p.y * 1.4 + vn(p * .28) * 9.; N.xz += vec2(.86, -.5) * cos(f) * .12 * k2; c *= 1. + (.05 * sin(f)) * k2; } if (id != 1 && id != 17) flaps(c, p, px, id == 7 || id == 16 ? .5 : id == 9 || id == 13 ? .1 : .3);
+    if (i > 0) { if (id == 9 || id == 10 || id == 12 || id == 13) { float k2 = smoothstep(.2, .06, px), f = p.y * 3.1 + p.x * .9 + vn(p * .35) * 7.; N.xz += vec2(.28, .96) * cos(f) * .2 * k2; } if (id == 1) { float k2 = smoothstep(.16, .05, px), f = p.x * 2.3 - p.y * 1.4 + vn(p * .28) * 9.; N.xz += vec2(.86, -.5) * cos(f) * .12 * k2; c *= 1. + (.05 * sin(f)) * k2; } if (id != 1 && id != 17) drifts(c, p, px, dir); if (id != 1 && id != 17) flaps(c, p, px, id == 7 || id == 16 ? .5 : id == 9 || id == 13 ? .1 : .3);
       #ifndef FAST
       if (id != 1 && id != 17 && id != 9 && id != 10 && id != 13 && id != 16 && id != 2) bloom(c, p, px, dir);
       #endif

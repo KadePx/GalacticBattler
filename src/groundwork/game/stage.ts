@@ -1,0 +1,212 @@
+// What stands on the land, kept in step with the world: villages that grow a street at a time, farms and pits,
+// works rising inside their scaffolding, and villages nobody had founded before. The world knows nothing of it;
+// this looks at the world every frame and shows what has changed. A saved game is shown the same way, all at once.
+import * as THREE from 'three';
+import { footprint, PLAN } from '../footprint';
+import type { Picture } from '../gfx/render';
+import { meadow, NEVER } from '../gfx/shapes';
+import { setTown, TOWNS } from '../gfx/uniforms';
+import { pave, paveBlock, type Rect } from '../maps';
+import { BD, BW, clamp, H, hypot, rng, ROUND, toMap, toPlan, topY, W } from '../paper';
+import type { Ready } from '../prepare';
+import { STYLE } from '../style';
+import type { Pt, Town } from '../types';
+import { Courses } from './course';
+import type { More } from './early';
+import { Flock, type Stood } from './flock';
+import { TINT } from './icons';
+import { type Front, Lines } from './lines';
+import { CHIMNEYS } from './models';
+import { modelOf, Places, streets } from './place';
+import { facing, type Part, row, spotOf, type Thing } from './plots';
+import { type Piece, Pool } from './pool';
+import { GOODS } from './rules';
+import { sheet } from './terrain';
+import { Wild, within } from './wild';
+import { type Job, opts, plan, type World } from './world';
+
+/** Walls and roof of works, by what they belong to; the sheets of the kit have the same colours. */
+const DRESS: Record<string, [wall: string, roof: string]> = { sawmill: ['#f4dfc2', '#3f7d7c'], brickworks: ['#fbf3e4', '#c9443c'], forge: ['#e8dcc6', '#4a3f5e'], smithy: ['#fbf3e4', '#4a3f5e'], grainmill: ['#fff4e0', '#e9b949'], saltery: ['#dfe9e4', '#39708a'], stockyard: ['#f0c7a4', '#b63d45'], woolmill: ['#fbf3e4', '#8a4a6b'], powdermill: ['#f7e6b8', '#d9533f'], tarkiln: ['#f4dfc2', '#39505e'], storehouse: ['#f7e6b8', '#c9443c'], engineworks: ['#c65f48', '#3c3350'] };
+/** next: the next thing on its town's list. stand: blocks that are there; mine: those with works on them. later: what comes to a founded village, and when. */
+export interface Village { n: number; t: Town; y: number; next: number; stand: Set<number>; mine: Set<number>; later: { at: number; b: number; things: Thing[] }[]; well: boolean; port: number; jetty: Stood | null; moor: Stood[]; quay: boolean }
+/** Things that come together while a farm or pit is laid out. */
+interface Item { things: Thing[]; fields: number[]; fell: [x: number, y: number, r: number][] }
+interface Level { items: Item[]; shown: number; stood: Stood[]; base: number; quads: Pt[][]; smoke: number[]; lamp: number; done: boolean }
+/** A works, storehouse or engine works, or the place where one is being built. */
+interface House { m: string; x: number; y: number; th: number; n: number; gy: number; body: Stood | null; frame: Stood[]; goods: (Stood | null)[]; smoke: number[]; lamp: number; done: boolean; seen: number }
+
+export class Stage {
+  /** The clock of what appears: one unit is twenty seconds. It stands still while nothing comes or goes. */
+  now = 1; private until = 1.2; private first = true; private round = 0; private trees = false; private houses = false;
+  readonly villages: (Village | null)[] = []; readonly places: Places; readonly ways: Courses; readonly lines: Lines; readonly wild: Wild; readonly flock: Flock;
+  /** Where the crews of every job are. */
+  readonly fronts = new Map<number, Front>(); /** A village has been founded: it wants a name. */ named: (n: number, t: Town) => void = () => {};
+  private more: More; private refs: ((id: number, goes: boolean) => void)[]; private spot: ((id: number) => [x: number, y: number])[]; private levels = new Map<number, Level>(); private fields: Pool; private built = new Map<string, House>(); private camps = new Map<number, Stood[]>(); private heights = new Map<string, number>(); private numbers: number;
+
+  constructor(private pic: Picture, private ready: Ready, private world: World) {
+    const { shapes: S, life: L } = ready, { tools } = pic.props, more = (this.more = ready.more as More), { clocks } = more; this.numbers = L.towns.length; let first = L.smoke.length; while (first > 0 && L.smoke[first - 1].on === 0) first--;
+    this.flock = new Flock(S, L, tools, () => this.now, more.lamps, first); this.places = new Places(more, world, (n) => this.villages[n]?.y ?? 0); this.wild = new Wild(S, tools, () => this.gone(), (trees) => this.changed(trees));
+    this.ways = new Courses(world, more); this.lines = new Lines(S, tools, pic.paints, pic.U, world, this.ways, this.wild, (x, y) => this.paved(x, y)); this.fields = new Pool(tools, pic.paints.field, meadow([]) as unknown as Piece, true, 4000);
+    // how each list of the clocks is changed: something comes, or it goes
+    const ox = W / 2 - 0.5, oy = H / 2 - 0.5, send = (g: THREE.BufferGeometry, k: string, from: number, n: number) => { const q = g.getAttribute(k) as THREE.BufferAttribute; q.addUpdateRange(from, n); q.needsUpdate = true; }; this.spot = [];
+    this.refs = clocks.keys.map((k, q) => {
+      if (k[0] === 'h') { const c = S.houses[k.slice(1)]; this.spot[q] = (i) => [c.a[i * 4] + ox, c.a[i * 4 + 2] + oy]; return (i, goes) => { if (goes) c.b[i * 4 + 3] = Math.min(c.b[i * 4 + 3], this.gone()); else c.b[i * 4 + 2] = this.at(this.jig(i) * 0.05); this.changed(); }; }
+      if (k[0] === 'w') { const p = S.woods[Number(k.slice(1))]; this.spot[q] = (i) => [p.aP[i * 4] + ox, p.aP[i * 4 + 2] + oy]; return (i, goes) => { if (goes) p.aR[i * 4 + 3] = Math.min(p.aR[i * 4 + 3], this.gone()); else p.aR[i * 4 + 2] = this.at(this.jig(i) * 0.05); this.changed(true); }; }
+      if (k === 'field') { const { aT, aM } = S.fields; this.spot[q] = (i) => [aM[i * 60] + ox, aM[i * 60 + 2] + oy]; return (i, goes) => { const v = goes ? this.gone() : this.at(0.02); for (let c = i * 80; c < i * 80 + 80; c += 4) if (goes) aT[c + 1] = Math.min(aT[c + 1], v); else aT[c] = v; send(tools.fields, 'aT', i * 80, 80); this.changed(); }; }
+      if (k === 'lamp') { const { position: P, aO } = S.lamps; this.spot[q] = (i) => [P[i * 3] + ox, P[i * 3 + 2] + oy]; return (i, goes) => { aO[i * 2] = goes ? -Math.max(0.001, this.gone()) : this.first ? 0 : this.now + 0.03; send(tools.lamps, 'aO', i * 2, 2); this.changed(); }; }
+      if (k === 'post') { const { a, b } = S.posts; this.spot[q] = (i) => [a[i * 4] + ox, a[i * 4 + 2] + oy]; return (i) => { b[i * 4 + 2] = this.at(0); send(tools.posts, 'iB', i * 4, 4); this.changed(); }; }
+      if (k === 'road') { const { position: P, aS } = S.lines; this.spot[q] = (i) => [P[i * 3] + ox, P[i * 3 + 2] + oy]; return (i) => { aS[i * 3 + 2] = this.gone(); send(tools.lines, 'aS', i * 3, 3); this.changed(); }; }
+      if (k === 'smoke') { this.spot[q] = (i) => [L.smoke[i].x + ox, L.smoke[i].z + oy]; return (i) => { L.smoke[i].at = this.at(0); this.changed(); }; }
+      this.spot[q] = () => [-99, -99]; return () => {};
+    });
+  }
+  /** When something that comes now is there, and when something that goes now is gone. */
+  private at(later = 0): number { if (this.first) return 0; const t = this.now + 0.06 + later; this.until = Math.max(this.until, t + 0.02); return t; }
+  private gone(): number { if (this.first) return -9; this.until = Math.max(this.until, this.now + 0.08); return this.now; }
+  private changed(trees = false): void { this.houses = true; if (trees) this.trees = true; }
+  private jig(i: number): number { return ((i * 0.618034) % 1 + 1) % 1; }
+
+  /** Lets everything that is on its way in or out be there at once. */
+  settle(): void { this.now = this.until + 0.1; }
+
+  /** Whether streets cover a point. */
+  paved(x: number, y: number): boolean { for (const v of this.villages) { if (!v) continue; const { t } = v; if (Math.abs(x - t.cx) + Math.abs(y - t.cy) > t.reach * 1.5 + 8) continue; const [u, w] = toPlan(t, x, y); for (const b of v.stand) { const q = t.blocks[b]; if (Math.abs(u - q.i * BW) < BW / 2 + 0.3 && Math.abs(w - q.j * BD) < BD / 2 + 0.3) return true; } } return false; }
+  /** Whether a way of the player's lies there. */
+  private trodden(x: number, y: number): boolean { return this.more.busy[Math.round((y + 0.5) * 2 - 0.5) * W * 2 + Math.round((x + 0.5) * 2 - 0.5)] === 3; }
+
+  /** Looks at the world and shows what is new. dt: seconds since the last time. */
+  sync(dt: number): void {
+    const { s } = this.world; if (this.now < this.until) this.now += dt / 20; this.round++;
+    for (let n = 0; n < s.size.length; n++) if (s.size[n]) this.grow(this.villages[n] ?? this.enter(n), dt);
+    this.lines.sync(); this.raise(); this.till(); this.work();
+    if (this.houses || this.trees) this.pic.props.touch(this.trees); this.houses = this.trees = this.first = false;
+  }
+
+  // ---------- villages ----------
+  /** A village comes onto the map: one of the land's own at the start, or one that has just been founded. */
+  private enter(n: number): Village {
+    const t = this.more.lots.towns[n]!, v: Village = (this.villages[n] = { n, t, y: -1, next: 0, stand: new Set(), mine: new Set(), later: [], well: false, port: 0, jetty: null, moor: [], quay: false }); if (t.k >= 0 && t.k < this.ready.life.towns.length && this.ready.life.towns[t.k] === t) return v;
+    if (this.numbers >= TOWNS) { t.k = TOWNS - 1; return v; } const { U } = this.pic, r = rng(n * 17 + 3), st = STYLE[t.kind], o = this.ready.blocks, k = (t.k = this.numbers++); setTown(U, k, t, 5); U.uTC.value[k].set(0, 0);
+    t.blocks.forEach((b, i) => { o[k * 256 + (b.j + 8) * 16 + b.i + 8] = !i ? 1 : i < 3 ? 2 : 3 + Math.round(b.t * 200); }); this.ship('uBl', o, 256, 1, [0, k, 256, k + 1]); this.ship('uAux', this.ready.paving, W * 2, 4, pave(this.ready.paving, t, true));
+    // the square, two rows of cottages, and what comes later
+    const q = t.blocks[0], to = (u: number, w: number) => toMap(t, q.i * BW + u, q.j * BD + w), turn = (u: number, w: number) => facing(t, q.i * BW + u, q.j * BD + w), any = (l: string[]) => l[Math.floor(r() * l.length)], put = (m: string, u: number, w: number, more: Partial<Thing> = {}): Thing => { const [x, y] = to(u, w); return { m, x, y, th: turn(u, w), s: 1, ...more }; };
+    const green = put('church', 0.72, -0.42, { s: 1.05, w: st.w[0], r: st.r[0], o: 0.01 }); if (sheet(green.x, green.y) === sheet(...to(0, 0))) v.later.push({ at: 0.2, b: 0, things: [green] }); v.later.push({ at: 0, b: 0, things: [[0.52, 0.42], [0.98, 0.42]].map(([u, w], i) => put('stall', u, w, { w: '#fff6e6', r: ['#d9533f', '#2f938b'][i], o: 0.5 })) }, { at: 0, b: 0, things: [put(t.kind === 'dry' ? 'flatroof' : t.kind === 'hot' ? 'veranda' : 'ell', -0.95, -0.3, { w: any(st.w), r: any(st.r), o: 0.05 })] }); if (t.blocks.length > 5) v.later.push({ at: 0.42, b: 0, things: [put('hall', -1.02, 0.55, { w: st.w[1], r: st.r[1], s: 0.8, o: 0.07 })] });
+    t.blocks.forEach((b, i) => { if (!i) return; for (const h of row(t, b, r, i > 5 ? 0.4 : 0.1, i < 3 ? 0 : b.t)) v.later.push({ at: h.at ?? 0, b: i, things: [h] }); }); v.later.sort((a, b) => a.at - b.at);
+    // people walk its streets
+    const coat = this.ready.life.crowd; t.blocks.forEach((b, i) => { const many = i ? 5 : 9, y = topY(sheet(...toMap(t, b.i * BW, b.j * BD))); for (let e = 0; e < many; e++) coat.push({ t, b: i < 3 ? { ...b, t: 0 } : b, s0: 0, L: ROUND, all: true, s: r() * ROUND, v: (0.1 + r() * 0.1) * (r() < 0.5 ? 1 : -1), o: (r() - 0.5) * 0.36, y, w: '', r: '', h: 0.92 + r() * 0.22, old: i < 3 && e < 4 }); });
+    this.named(n, t); return v;
+  }
+  /** Hands a part of a map to the graphics chip. */
+  private ship(map: 'uBl' | 'uAux', px: Uint8Array, wide: number, ch: 1 | 4, [x0, y0, x1, y1]: Rect): void {
+    const w = x1 - x0, h = y1 - y0, to = this.pic.U[map].value; if (!to || w <= 0 || h <= 0) return; const o = new Uint8Array(w * h * ch); for (let y = 0; y < h; y++) o.set(px.subarray(((y0 + y) * wide + x0) * ch, ((y0 + y) * wide + x1) * ch), y * w * ch);
+    const t = new THREE.DataTexture(o, w, h, ch === 1 ? THREE.RedFormat : THREE.RGBAFormat); t.unpackAlignment = 1; this.pic.R.copyTextureToTexture(t, to, null, new THREE.Vector2(x0, y0)); t.dispose();
+  }
+  private grow(v: Village, dt: number): void {
+    const { s } = this.world, { t, n } = v, had = v.y; let y = streets(this.world, n); if (!this.first && had >= 0) y = Math.min(y, had + dt * 0.02);
+    if (y > had) {
+      v.y = y; this.pic.U.uTC.value[t.k].set(y, y); const L = t.k < this.more.clocks.towns.length ? this.more.clocks.towns[t.k] : null; if (L) for (; v.next < L.t.length && L.t[v.next] <= y; v.next++) this.beat(v, L.key[v.next], L.id[v.next]); else for (; v.next < v.later.length && v.later[v.next].at <= y; v.next++) { const q = v.later[v.next]; if (!v.mine.has(q.b)) for (const h of q.things) if (!this.trodden(h.x, h.y)) this.house(h); }
+      t.blocks.forEach((b, i) => { if ((i < 3 || b.t <= y) && !v.stand.has(i)) this.street(v, i); });
+    }
+    // water, and the harbour
+    const { own } = this.more.clocks, S = this.ready.shapes, mine = (m: 'well' | 'quay' | 'pier') => (t.k < this.more.clocks.towns.length ? own[m][t.k] : -1), wake = (m: 'well' | 'quay' | 'pier', make: () => Thing): Stood | null => { const i = mine(m); if (i < 0) return this.flock.add(make(), this.at()); S.houses[m].b[i * 4 + 2] = this.at(); this.changed(); return { m, i }; };
+    if (s.well[n] && !v.well) { v.well = true; const [x, y2] = this.wellAt(v); wake('well', () => ({ m: 'well', x, y: y2, th: facing(t, t.blocks[0].i * BW, t.blocks[0].j * BD + 0.46), s: 1, w: '#e6dccb', r: STYLE[t.kind].r[0], o: 0.3 })); this.changed(); }
+    const { bay } = t; if (!bay || !this.world.b.places[n].coast) return; const c = Math.cos(bay.a), q = Math.sin(bay.a), job = s.jobs.find((j) => j.what === 'harbour' && j.n === n), port = s.port[n];
+    if (port === 1 && !v.jetty) { v.jetty = this.flock.add({ m: 'jetty', x: bay.x + c * 0.6, y: bay.y + q * 0.6, th: -bay.a, s: 1, gy: 0.2, o: 0.2 }, this.at()); this.changed(); }
+    if ((port > 1 || (job && job.did > job.h * 0.3)) && !v.quay) { v.quay = true; wake('quay', () => ({ m: 'quay', x: bay.x, y: bay.y, th: -bay.a, s: 1, gy: bay.h ?? topY(1), o: 0.02 })); }
+    if (port > 1 && v.port < 2) { if (v.jetty) { this.flock.off(v.jetty, this.gone()); v.jetty = null; } wake('pier', () => ({ m: 'pier', x: bay.x + c * 1.5, y: bay.y + q * 1.5, th: -bay.a, s: 1, gy: 0.2, o: 0.02 })); this.changed(); } v.port = port;
+  }
+  /** Where a village has its well. */
+  wellAt(v: Village): Pt { const { t } = v, i = t.k < this.more.clocks.towns.length ? this.more.clocks.own.well[t.k] : -1, { a } = this.ready.shapes.houses.well; return i >= 0 ? [a[i * 4] + W / 2 - 0.5, a[i * 4 + 2] + H / 2 - 0.5] : toMap(t, t.blocks[0].i * BW, t.blocks[0].j * BD + 0.46); }
+  /** One thing on a town's list has its moment. What would stand where works are now, or on a road, stays away. */
+  private beat(v: Village, key: number, id: number): void {
+    const q = key >> 1, goes = !!(key & 1); if (!goes && this.more.clocks.keys[q] !== 'lamp' && this.more.clocks.keys[q] !== 'post') { const [x, y] = this.spot[q](id); if ((v.mine.size && v.mine.has(this.places.block(v.t, x, y))) || this.trodden(x, y)) return; } this.refs[q](id, goes);
+  }
+  /** A house with a lantern at its door. */
+  private house(h: Thing): void { const at = this.at(this.jig(h.x * 97) * 0.05); if (!this.flock.add(h, at)) return; if (PLAN[h.m] && h.m !== 'stall' && h.m !== 'church') { const e = h.m === 'veranda' ? 0.46 : 0.38; this.flock.light(h.x + Math.sin(h.th) * e, h.y + Math.cos(h.th) * e, h.gy ?? topY(sheet(h.x, h.y)), 0.2, at); } this.changed(); }
+  /** Streets come round one more block: trees and roads there go. */
+  private street(v: Village, i: number): void { const { t } = v, b = t.blocks[i], u = b.i * BW, w = b.j * BD, at = toMap(t, u, w); v.stand.add(i); if (t.k >= this.more.clocks.towns.length) this.wild.block(t, u, w, BW / 2 + 0.3, BD / 2 + 0.3, at); if (!this.first) this.lines.cover(at[0], at[1], 4); }
+  /** A block is taken for works before its time. */
+  private occupy(v: Village, i: number): void {
+    const { t } = v, b = t.blocks[i], u = b.i * BW, w = b.j * BD, at = toMap(t, u, w), o = this.ready.blocks, k = t.k * 256 + (b.j + 8) * 16 + b.i + 8; v.mine.add(i); o[k] = 2; this.ship('uBl', o, 256, 1, [0, t.k, 256, t.k + 1]); this.ship('uAux', this.ready.paving, W * 2, 4, paveBlock(this.ready.paving, t, b, at)); this.wild.block(t, u, w, BW / 2 + 0.25, BD / 2 + 0.25, at);
+    const L = t.k < this.more.clocks.towns.length ? this.more.clocks.towns[t.k] : null; if (L) for (let p = 0; p < L.t.length; p++) { const key = L.key[p], goes = key & 1, name = this.more.clocks.keys[key >> 1]; if (p < v.next ? goes || name[0] !== 'h' : !goes) continue; const [x, y] = this.spot[key >> 1](L.id[p]); if (this.places.block(t, x, y) === i) this.refs[key >> 1](L.id[p], true); } // what was to go goes now, and houses that stand there already as well
+    if (!v.stand.has(i)) this.street(v, i);
+  }
+  /** Works are gone: the block is free again for whatever the town had meant for it. */
+  private release(v: Village, i: number): void { v.mine.delete(i); const { clocks } = this.more, L = v.t.k < clocks.towns.length ? clocks.towns[v.t.k] : null; if (L) for (let p = 0; p < v.next; p++) { const q = L.key[p] >> 1, name = clocks.keys[q], [x, y] = this.spot[q](L.id[p]); if (name[0] !== 'h' || this.places.block(v.t, x, y) !== i) continue; if (!(L.key[p] & 1)) this.ready.shapes.houses[name.slice(1)].b[L.id[p] * 4 + 3] = NEVER; this.beat(v, L.key[p], L.id[p]); } }
+
+  // ---------- works, storehouses, the engine works ----------
+  private raise(): void {
+    const { s } = this.world, now = this.round; const see = (m: string, q: { n: number; x: number; y: number; th: number }, share: number, job: Job | null, on: number) => {
+      if (!PLAN[m]) return; const key = `${m} ${q.n} ${q.x.toFixed(2)} ${q.y.toFixed(2)}`; let h = this.built.get(key); if (!h) { this.built.set(key, (h = { m, x: q.x, y: q.y, th: q.th, n: q.n, gy: topY(sheet(...this.middle(m, q))), body: null, frame: [], goods: [], smoke: [], lamp: -1, done: false, seen: 0 })); this.ground(h); } h.seen = now; this.show(h, share, job, on);
+    };
+    for (const q of s.shops) see(q.w, q, 1, null, q.util); for (const q of s.stands) see(modelOf(q), q, 1, null, 1); for (const j of s.jobs) if (j.what === 'works' || j.what === 'store' || j.what === 'big') see(modelOf(j), j, clamp(j.did / j.h, 0, 0.995), j, 0);
+    for (const [k, h] of this.built) if (h.seen !== now) { this.built.delete(k); const t = this.gone(); for (const q of [h.body, ...h.frame, ...h.goods]) if (q) this.flock.off(q, t); for (const i of h.smoke) this.flock.clear(i); if (h.lamp >= 0) this.flock.dark(h.lamp, this.now); const v = this.villages[h.n], b = v ? this.places.block(v.t, ...this.middle(h.m, h)) : -1; if (v && b >= 0 && v.mine.has(b)) this.release(v, b); this.changed(); }
+  }
+  /** The middle of the ground a building covers. */
+  private middle(m: string, q: { x: number; y: number; th: number }): Pt { const f = footprint(m, q.x, q.y, q.th, 1); return [f.x, f.y]; }
+  /** How high a model is. */
+  private high(m: string): number { let h = this.heights.get(m); if (h === undefined) { h = 0; const p = this.ready.shapes.models[m].position; for (let i = 1; i < p.length; i += 3) h = Math.max(h, p[i]); this.heights.set(m, h); } return h; }
+  /** Makes room for a building: a block of its village, or a piece of open land. */
+  private ground(h: House): void { const v = this.villages[h.n], f = footprint(h.m, h.x, h.y, h.th, 1), b = v ? this.places.block(v.t, f.x, f.y) : -1; if (v && b >= 0) { if (!v.mine.has(b)) this.occupy(v, b); return; } this.places.ground.mark(f, 0.2); this.wild.round(f.x, f.y, hypot(f.w, f.d) + 0.4); }
+  private show(h: House, share: number, job: Job | null, on: number): void {
+    const { flock } = this, [w, d, ox, oz] = PLAN[h.m], at = (a: number, b: number) => spotOf(h, ox + a, oz + b), many = Math.max(1, Math.round(w / d)), size = Math.max(w / many, d) + 0.1, sy = share >= 1 ? 1 : 0.05 + 0.95 * Math.min(1, share * 1.04), poles = (this.high(h.m) * sy + 0.25) / size;
+    if (job) {
+      if (!h.frame.length) for (let i = 0; i < many; i++) { const [x, y] = at((i - (many - 1) / 2) * size, 0), q = flock.add({ m: 'pegs', x, y, th: h.th, s: size, gy: h.gy, o: 0.04 }, this.at()); if (q) h.frame.push(q); this.changed(); }
+      if (share > 0 && h.frame.length === many) for (let i = 0; i < many; i++) { const [x, y] = at((i - (many - 1) / 2) * size, 0), q = flock.add({ m: 'scaffold', x, y, th: h.th, s: size, sy: poles, gy: h.gy, w: '#fff4e0', r: '#d9503f', o: 0.04 }, this.at(0.02)); if (q) h.frame.push(q); this.changed(); }
+      for (let i = many; i < h.frame.length; i++) if (flock.rise(h.frame[i], poles)) this.changed();
+      // what has been brought lies in stacks in front of it, and gets less as it is built in
+      job.parts.slice(0, 6).forEach((p, i, l) => { const lies = clamp(p.got / p.need - share, 0, 1) * Math.min(1, 0.4 + p.need / 60), q = h.goods[i]; if (lies > 0.04 && !q) { const [x, y] = at(((i + 0.5) / l.length - 0.5) * (w + 0.2), d / 2 + 0.2); h.goods[i] = flock.add({ m: 'stack', x, y, th: h.th + (this.jig(i + h.x) - 0.5) * 0.5, s: 0.8, sy: 0.3 + lies, gy: h.gy, w: TINT[opts(p.k)[0]] ?? '#e9b949', o: 0.4 }, this.at(i * 0.01)); this.changed(); } else if (q && lies <= 0.01) { flock.off(q, this.gone()); h.goods[i] = null; this.changed(); } else if (q && flock.rise(q, 0.3 + lies)) this.changed(); });
+    }
+    if (!h.body && share > 0) { const c = DRESS[h.m] ?? ['#fbf3e4', '#c9443c']; h.body = flock.add({ m: h.m, x: h.x, y: h.y, th: h.th, s: 1, sy, gy: h.gy, w: c[0], r: c[1], o: 0.015 }, this.at()); this.changed(); } if (h.body && flock.rise(h.body, sy)) this.changed();
+    if (share >= 1 && !h.done) {
+      h.done = true; const t = this.gone(); for (const q of [...h.frame, ...h.goods]) if (q) flock.off(q, t); h.frame = []; h.goods = []; const [x, y] = at(0, d / 2 + 0.06), a = this.at(0.02); h.lamp = flock.light(x, y, h.gy, 0.5, a, 1.05);
+      for (const c of CHIMNEYS[h.m] ?? []) { const [X, Y] = spotOf(h, c.x, c.z); h.smoke.push(flock.smoke(X, Y, h.gy, c.y, c.small, a)); } this.changed();
+    }
+    if (h.done) for (const i of h.smoke) flock.puff(i, 0.15 + 0.85 * clamp(on * 1.3, 0, 1));
+  }
+
+  // ---------- farms, pits, forest camps ----------
+  /** The parts of a level in the order they come: the house first, then one patch after another with what belongs to it. */
+  private items(p: Part): Level {
+    const out: Item[] = [], small = new Set(['stump', 'haystack', 'cow', 'sheep', 'skiff']), main = p.things.filter((h) => !small.has(h.m)), rest = p.things.filter((h) => small.has(h.m)), quads: Pt[][] = p.fields.map((f) => f.q), base = p.fields.length ? this.fields.add(meadow(p.fields.map((f) => ({ ...f, at: 1e5, gone: 1e5 }))) as unknown as Piece) : -1;
+    for (const h of main) out.push({ things: [h], fields: [], fell: [] }); const patch = p.fields.map((f, a) => ({ f, a })).filter((e) => e.f.kind < 5).map((e) => { const q = e.f.q, it: Item & { x: number; y: number } = { things: [], fields: [e.a], fell: [], x: (q[0][0] + q[2][0]) / 2, y: (q[0][1] + q[2][1]) / 2 }; out.push(it); return it; }), near = (x: number, y: number) => patch.reduce((a, b) => (hypot(a.x - x, a.y - y) <= hypot(b.x - x, b.y - y) ? a : b));
+    if (patch.length) { p.fields.forEach((f, a) => { if (f.kind > 4) near((f.q[0][0] + f.q[2][0]) / 2, (f.q[0][1] + f.q[2][1]) / 2).fields.push(a); }); for (const h of rest) near(h.x, h.y).things.push(h); } else for (const h of rest) out.push({ things: [h], fields: [], fell: h.m === 'stump' ? [[h.x, h.y, 0.75]] : [] }); if (p.fell.length) out.push({ things: [], fields: [], fell: p.fell });
+    return { items: out, shown: 0, stood: [], base, quads, smoke: [], lamp: -1, done: false };
+  }
+  private till(): void {
+    const { s } = this.world; for (let i = 0; i < s.level.length; i++) {
+      const had = this.levels.has(i * 8); if (!s.level[i] && !s.coming[i] && !had) continue; const jobs = s.coming[i] ? s.jobs.filter((j) => j.what === 'site' && j.i === i) : [], { parts } = this.more.lots.plots[i];
+      for (let k = 0; k < parts.length; k++) {
+        const job = jobs[k - s.level[i]], share = k < s.level[i] ? 1 : job ? this.late(job) : 0; let l = this.levels.get(i * 8 + k); if (!l) { if (!share && !job) { if (k) break; continue; } this.levels.set(i * 8 + k, (l = this.items(parts[k]))); }
+        const want = share >= 1 ? l.items.length : share > 0 ? Math.min(l.items.length, Math.floor(share * l.items.length + 0.4)) : 0; while (l.shown < want) this.lay(l, l.items[l.shown++]);
+        if (l.shown > want && !job) { const t = this.gone(); for (const q of l.stood) this.flock.off(q, t); if (l.base >= 0) { const a = this.fields.at('aT'); for (let v = 0; v < l.quads.length * 20; v++) a[(l.base + v) * 4 + 1] = t; this.fields.mark('aT', l.base, l.quads.length * 20); } for (const q of l.smoke) this.flock.clear(q); if (l.lamp >= 0) this.flock.dark(l.lamp, this.now); this.levels.delete(i * 8 + k); this.changed(); continue; }
+        if (share >= 1 && !l.done) { l.done = true; const at = this.at(0.02); for (const p of parts[k].smoke) l.smoke.push(this.flock.smoke(p.x, p.y, topY(sheet(p.x, p.y)), p.up, p.small, at)); const h = parts[k].things[0]; if (h && !k && PLAN[h.m] && h.m !== 'jetty') { const e = PLAN[h.m][1] / 2 + PLAN[h.m][3] + 0.05; l.lamp = this.flock.light(h.x + Math.sin(h.th) * e, h.y + Math.cos(h.th) * e, h.gy ?? topY(sheet(h.x, h.y)), 0.25, at); } this.changed(); }
+      }
+    }
+  }
+  /** Puts one part of a farm or pit on the land. What grew there goes. */
+  private lay(l: Level, it: Item): void {
+    let n = 0; for (const f of it.fell) this.wild.round(...f); const a = this.fields.n ? this.fields.at('aT') : null; for (const f of it.fields) { this.wild.quad(l.quads[f]); const t = this.at(0.01 + n++ * 0.006); for (let v = 0; v < 20; v++) { a![(l.base + f * 20 + v) * 4] = t; a![(l.base + f * 20 + v) * 4 + 1] = 1e5; } this.fields.mark('aT', l.base + f * 20, 20); }
+    for (const h of it.things) { if (PLAN[h.m] && !['cow', 'sheep', 'haystack', 'stump', 'skiff', 'jetty'].includes(h.m)) { const f = footprint(h.m, h.x, h.y, h.th, h.s); this.wild.round(f.x, f.y, hypot(f.w, f.d) + 0.15); } const q = this.flock.add(h, this.at(0.02 + n++ * 0.01)); if (q) l.stood.push(q); } this.changed();
+  }
+  /** The part of a job that goes into its track, which is laid first. */
+  private onWay(j: Job): number { if (j.what === 'road') return 1; if (!j.edges.length) return 0; return Math.max(0, 1 - plan(j.what === 'found' ? 'village' : GOODS[this.world.b.sites[j.i].good].raw === 'dug' ? 'pit' : 'field').h / j.h); }
+  /** How far the rest of it has come. */
+  private late(j: Job): number { const way = this.onWay(j); return clamp((j.did / j.h - way) / (1 - way || 1), 0, 0.999); }
+
+  // ---------- crews ----------
+  /** Where everybody is at work, and the camps they live in meanwhile. */
+  private work(): void {
+    const { s } = this.world, seen = new Set<number>(), stand = (x: number, y: number, h = topY(Math.max(0, sheet(x, y)))): Front => ({ x, y, h, tx: 0, ty: 0 });
+    for (const j of s.jobs) {
+      seen.add(j.id); const v = this.villages[j.n], way = this.onWay(j), done = j.did / j.h, laid = done >= way - 1e-6; let f: Front | null = j.edges.length ? this.lines.advance(j, way > 0 ? Math.min(1, done / way) : 1) : null;
+      if (j.what === 'site' && laid) { const p = this.more.lots.plots[j.i]; f = stand(p.gate[0], p.gate[1]); this.camp(j, p.gate); } else if (j.what === 'found') { const t = this.more.lots.towns[j.i]!; if (laid) { f = stand(t.cx, t.cy); this.camp(j, [t.cx + 0.9, t.cy + 0.5]); } }
+      else if (j.what === 'works' || j.what === 'store' || j.what === 'big') { const m = modelOf(j), [w, d, ox, oz] = PLAN[m] ?? [1, 1, 0, 0], [x, y] = spotOf(j, ox - w * 0.2, oz + d / 2 + 0.42); f = stand(x, y); } else if (j.what === 'well' && v) { const [x, y] = this.wellAt(v); f = stand(x + 0.25, y + 0.3); if (!this.camps.has(j.id)) { const q = this.flock.add({ m: 'pegs', x, y, th: 0, s: 0.45, o: 0.1 }, this.at()); this.camps.set(j.id, q ? [q] : []); this.changed(); } } else if (j.what === 'harbour' && v?.t.bay) { const { x, y, a } = v.t.bay; f = stand(x - Math.cos(a) * 0.7, y - Math.sin(a) * 0.7); } else if (j.what === 'invent' && v) f = stand(...toMap(v.t, v.t.blocks[0].i * BW - 0.2, v.t.blocks[0].j * BD + 0.9));
+      if (f) this.fronts.set(j.id, f);
+    }
+    for (const id of this.fronts.keys()) if (!seen.has(id)) this.fronts.delete(id); for (const [id, l] of this.camps) if (!seen.has(id)) { for (const q of l) this.flock.off(q, this.gone()); this.camps.delete(id); this.changed(); }
+  }
+  private camp(j: Job, [x, y]: Pt): void { if (this.camps.has(j.id)) return; const q = this.flock.add({ m: 'tent', x: x + 0.7, y: y + 0.35, th: 0.4, s: 0.9, w: '#e9b949', r: '#d9503f', o: 0.15 }, this.at()); this.camps.set(j.id, q ? [q] : []); this.changed(); }
+  /** Whether a point lies on one of the fields a player has laid out. */
+  field(x: number, y: number): number { for (const [k, l] of this.levels) if (l.quads.some((q) => within(q, x, y))) return Math.floor(k / 8); return -1; }
+}

@@ -16,13 +16,15 @@ const KINDS: [RegExp, string][] = [[/harbour/i, 'lighthouse'], [/farm/i, 'windmi
 
 /** Where the page's own things lie, so the names of the towns keep clear of them: left, top, right, bottom. */
 export const rooms: number[][] = [];
-const measure = (): void => { rooms.length = 0; for (const e of all('[data-room]')) { const r = e.getBoundingClientRect(); if (r.width && !(e.id === 'hint' && on.contains('used')) && !(e.id === 'north' && !on.contains('turned'))) rooms.push([r.left, r.top, r.right, r.bottom]); } };
+export const measure = (): void => { rooms.length = 0; for (const e of all('[data-room]')) { const r = e.getBoundingClientRect(); if (r.width && !(e.id === 'hint' && on.contains('used')) && !(e.id === 'north' && !on.contains('turned'))) rooms.push([r.left, r.top, r.right, r.bottom]); } };
 
 /** Something is wrong and the picture cannot go on. What went wrong first is what gets told. */
 export function stop(text: string, retry = true): void {
   if (on.contains('off')) return; const n = $('#note'), b = n.querySelector('button')!; n.querySelector('.fig')!.innerHTML = drawn(FIGURES.boat); n.querySelector('p')!.textContent = text; b.hidden = !retry; b.onclick = () => location.reload(); n.hidden = false; $('#wait')?.remove(); on.add('off');
   paper(n, (w, h) => ({ under: [{ c: 'half', d: loose(w, h, 5, 12, 40, 5) }, { c: 'back', d: loose(w, h, 9, 6, 36, 4) }, { c: 'deep', d: loose(w, h, 3, 0, 30, 3) }] })); if (retry) b.focus();
 }
+/** The waiting picture: the land one is going to, as sheets that are not laid yet. */
+export function waiting(land: Land): void { $('.model').innerHTML = outlines(land.n).map((d, i) => `<svg viewBox="0 0 474 371"><path fill="${SHEETS[i]}" d="${d}"/></svg>`).join(''); $('#wait small').textContent = land.name; }
 /** The sheets of the waiting picture go down one by one. k: how much is done, from 0 to 1. */
 export function laid(k: number): void { const g = all('.model svg'); g.forEach((e, i) => { if ((i + 0.5) / g.length <= k) e.classList.add('in'); }); }
 /** The first picture is there: the waiting picture goes. */
@@ -31,13 +33,25 @@ export function up(): void { on.add('up'); setTimeout(() => $('#wait')?.remove()
 /** What the page offers, and what happens when it is asked for. year: 0 is 1800, 1 is 1890. */
 export interface Offer { places: { label: string; at: () => Partial<Place>; go: () => void }[]; year: 0 | 1; time: Time; touch: boolean; calm: boolean; setYear: (y: 0 | 1) => void; setTime: (t: Time) => void }
 
+/** The coast along the lower edge: a hill for each group, one sheet behind the figures and one in front. On a narrow page the second row stands on a terrace of its own. */
+export function shelf(w: number, h: number): Record<string, Sheet[]> {
+  const groups = all('#bar > :is(#go, fieldset)').map((b) => [b.offsetLeft, b.offsetTop, b.offsetWidth, b.offsetHeight]), [go, ...rest] = groups, wide = innerWidth <= w + 4;
+  /** The edge of one sheet over some of the groups. top: how high it lies; dip: how far it sinks between two; out: how far it reaches beyond. */
+  const coast = (part: number[][], top: number, dip: number, seed: number, out = 0): Sheet => {
+    const p: Pt[] = wide ? [[-60, h + 90], [-50, top + 4 - out]] : [[part[0][0] - 96 - out, h + 60], [part[0][0] - 50 - out, h - 4], [part[0][0] - 22 - out, top + 16 - out]], end = part[part.length - 1], x = end[0] + end[2];
+    part.forEach((b, i) => { const n = part[i + 1]; if (i || !wide) p.push([b[0] + 22, top - out]); if (!n) { if (!wide) p.push([x - 22, top - out - 1]); return; } p.push([b[0] + b[2] - 20, top - out + (i % 2 ? 1.5 : -1)], [(b[0] + b[2] + n[0]) / 2, top + dip - out]); });
+    if (wide) p.push([w + 50, top - out], [w + 60, h + 90]); else p.push([x + 22 + out, top + 15 - out], [x + 52 + out, h - 3], [x + 98 + out, h + 60]); return { c: seed < 60 ? (out ? 'half' : 'back') : 'deep', d: cut(p, seed, { r: 34, step: 104, sway: 2 }), edge: [0, -1] };
+  };
+  const words = parseFloat(getComputedStyle($('#bar')).getPropertyValue('--words')), front = (b: number[]) => b[1] + b[3] - words, k = Math.max(1, words / 33), back = go[1] + 14 * k; if (rest.every((b) => b[1] < go[1] + 20)) return { under: [coast(groups, back, 15 * k, 51, 6), coast(groups, back, 15 * k, 53)], over: [coast(groups, front(go), 6, 63)] };
+  return { under: [coast([go], go[1] + 12, 0, 51, 6), coast([go], go[1] + 12, 0, 53)], over: [{ ...coast([go], front(go), 0, 63), c: 'half' }], last: [coast(rest, front(rest[0]), 5, 71)] };
+}
+
 export class Ui {
   private year: 0 | 1 = 1; /** Somebody has chosen a year, or the page has gone to one. */ private asked = false; private time: Time = 'day'; private calm = false; private view: View | null = null; private star: SVGElement | null = null;
   private places: { at: () => Partial<Place>; el: HTMLElement }[] = []; private here = -1; private bound = -1; private was = [NaN, NaN, NaN]; private turn = NaN; private shown = NaN;
   /** Built before the land is there, so one can still choose another. */
   constructor(private land: Land) {
-    $('.model').innerHTML = outlines(land.n).map((d, i) => `<svg viewBox="0 0 474 371"><path fill="${SHEETS[i]}" d="${d}"/></svg>`).join(''); $('#wait small').textContent = land.name;
-    const nav = $('#lands'), list = document.createElement('div'), which = document.createElement('button'), name = (l: Land) => `${flat(l.n)}<span class="scrap">${l.name}</span>`; which.className = 'which'; which.innerHTML = name(land); which.title = 'Choose another land'; which.setAttribute('aria-expanded', 'false'); which.setAttribute('aria-controls', 'land-list'); list.id = 'land-list';
+    $('#top .play').setAttribute('href', `/groundwork/play/?land=${land.n}`); waiting(land); const nav = $('#lands'), list = document.createElement('div'), which = document.createElement('button'), name = (l: Land) => `${flat(l.n)}<span class="scrap">${l.name}</span>`; which.className = 'which'; which.innerHTML = name(land); which.title = 'Choose another land'; which.setAttribute('aria-expanded', 'false'); which.setAttribute('aria-controls', 'land-list'); list.id = 'land-list';
     list.append(...LANDS.map((l) => { const a = document.createElement('a'); a.href = `?land=${l.n}`; a.innerHTML = name(l); if (l === land) a.setAttribute('aria-current', 'page'); a.addEventListener('click', () => { a.href = `?land=${l.n}${this.year ? '' : '&year=1800'}${this.time === 'day' ? '' : `&time=${this.time}`}`; }); return a; })); // the year and the hour come along
     which.addEventListener('click', () => this.unfold(!nav.classList.contains('open'))); nav.append(which, list); nav.hidden = LANDS.length < 2;
     paper($('#top'), (w, h) => hang(w, h, 11, false, w < innerWidth - 4)); if (!nav.hidden) { paper(nav, (w, h) => (innerWidth > 700 ? hang(w, h, 23, true, false) : { under: [] })); paper(list, (w, h) => (which.offsetWidth ? hang(w, h, 29, true, false) : { under: [] })); }
@@ -57,7 +71,7 @@ export class Ui {
     north.innerHTML = `<svg class="fig" viewBox="-24 -24 48 48" aria-hidden="true">${drawn(FIGURES.star)}</svg>`; this.star = north.querySelector('svg'); north.addEventListener('click', () => { this.used(); this.view?.go({ turn: 0 }); });
     if (o.touch) $('#hint span').textContent = 'Drag to move, pinch to zoom, twist to turn, slide two fingers up or down to tilt';
 
-    paper(bar, (w, h) => this.shelf(w, h)); paper($('#hint'), (w, h) => hang(w, h, 31, w < innerWidth - 4, w < innerWidth - 4));
+    paper(bar, shelf); paper($('#hint'), (w, h) => hang(w, h, 31, w < innerWidth - 4, w < innerWidth - 4));
     paper(north, (w, h) => { const line = (o: number) => cut([[w + 40, -30 - o], [w - 1, -9 - o], [w - 16, 1 - o], [12 - o, 4 - o], [-o, h * 0.5], [13 - o, h - 3 + o], [w - 16, h + 1 + o], [w - 1, h + 11 + o], [w + 40, h + 30 + o]], 41 + o, { r: 14, sway: 0.6 }); return { under: [{ c: 'half', d: line(5) }, { c: 'deep', d: line(0) }] }; });
     const room = new ResizeObserver(measure); all('[data-room]').forEach((e) => room.observe(e)); addEventListener('resize', measure); measure(); void document.fonts?.ready.then(() => { again(bar); measure(); }); // the letters may have changed width
 
@@ -65,19 +79,6 @@ export class Ui {
     let hand = false; addEventListener('pointerdown', (e) => { hand = true; canvas.classList.remove('ring'); if (!(e.target as Element).closest('#lands')) this.unfold(false); }, true);
     addEventListener('keydown', (e) => { hand = false; if (e.key !== 'Tab') canvas.classList.remove('ring'); if (e.key === 'Escape' && $('#lands').classList.contains('open')) { this.unfold(false); $('.which').focus(); } }, true);
     canvas.addEventListener('focus', () => { canvas.classList.toggle('ring', !hand); }); canvas.addEventListener('blur', () => { canvas.classList.remove('ring'); }); [bar, north].forEach((e) => e.addEventListener('click', () => { if (hand) canvas.focus({ preventScroll: true }); }));
-  }
-
-  /** The coast along the lower edge: a hill for each group, one sheet behind the figures and one in front. On a narrow page the second row stands on a terrace of its own. */
-  private shelf(w: number, h: number): Record<string, Sheet[]> {
-    const groups = all('#bar > :is(#go, fieldset)').map((b) => [b.offsetLeft, b.offsetTop, b.offsetWidth, b.offsetHeight]), [go, ...rest] = groups, wide = innerWidth <= w + 4;
-    /** The edge of one sheet over some of the groups. top: how high it lies; dip: how far it sinks between two; out: how far it reaches beyond. */
-    const coast = (part: number[][], top: number, dip: number, seed: number, out = 0): Sheet => {
-      const p: Pt[] = wide ? [[-60, h + 90], [-50, top + 4 - out]] : [[part[0][0] - 96 - out, h + 60], [part[0][0] - 50 - out, h - 4], [part[0][0] - 22 - out, top + 16 - out]], end = part[part.length - 1], x = end[0] + end[2];
-      part.forEach((b, i) => { const n = part[i + 1]; if (i || !wide) p.push([b[0] + 22, top - out]); if (!n) { if (!wide) p.push([x - 22, top - out - 1]); return; } p.push([b[0] + b[2] - 20, top - out + (i % 2 ? 1.5 : -1)], [(b[0] + b[2] + n[0]) / 2, top + dip - out]); });
-      if (wide) p.push([w + 50, top - out], [w + 60, h + 90]); else p.push([x + 22 + out, top + 15 - out], [x + 52 + out, h - 3], [x + 98 + out, h + 60]); return { c: seed < 60 ? (out ? 'half' : 'back') : 'deep', d: cut(p, seed, { r: 34, step: 104, sway: 2 }), edge: [0, -1] };
-    };
-    const words = parseFloat(getComputedStyle($('#bar')).getPropertyValue('--words')), front = (b: number[]) => b[1] + b[3] - words, k = Math.max(1, words / 33), back = go[1] + 14 * k; if (rest.every((b) => b[1] < go[1] + 20)) return { under: [coast(groups, back, 15 * k, 51, 6), coast(groups, back, 15 * k, 53)], over: [coast(groups, front(go), 6, 63)] };
-    return { under: [coast([go], go[1] + 12, 0, 51, 6), coast([go], go[1] + 12, 0, 53)], over: [{ ...coast([go], front(go), 0, 63), c: 'half' }], last: [coast(rest, front(rest[0]), 5, 71)] };
   }
 
   /** The page itself has gone to another year or another hour, and the bar shows it. */

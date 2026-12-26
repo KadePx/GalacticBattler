@@ -30,6 +30,8 @@ export interface Road extends Line {
   y: number[];
   /** Built at this time; 0 is older than 1800. */
   late: number;
+  /** Rolled out from its beginning to its end, while the clock goes from 0 to 1. */
+  roll?: boolean;
   /** Where town paving swallows it. */
   gone: number[];
   bridges: { s: number; half: number; h: number }[];

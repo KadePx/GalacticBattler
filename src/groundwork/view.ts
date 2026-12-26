@@ -19,6 +19,8 @@ export class View {
   eye = 100; vy = 1; w = 1; h = 1; near = NEAR;
   /** Called once hands take over. */
   used: () => void = () => undefined;
+  /** Called when somebody taps the land without dragging it, and when a mouse passes over it. */
+  tapped: (x: number, y: number) => void = () => undefined; over: (x: number, y: number) => void = () => undefined;
   private goal = 0; private far = 1500; private lift = 0; private back = 0; private fresh = true; private flight: Flight | null = null; private pin: Spot | null = null; private glide: Spot = [0, 0]; /** Which keys are down, and what each does. */ private keys = new Map<string, string>(); /** Fingers, or a mouse with a button down. */ private held = new Map<number, Spot>(); private a = new THREE.Vector3(); private judge: () => void = () => undefined;
 
   constructor(private wide: Partial<Place>, private high: Partial<Place>, w: number, h: number, private calm: boolean) { this.home = { x: 512, y: 418, k: 0, tilt: 0.16, turn: 0 }; this.fit(w, h); this.at = { ...this.home }; this.goal = this.at.k; this.aim(); }
@@ -32,6 +34,14 @@ export class View {
   isAt(p: Partial<Place>): boolean { return !this.flight && (Object.keys(p) as (keyof Place)[]).every((k) => Math.abs(k === 'turn' ? round(this.at.turn - p.turn!) : this.at[k] - p[k]!) < 0.01); }
   /** A place as this screen shows it best: tall screens may have a view of their own, and windows nearly as high as wide look from further away. */
   framed(p: Partial<Place>, tall?: Partial<Place>): Partial<Place> { const a = this.w / this.h; return a < 1.25 && (tall || this.tall) ? { ...p, ...tall } : a < 1.5 && p.k !== undefined ? { ...p, k: p.k - (0.8 * Math.log(1.5 / a)) / Math.log(this.far / this.near) } : p; }
+  /** How near the view is when the eye is this far away. */
+  depth(d: number): number { return clamp(1 - Math.log(Math.max(1, d / this.near)) / Math.log(this.far / this.near), 0, 1); }
+  /** A view with all these points in it, in the part of the window that is free: left, top, right, bottom. d: no nearer than this. */
+  frame(pts: Spot[], free: [number, number, number, number], d = 26, tilt = 0): Partial<Place> {
+    const { w, h, at } = this, cs = Math.cos(at.turn), sn = Math.sin(at.turn), tn = 2 * Math.tan((this.cam.fov * Math.PI) / 360), r = pts.map(([x, y]) => x * cs - y * sn), u = pts.map(([x, y]) => x * sn + y * cs), [r0, r1, u0, u1] = [Math.min(...r), Math.max(...r), Math.min(...u), Math.max(...u)], fw = Math.max(80, free[2] - free[0]) * 0.8, fh = Math.max(80, free[3] - free[1]) * 0.74; let k = 0, flat = 1;
+    for (let i = 0; i < 3; i++) { flat = Math.cos(lerp(0.62, 1.02, ss(0.1, 0.9, k)) + tilt); k = this.depth(Math.max(d, (((r1 - r0) / fw) * h) / tn, (((u1 - u0) * flat) / fh) * (h / tn))); } // how steeply one looks depends on how near one is, and the other way round
+    const px = (this.near * Math.pow(this.far / this.near, 1 - k) * tn) / h, a = (r0 + r1) / 2 - ((free[0] + free[2]) / 2 - w / 2) * px, b = (u0 + u1) / 2 - (((free[1] + free[3]) / 2 - h / 2) * px) / flat; return { x: a * cs + b * sn, y: b * cs - a * sn, k, tilt };
+  }
   /** Finds out how the whole land shows best on a page of this size. */
   private fit(w: number, h: number): void {
     this.w = w; this.h = h; const { home } = this, tn = 2 * Math.tan((this.cam.fov * Math.PI) / 360), a = w / h, f = Math.min(3900, Math.max(700 / tn, 1010 / (tn * a)));
@@ -53,7 +63,7 @@ export class View {
     const { at, eye: d, lean: t } = this, x = at.x - W / 2, z = at.y - H / 2, sx = Math.sin(at.turn) * d, sz = Math.cos(at.turn) * d; let b = from;
     while (t - b > 0.12 && along.some((f) => { const s = Math.sin(t - b) * f; return this.lift + Math.cos(t - b) * d * f < this.ground(x + sx * s, z + sz * s) + d * room * f; })) b += 0.02; return b;
   }
-  private get lean(): number { return lerp(0.62, 1.02, ss(0.1, 0.9, this.at.k)) + this.at.tilt; }
+  get lean(): number { return lerp(0.62, 1.02, ss(0.1, 0.9, this.at.k)) + this.at.tilt; }
   /** Puts the camera where the view says. */
   private aim(): void {
     const { cam, at, w, h } = this, a = w / h, tn = 2 * Math.tan((cam.fov * Math.PI) / 360); this.far = Math.min(3900, Math.max(700 / tn, 1010 / (tn * a))); at.k = clamp(at.k, 0, 1); at.x = clamp(at.x, 10, W - 10); at.y = clamp(at.y, 10, H - 10);
@@ -89,7 +99,7 @@ export class View {
       if (held.size > 1) { tap.t = -1e9; return; } const again = e.timeStamp - tap.t < 320 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 26 && tap.moved < 9; if (again && !turning) { closer(e.clientX, e.clientY, 0.16); tap.t = -1e9; } else tap = { t: e.timeStamp, x: e.clientX, y: e.clientY, moved: 0 };
     });
     c.addEventListener('pointermove', (e) => {
-      const o = held.get(e.pointerId); if (!o) return; if (e.pointerType === 'mouse' && !e.buttons) { up(e); return; } const n: Spot = [e.clientX, e.clientY], dx = n[0] - o[0], dy = n[1] - o[1]; tap.moved += Math.abs(dx) + Math.abs(dy);
+      const o = held.get(e.pointerId); if (!o) { if (e.pointerType === 'mouse') this.over(e.clientX, e.clientY); return; } if (e.pointerType === 'mouse' && !e.buttons) { up(e); return; } const n: Spot = [e.clientX, e.clientY], dx = n[0] - o[0], dy = n[1] - o[1]; tap.moved += Math.abs(dx) + Math.abs(dy);
       if (two) {
         const other = [...held].find(([k]) => k !== e.pointerId); held.set(e.pointerId, n); if (!other || !two.how) return; const b = other[1];
         if (two.how === 'tilt') { at.tilt -= dy * 0.0032; this.aim(); return; }
@@ -99,14 +109,14 @@ export class View {
       this.hold(o, n, () => undefined); trail.push([e.timeStamp, at.x, at.y]); while (trail.length > 2 && e.timeStamp - trail[0][0] > 90) trail.shift();
     });
     const up = (e: PointerEvent) => {
-      if (!held.delete(e.pointerId)) return; const l = trail[trail.length - 1]; if (!two && !turning && !this.calm && e.type === 'pointerup' && trail.length > 2 && e.timeStamp - l[0] < 50) { const s = (l[0] - trail[0][0]) / 1000, v: Spot = [(l[1] - trail[0][1]) / Math.max(s, 0.016), (l[2] - trail[0][2]) / Math.max(s, 0.016)], m = Math.hypot(...v), top = this.eye * 2.4; if (m > this.eye * 0.05) this.glide = m > top ? [(v[0] * top) / m, (v[1] * top) / m] : v; } // let go while moving, and it slides on a little
+      if (!held.delete(e.pointerId)) return; if (e.type === 'pointerup' && !two && !turning && tap.t > 0 && tap.moved < 9) this.tapped(e.clientX, e.clientY); const l = trail[trail.length - 1]; if (!two && !turning && !this.calm && e.type === 'pointerup' && trail.length > 2 && e.timeStamp - l[0] < 50) { const s = (l[0] - trail[0][0]) / 1000, v: Spot = [(l[1] - trail[0][1]) / Math.max(s, 0.016), (l[2] - trail[0][2]) / Math.max(s, 0.016)], m = Math.hypot(...v), top = this.eye * 2.4; if (m > this.eye * 0.05) this.glide = m > top ? [(v[0] * top) / m, (v[1] * top) / m] : v; } // let go while moving, and it slides on a little
       if (turning) turned = e.timeStamp; trail = []; two = null; turning = false;
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
     c.addEventListener('wheel', (e) => { e.preventDefault(); take(); closer(e.clientX, e.clientY, -(e.ctrlKey ? clamp(e.deltaY, -15, 15) * 0.004 : (e.deltaMode ? e.deltaY * 33 : e.deltaY) * 0.00062)); }, { passive: false }); // a pinch on a touchpad arrives as a wheel with ctrl held
     for (const kind of ['gesturestart', 'gesturechange', 'gestureend']) c.addEventListener(kind, (e) => { e.preventDefault(); if (held.size) return; const g = e as unknown as { scale: number; clientX: number; clientY: number }; if (kind === 'gesturestart') { scale = 1; take(); } else { closer(g.clientX, g.clientY, Math.log(g.scale / scale) / Math.log(this.far / this.near)); scale = g.scale; } }, { passive: false }); // Safari on a Mac has words of its own for it
     const free = () => this.keys.clear(); // a key is known by its place: what it writes changes with shift
-    addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey) { free(); return; } if (e.target instanceof Element && e.target.matches('input, button, select') && e.key.startsWith('Arrow')) return; const k = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (k) { this.keys.set(e.code || k, k); take(); } });
+    addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey) { free(); return; } if (e.target instanceof Element && (e.target.matches('input:not([type=radio])') || (e.target.matches('input, button, select') && e.key.startsWith('Arrow')))) return; const k = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (k) { this.keys.set(e.code || k, k); take(); } });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); if (!e.code) free(); }); for (const gone of ['blur', 'pagehide']) addEventListener(gone, free); document.addEventListener('visibilitychange', free);
   }
 }

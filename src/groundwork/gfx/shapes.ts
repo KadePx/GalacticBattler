@@ -6,7 +6,9 @@ import { BAY, clamp, F, FH, fieldAt, FW, ground, H, lerp, PART, rng, spotOn, TIL
 import type { Field, House, Lamp, Plan, Pt, Rail, Road, TreeKind, Woods } from '../types';
 import { clouds, type Cut, MODELS, type Model, norms, puff, trees } from './kit';
 
-/** Copies of one model. a: place and size, b: turn, height, when it comes and goes, c: wall colour and from how far off it shows, d: roof colour and a number of its own. */
+/** A moment that does not come: far beyond any clock, but near enough that the small steps after it still count. */
+export const NEVER = 1e5;
+/** Copies of one model. The lists may be longer than n, so that more can be added. a: place and size, b: turn, height, when it comes and goes, c: wall colour and from how far off it shows, d: roof colour and a number of its own. */
 export interface Copies { n: number; a: Float32Array; b: Float32Array; c: Uint8Array; d: Uint8Array }
 /** The trees of one kind on one patch of land, the most important ones first. */
 export interface Patch { kind: TreeKind; n: number; x: number; y: number; aP: Float32Array; aC: Uint8Array; aR: Float32Array }
@@ -14,6 +16,8 @@ export interface Meadow { position: Float32Array; normal: Int8Array; aU: Float32
 export interface Linework { position: Float32Array; normal: Int8Array; aS: Float32Array; aK: Float32Array; parts: { x: number; y: number; index: Uint32Array }[] }
 export interface Shapes {
   trees: Record<TreeKind, Cut[]>; puff: Cut; clouds: Cut[]; models: Record<string, Model>;
+  /** Models with a wheel that turns, besides the old mills: how high its axle lies. */
+  axles?: Record<string, number>;
   woods: Patch[]; houses: Record<string, Copies>; movers: Record<string, Copies>; fields: Meadow; lines: Linework;
   lamps: { position: Float32Array; aL: Float32Array; aO: Float32Array }; posts: Copies;
   /** Lighthouses, for their beams: place and size, turn and when. */
@@ -23,9 +27,9 @@ export interface Shapes {
   tops: { data: Uint8Array<ArrayBuffer>; width: number; height: number }[];
 }
 
-function copies(L: Partial<House>[]): Copies {
+export function copies(L: Partial<House>[]): Copies {
   const n = L.length, a = new Float32Array(n * 4), b = new Float32Array(n * 4), c = new Uint8Array(n * 4), d = new Uint8Array(n * 4), r = rng(n * 13 + 1);
-  L.forEach((h, i) => { const j = i * 4; a.set([wx(h.x ?? 0), h.gy ?? 0, wz(h.y ?? 0), h.s ?? 1], j); b.set([h.th ?? 0, h.sy ?? 1, h.at ?? 0, h.gone ?? 9], j); c.set(bytes(h.w ?? '#ffffff'), j); c[j + 3] = clamp(h.o ?? 0, 0, 1) * 250; d.set(bytes(h.r ?? '#ffffff'), j); d[j + 3] = r() * 255; });
+  L.forEach((h, i) => { const j = i * 4; a.set([wx(h.x ?? 0), h.gy ?? 0, wz(h.y ?? 0), h.s ?? 1], j); b.set([h.th ?? 0, h.sy ?? 1, h.at ?? 0, h.gone ?? NEVER], j); c.set(bytes(h.w ?? '#ffffff'), j); c[j + 3] = clamp(h.o ?? 0, 0, 1) * 250; d.set(bytes(h.r ?? '#ffffff'), j); d[j + 3] = r() * 255; });
   return { n, a, b, c, d };
 }
 
@@ -43,7 +47,7 @@ function patches(w: Woods): Patch[] {
 }
 
 /** All fields as one mesh: a sheet each, with four cut sides. Every corner knows how far it is from the four edges. */
-function meadow(fields: Field[]): Meadow {
+export function meadow(fields: Field[]): Meadow {
   const n = fields.length * 20, P = new Float32Array(n * 3), N = new Int8Array(n * 4), U = new Float32Array(n * 4), C = new Uint8Array(n * 4), T = new Float32Array(n * 4), M = new Float32Array(n * 3), I = new Uint32Array(fields.length * 30); let v = 0, e = 0;
   for (const f of fields) {
     const q = f.q.map(([x, y]) => [wx(x), wz(y)]), y1 = f.y + f.h, y0 = f.y - 0.02, c = bytes(f.c), mx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, mz = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4, cs = Math.cos(f.dir), sn = Math.sin(f.dir);
@@ -58,7 +62,7 @@ function meadow(fields: Field[]): Meadow {
 /** Which way is sideways at every point of a line. */
 const sides = (p: Pt[]): Pt[] => p.map((_, i) => { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], x = b[0] - a[0], y = b[1] - a[1], l = Math.hypot(x, y) || 1; return [-y / l, x / l]; });
 /** Railways and roads. A railway is a deck with skirts, a bank where it is low and arches where it is high; a road is a deck with skirts, and short bridges. */
-function linework(rails: Rail[], roads: Road[]): Linework {
+export function linework(rails: Rail[], roads: Road[]): Linework {
   const P: number[] = [], N: number[] = [], S: number[] = [], K: number[] = [], I = new Map<string, number[]>();
   /** One corner: place, normal, how it widens, the height it hangs from, then its kind, how far along, how far across or down, and when it is laid. */
   const at = (x: number, y: number, z: number, n: number[], sx: number, sz: number, top: number, kind: number, s: number, c: number, t: number) => { P.push(wx(x), y, wz(z)); N.push(n[0], n[1], n[2]); S.push(sx, sz, top); K.push(kind, s, c, t); };
@@ -100,8 +104,8 @@ function linework(rails: Rail[], roads: Road[]): Linework {
     for (const e of [-1, 1]) for (let i = 1; i <= m; i++) { for (const s of [lerp(w.a, w.b, (i - 1) / m), lerp(w.a, w.b, i / m)]) { const q = spot(s), h = rise(s); for (const y of [-0.06, h]) at(q.x, q.h + y, q.y, [q.sx * e, 0, q.sz * e], q.sx * e * 1.13, q.sz * e * 1.13, h, -1, s - mid, y, t(s)); } close(); }
   });
   roads.forEach((p, m) => {
-    const n = p.length, t = p.late || -(m % 5) * 0.3, side = sides(p), edge = [-1, 1].map((s) => p.map(([x, y], i) => Math.max(0, ground(x + side[i][0] * 0.19 * s, y + side[i][1] * 0.19 * s))));
-    const put = (j: number, y: number, sx: number, kind: number, c: number, nn: number[], w?: Road['bridges'][0]) => at(p[j][0], y, p[j][1], nn, side[j][0] * sx, side[j][1] * sx, w ? w.h : p.gone[j], kind, w ? p.len[j] - w.s : p.len[j], c, t);
+    const n = p.length, when = (s: number) => (p.roll ? s / p.total : p.late || -(m % 5) * 0.3), side = sides(p), edge = [-1, 1].map((s) => p.map(([x, y], i) => Math.max(0, ground(x + side[i][0] * 0.19 * s, y + side[i][1] * 0.19 * s))));
+    const put = (j: number, y: number, sx: number, kind: number, c: number, nn: number[], w?: Road['bridges'][0]) => at(p[j][0], y, p[j][1], nn, side[j][0] * sx, side[j][1] * sx, w ? w.h : p.gone[j], kind, w ? p.len[j] - w.s : p.len[j], c, when(p.len[j]));
     for (let b = 1; b < n; b++) {
       const a = b - 1, ya = p.y[a], yb = p.y[b]; put(a, ya, -1, 3, -1, UP); put(a, ya, 1, 3, 1, UP); put(b, yb, -1, 3, -1, UP); put(b, yb, 1, 3, 1, UP); close();
       const w = p.bridges.find((q) => Math.abs(p.len[a] - q.s) < q.half && Math.abs(p.len[b] - q.s) < q.half);

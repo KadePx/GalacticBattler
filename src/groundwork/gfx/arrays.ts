@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 
 type Numbers = Float32Array | Uint8Array | Int8Array;
-const SIZE: Record<string, number> = { position: 3, normal: 4, color: 4, aD: 4, aE: 3, aU: 4, aC: 4, aT: 4, aM: 3, aS: 3, aK: 4, aL: 4, aO: 2 };
+/** How many numbers a corner carries under each name. */
+export const SIZE: Record<string, number> = { position: 3, normal: 4, color: 4, aD: 4, aE: 3, aU: 4, aC: 4, aT: 4, aM: 3, aS: 3, aK: 4, aL: 4, aO: 2 };
 
 /** One entry for every copy that is drawn. */
 export const each = (a: Float32Array | Uint8Array, n = 4): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(a, n, a instanceof Uint8Array);

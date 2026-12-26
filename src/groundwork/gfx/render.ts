@@ -35,7 +35,7 @@ export class Picture {
   easy: boolean;
   /** This browser cannot build shaders in the background, it stands still meanwhile (Firefox). So the land has all its detail from the start there, drawn a little plainer, and nothing is built later on. */
   readonly blind: boolean; private d3d?: 1;
-  private paints = makePaints(this.U); private field = makeField(); private mac = makeMacro(this.U); private cover: ReturnType<typeof makeCover>; private since = -1e9; private sun = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10); private shade: THREE.WebGLRenderTarget; private stale = true; private busy: Promise<void> = Promise.resolve(); private took = 1000;
+  readonly paints = makePaints(this.U); private field = makeField(); private mac = makeMacro(this.U); private cover: ReturnType<typeof makeCover>; private since = -1e9; private sun = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10); private shade: THREE.WebGLRenderTarget; private stale = true; private busy: Promise<void> = Promise.resolve(); private took = 1000;
   private a = new THREE.Vector3(); private b = new THREE.Vector3(); private c = new THREE.Vector3(); private d = new THREE.Vector3();
 
   constructor(readonly canvas: HTMLCanvasElement, context: WebGL2RenderingContext, level: number, private off: string[] = []) {
@@ -45,7 +45,7 @@ export class Picture {
   }
   /** Takes in a land that is ready. */
   fill(r: Ready): void {
-    const { R, U } = this, c = r.climates, n = r.life.towns.length; setTowns(U, r.life.towns);
+    const { R, U } = this, c = r.climates, n = r.blocks.length / 256; setTowns(U, r.life.towns);
     U.uLamp.value = mapOf(r.lamps, W * PS, H * PS, THREE.RGFormat); U.uAux.value = mapOf(r.paving, W * PS, H * PS, THREE.RGBAFormat); U.uBl.value = mapOf(r.blocks, 256, n, THREE.RedFormat, true); U.uWet.value = mapOf(r.water, W * WET, H * WET, THREE.RedFormat); U.uP.value = tileOf(r.paper, PAPER);
     U.uB0.value = mapOf(c.wt[0], W, H, THREE.RGBAFormat); U.uB1.value = mapOf(c.wt[1], W, H, THREE.RGBAFormat); U.uI0.value = mapOf(c.id[0], W, H, THREE.RGBAFormat, true); U.uI1.value = mapOf(c.id[1], W, H, THREE.RGBAFormat, true);
     U.uPeak.value = r.field.reduce((a, b) => Math.max(a, b), 0); U.uTop.value = stepsOf(r.shapes.tops); U.uF.value = this.field.bake(R, r.field); this.cover.fill(r.shapes.cover); this.props = makeProps(U, r.shapes, r.life, this.paints); this.scene.add(this.props.group); this.stale = true;
@@ -114,9 +114,9 @@ export class Picture {
     const s = Math.min(760, Math.hypot(x1 - x0, z1 - z0) / 2 + 4), L = s * 1.6 + 120; b.set(clamp((x0 + x1) / 2, -W / 2, W / 2), 0, clamp((z0 + z1) / 2, -H / 2, H / 2)); sun.up.set(0, 1, 0); sun.position.copy(b).addScaledVector(U.uSun.value, L); sun.lookAt(b); sun.updateMatrixWorld(); const px = (2 * s) / q.shadow; c.setFromMatrixColumn(sun.matrixWorld, 0); e.setFromMatrixColumn(sun.matrixWorld, 1); const du = c.dot(b), dv = e.dot(b); sun.position.addScaledVector(c, Math.round(du / px) * px - du).addScaledVector(e, Math.round(dv / px) * px - dv); // moves in whole pixels, so shadows keep still
     sun.left = sun.bottom = -s; sun.right = sun.top = s; sun.near = 1; sun.far = L * 2; sun.updateProjectionMatrix(); sun.updateMatrixWorld(); U.uShM.value.multiplyMatrices(HALF, sun.projectionMatrix).multiply(sun.matrixWorldInverse); U.uShK.value.set(Math.max(0.1, px * 1.7) / (2 * s), 1, (px * 1.2 + 0.03) / (L * 2), px * 0.9 + 0.02);
   }
-  /** One frame: t seconds on the clock, grow the year (0 is 1800, 1 is 1890), open how far the land is laid out (1.4: all there). */
-  draw(v: View, t: number, grow: number, open: number): void {
-    const { R, U, scene, land, props, post } = this, { cam, eye, at } = v; U.uTime.value = t; U.uFine.value = this.easy ? 0 : clamp((performance.now() - this.since) / 1400, 0, 1); U.uGrow.value = grow; U.uOpen.value = open; this.look(v); props.move(t, grow, eye, at.x - W / 2, at.y - H / 2, at.turn);
+  /** One frame: t seconds on the clock, grow the year (0 is 1800, 1 is 1890), open how far the land is laid out (1.4: all there). now: a land that is being played has a clock of its own for what appears, and keeps the time of every town itself. */
+  draw(v: View, t: number, grow: number, open: number, now?: number): void {
+    const { R, U, scene, land, props, post } = this, { cam, eye, at } = v; U.uTime.value = t; U.uFine.value = this.easy ? 0 : clamp((performance.now() - this.since) / 1400, 0, 1); U.uGrow.value = grow; U.uNow.value = now ?? grow; if (now === undefined) for (const c of U.uTC.value) c.set(grow, grow); if (now === undefined) U.uWay.value.set(lerp(0.1, 0.17, grow), lerp(1.6, 0.5, grow), lerp(1.1, 0.3, grow)); else U.uWay.value.set(0.1, 4, 3.2); U.uOpen.value = open; this.look(v); props.move(t, grow, eye, at.x - W / 2, at.y - H / 2, at.turn);
     R.info.reset(); if (this.stale) { this.mac.draw(R); this.stale = false; }
     if (this.frames % this.q.every === 0) { land.visible = false; props.asShadows(() => { R.setRenderTarget(this.shade); R.setClearColor(0, 1); R.clear(); R.render(scene, this.sun); }); land.visible = true; }
     R.setRenderTarget(this.cover.rt); R.setClearColor(FAR, 1); R.clear(); R.render(this.cover.scene, cam); R.setRenderTarget(post.main); R.setClearColor(0, 1); R.clear(); R.render(scene, cam); post.draw(cam, eye, 8 * ss(0.45, 0.8, at.k), lerp(5, 0.75, ss(0, 0.7, at.k))); this.frames++;

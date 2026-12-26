@@ -30,6 +30,8 @@
     "gw:vet": "esbuild src/groundwork/dev/vet.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwvet.mjs --log-level=warning && node node_modules/.cache/gwvet.mjs",
     "gw:bake": "esbuild src/groundwork/dev/bakeLand.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwbake.mjs --log-level=warning && node node_modules/.cache/gwbake.mjs",
     "gw:map": "esbuild src/groundwork/dev/bakeLand.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwbake.mjs --log-level=warning && node node_modules/.cache/gwbake.mjs --check",
+    "gw:board": "esbuild src/groundwork/dev/bakeBoard.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwboard.mjs --log-level=warning && node node_modules/.cache/gwboard.mjs",
+    "gw:play": "esbuild src/groundwork/dev/playGame.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwplay.mjs --log-level=warning && node node_modules/.cache/gwplay.mjs",
     "world:bots": "esbuild src/commonworld/dev/bots.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/bots.mjs --log-level=warning && node node_modules/.cache/bots.mjs",
     "world:seed": "esbuild src/commonworld/dev/seedWorld.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/seedworld.mjs --log-level=warning && node node_modules/.cache/seedworld.mjs"
   },

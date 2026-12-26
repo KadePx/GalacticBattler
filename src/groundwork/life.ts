@@ -10,7 +10,9 @@ export interface Boat { c: Line; s: number; v: number }
 export interface Walker { t: Town; b: Block; s0: number; L: number; all: boolean; s: number; v: number; o: number; y: number; w: string; r: string; h: number; old: boolean }
 export interface Team { p: Road; s: number; v: number; late: boolean; w: string; r: string }
 export interface Balloon { x: number; z: number; w: string }
-export interface Life { towns: Town[]; trains: Train[]; boats: Boat[]; moored: { x: number; y: number; a: number }[]; ships: Ship[]; crowd: Walker[]; teams: Team[]; balloons: Balloon[]; smoke: Smoke[]; clouds: Cloud[]; rose: Plan['rose'] }
+export interface Life { towns: Town[]; trains: Train[]; boats: Boat[]; moored: { x: number; y: number; a: number }[]; ships: Ship[]; crowd: Walker[]; teams: Team[]; balloons: Balloon[];
+  /** on: how strong it is, 1 if nothing is said. */
+  smoke: (Smoke & { on?: number })[]; clouds: Cloud[]; rose: Plan['rose'] }
 
 export const CARS = 5; // wagons to a train
 const pick = <T>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
