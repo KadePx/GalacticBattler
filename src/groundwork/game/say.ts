@@ -19,6 +19,8 @@ export const word = (n: number): string => WORDS[n] ?? String(n), up = (s: strin
 export const list = (l: string[], and = 'and'): string => (l.length < 2 ? (l[0] ?? '') : `${l.slice(0, -1).join(', ')} ${and} ${l[l.length - 1]}`);
 /** One good, or "coal or timber" where several will do. */
 export const noun = (k: string): string => (k === FIRE ? 'coal or timber' : list([...new Set(opts(k).map((g) => GOODS[g].name.toLowerCase()))], 'or'));
+/** The same behind a number: one tool, two tools. */
+export const nounOf = (n: number, k: string): string => (n === 1 ? noun(k).replace(/^(plank|brick|tool)s$/, '$1') : noun(k));
 const loads = (n: number): string => (n === 1 ? '1 load' : `${n} loads`);
 /** So much of a good: 1 plank, 2 planks, 1 stone. */
 export const amount = (v: number, k: string): string => `${v} ${v === 1 ? noun(k).replace(/\b(plank|brick|tool|nitrate)s\b/g, '$1') : noun(k)}`;
@@ -30,6 +32,8 @@ export const about = (n: number): number => (n < 20 ? Math.round(n) : n < 100 ? 
 export class Say {
   /** How fast the clock runs: hours of the big clock in a second of the player's. */
   speed = 1 / 12;
+  /** Crews that would go to something new at once. */
+  free = (): number => this.w.crews() - this.w.busy();
   constructor(private w: World, /** By the number of the place; empty where nobody lives yet. */ readonly names: string[]) {}
   /** Finds a name for a village that is about to be founded. */
   christen(n: number, good = ''): string { const { s, b } = this.w; good ||= s.jobs.find((j) => j.what === 'found' && j.i === n)?.w || (b.sites.find((q, i) => q.node === n && s.level[i] + s.coming[i] > 0)?.good ?? ''); if (!this.names[n]) this.names[n] = [...(FRESH[good] ?? []), ...FRESH['']].find((q) => !this.names.includes(q)) ?? `Village ${n}`; return this.names[n]; }
@@ -37,18 +41,18 @@ export class Say {
 
   // ---------- time and numbers ----------
   /** So many hours of the big clock as the player will feel them. */
-  time(h: number): string { const s = h / this.speed; if (s < 8) return 'a moment'; if (s < 25) return `${s < 13 ? 10 : s < 18 ? 15 : 20} seconds`; if (s < 45) return 'half a minute'; if (s < 80) return 'a minute'; if (s < 105) return 'a minute and a half'; const m = Math.round(s / 60); return m > 15 ? 'a long time' : `${m < 13 ? word(m) : m} minutes`; }
+  time(h: number): string { const s = h / this.speed; if (s < 8) return 'a moment'; if (s < 25) return `${s < 13 ? 10 : s < 18 ? 15 : 20} seconds`; if (s < 45) return 'half a minute'; if (s < 80) return 'a minute'; if (s < 105) return 'a minute and a half'; const m = Math.round(s / 60); if (m < 16) return `${m < 13 ? word(m) : m} minutes`; if (!this.w.many) return 'a long time'; if (m < 55) return `${Math.round(m / 5) * 5} minutes`; const q = s / 3600, d = Math.round(q / 24); return q < 1.25 ? 'an hour' : q < 1.75 ? 'an hour and a half' : q < 21 ? `${word(Math.round(q))} hours` : d < 2 ? 'a day' : d < 15 ? `${word(d)} days` : 'a long time'; }
   year(h: number): string { return `${loads(about(h * 10))} a year`; }
   /** How long until something is ready: the work with the crews that are free, and what has to be brought or made by
       hand for it, after the others who wait for the same. Measured against hundreds of real projects: right on average,
       and for half of them within one and a half times. Roads take longer, because crews are called away from them. */
   eta(q: Quote, /** Hears of what is made so slowly that it takes ages to come together. */ slow?: string[]): number {
-    const { w } = this, { s } = w; if (this.none(q).length) return NaN; const free = Math.max(1, w.crews() - w.busy()), work = Math.max(q.least, q.h / Math.min(q.most, free), 0.25), late = q.what === 'road' || q.what === 'invent' || q.what === 'big' || q.what === 'harbour'; let way = 0;
+    const { w } = this, { s } = w; if (this.none(q).length) return NaN; const free = Math.max(1, this.free()), bit = w.many ? 1 / 60 : 0.25, work = Math.max(q.least, q.h / Math.min(q.most, free), bit), late = q.what === 'road' || q.what === 'invent' || q.what === 'big' || q.what === 'harbour'; let way = 0;
     for (const k in q.parts) {
       const g = GI[w.best(q.n, k)], i = q.n * G + g, need = q.parts[k]; let here = s.stock[i], all = 0, ahead = 0; for (let n = 0; n < w.P; n++) all += s.stock[n * G + g] + w.onWay[n * G + g]; for (const j of s.jobs) if (late || w.quick(j)) for (const p of j.parts) if (p.got < p.need && GI[w.best(j.n, p.k)] === g) { ahead += (p.need - p.got) * 0.5; if (j.n === q.n) here -= p.need - p.got; }
       const miss = need - Math.max(0, here); if (miss < 0.5) continue; const left = all - ahead, hand = (BYHAND[k] ?? 0) * Math.min(2, free), comes = w.reach[i] > 0.05 ? Math.max(w.lead[i] + 0.4, left > need ? 0 : (need - left) / Math.max(0.2, s.pace[g] * 0.7, this.supply(g) * 0.5)) : 1e9; const t = hand ? Math.min(miss / hand, comes) : comes; if (t > 50) slow?.push(k); way = Math.max(way, t);
     }
-    return (Math.max(work, way) + Math.min(work, way) * 0.6) * (q.what === 'road' ? 1.6 : q.what === 'harbour' ? 1.4 : 1) + 0.05;
+    return (Math.max(work, way) + Math.min(work, way) * 0.6) * (q.what === 'road' ? 1.6 : q.what === 'harbour' ? 1.4 : 1) + Math.min(bit, 0.05);
   }
 
   /** What it needs that nobody makes, and that no crew can make by hand. */
@@ -85,7 +89,7 @@ export class Say {
   }
   /** What it will change, in one sentence. */
   gives(a: Action, q: Quote, gain?: Offer['gain']): string {
-    const { w } = this, { b } = w; const f = (v: number) => Math.round(v * 10); if (gain && f(gain.after) > f(gain.before)) { return `Of 10 loads of ${noun(gain.good)} ${f(gain.before) || 'none'} get there now, with the road ${f(gain.after)}.`; }
+    const { w } = this, { b } = w; const f = (v: number) => Math.round(v * 10); if (gain && f(gain.after) > f(gain.before)) { const v = f(gain.before); return `Of 10 loads of ${noun(gain.good)} ${v || 'none'} ${v === 1 ? 'reaches' : 'reach'} ${this.name(gain.b)} now, with the road ${f(gain.after)}.`; }
     if (a.do === 'well') return 'One more pair of hands stays healthy, and the village can begin to grow.'; if (a.do === 'store') return 'It holds more of everything, and a small town needs one to become a town.'; if (a.do === 'harbour') return 'Three times as many boats can land.'; if (a.do === 'big') return 'It ends the first age.'; if (a.do === 'first') return 'Everything else waits a little.';
     if (a.do === 'site') return `${up(this.year(w.rate(a.i) * w.boost(b.sites[a.i].good)))} more.`; if (a.do === 'invent') return this.idea(a.id);
     if (a.do === 'works') { const m = works(a.w), o = Object.keys(m.out).filter((k) => k in GI); return `Up to ${list(o.map((k) => `${about(m.out[k] * RATE * 10)} ${o.length > 1 || MANY.has(k) ? '' : 'loads of '}${noun(k)}`.replace('  ', ' ')))} a year.`; }

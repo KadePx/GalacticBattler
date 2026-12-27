@@ -7,10 +7,14 @@ import type { World } from './world';
 
 export class Courses {
   /** By the number of its line; null for ways of later times. */
-  readonly roads: (Road | null)[]; private known = 0; private told = 0;
-  constructor(private world: World, private more: More) { this.roads = [...more.roads]; world.point = (line, s) => { const r = this.roads[line]; if (!r) return [0, 0]; const q = spotOn(r, s); return [q.x, q.y]; }; }
+  readonly roads: (Road | null)[]; private known = 0; /** Lines whose course is not known yet, and those that nobody has heard of. */ private late: number[] = []; private fresh: number[] = [];
+  /** In the shared world the rules must not ask the page for anything, because not everybody has one. */
+  constructor(private world: World, private more: More) { this.roads = [...more.roads]; if (!world.many) world.point = (line, s) => { const r = this.roads[line]; if (!r) return [0, 0]; const q = spotOn(r, s); return [q.x, q.y]; }; }
   /** Follows the world. tell: hears of every new line, also of those somebody else has asked about before. */
-  sync(tell?: (line: number, r: Road) => void): void { const { s, L0 } = this.world; for (; this.known < s.lines.length; this.known++) this.enter(L0 + this.known, s.lines[this.known].pts); if (tell) for (; this.told < this.known; this.told++) { const r = this.roads[L0 + this.told]; if (r) tell(L0 + this.told, r); } }
+  sync(tell?: (line: number, r: Road) => void): void {
+    const { s, L0 } = this.world, add = (k: number) => { if (this.enter(L0 + k, s.lines[k].pts)) this.fresh.push(L0 + k); else this.late.push(k); }; if (this.late.length) for (const k of this.late.splice(0)) add(k); while (this.known < s.lines.length) add(this.known++);
+    if (tell) for (const L of this.fresh.splice(0)) tell(L, this.roads[L]!);
+  }
   /** A new line comes onto the map. It starts and ends as high as the ways it leaves and joins. */
   private enter(L: number, pts: Pt[]): Road | null {
     if (pts.length < 2) return (this.roads[L] = null); const E = this.world.s.edges, mine = E.filter((e) => e.line === L), a = mine.find((e) => e.s0 < 1e-6)?.a ?? -1, b = mine.reduce((m, e) => (e.s1 > m.s1 ? e : m), mine[0])?.b ?? -1, high = (v: number): number => { for (const e of E) { const r = e.line === L ? null : this.roads[e.line]; if (r && (e.a === v || e.b === v)) return spotOn(r, e.a === v ? e.s0 : e.s1).h; } return NaN; };

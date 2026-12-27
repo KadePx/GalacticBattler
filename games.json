@@ -272,6 +272,19 @@
       "desc": "A land in cut paper in the year 1800. Dig a well, lay the first road, set up works, and bring the land as far as its first engine works.",
       "tags": ["Draft", "One player", "Saves on this device"],
       "changefreq": "monthly"
+    },
+    {
+      "slug": "groundwork/world",
+      "entry": "groundworkworld",
+      "src": ["src/groundwork"],
+      "name": "Groundwork, together",
+      "section": "worlds",
+      "status": "draft",
+      "thumb": "/thumbs/groundwork.jpg",
+      "short": "One land for everybody, and it goes on while you are away.",
+      "desc": "One land in cut paper, built up by everybody together. Dig a well, lay a road, send your crews to help somebody else, and see what has become of it tomorrow.",
+      "tags": ["Draft", "Everybody together", "Goes on while you are away"],
+      "changefreq": "monthly"
     }
   ]
 }

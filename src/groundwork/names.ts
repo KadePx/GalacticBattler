@@ -6,11 +6,13 @@ import { rooms } from './ui';
 import type { View } from './view';
 
 export class Names {
-  private far = false; private p = new THREE.Vector3(); private tags: { el: HTMLElement; x: number; y: number; z: number; size: number; half: number; shown: string }[];
+  private far = false; private p = new THREE.Vector3(); private tags: { t: Town; el: HTMLElement; x: number; y: number; z: number; size: number; half: number; shown: string }[];
   constructor(private box: HTMLElement, towns: Town[], names: string[]) { this.tags = towns.map((t, i) => this.tag(t, names[i] ?? '')).filter((t) => t.el.textContent).sort((a, b) => b.size - a.size); }
-  private tag(t: Town, text: string): (typeof this.tags)[number] { const el = document.createElement('span'); el.textContent = text; this.box.append(el); return { el, x: wx(t.cx), y: Math.max(0, ground(t.cx, t.cy)), z: wz(t.cy), size: t.blocks.length, half: 0, shown: '' }; }
+  private tag(t: Town, text: string): (typeof this.tags)[number] { const el = document.createElement('span'); el.textContent = text; this.box.append(el); return { t, el, x: wx(t.cx), y: Math.max(0, ground(t.cx, t.cy)), z: wz(t.cy), size: t.blocks.length, half: 0, shown: '' }; }
   /** One more village, founded while one plays. */
   add(t: Town, text: string): void { const q = this.tag(t, text); q.size = 0; q.half = q.el.offsetWidth / 2 + 5; this.tags.push(q); }
+  /** People have found another name for a village. */
+  rename(t: Town, text: string): void { const q = this.tags.find((x) => x.t === t); if (!q || q.el.textContent === text) return; q.el.textContent = text; q.half = q.el.offsetWidth / 2 + 5; }
   /** The letters may have changed width: the font has come, or the window has grown. */
   measure(): void { for (const t of this.tags) t.half = t.el.offsetWidth / 2 + 5; }
   /** also: more things to keep clear of, as left, top, right and bottom. */

@@ -10,7 +10,7 @@ import type { View } from '../view';
 export interface Trace { pts: Pt[]; c: string; shut?: boolean; tint?: string; wide?: number }
 /** A sign on a post. rank: where two have no room the higher one stays; from 100 on it always does. folds: before it
     goes for want of room it makes itself small. act: what happens when it is pressed. */
-export interface Sign { id: string; x: number; y: number; html: string; cls?: string; rank: number; folds?: boolean; act?: () => void; label?: string }
+export interface Sign { id: string; x: number; y: number; html: string; cls?: string; rank: number; folds?: boolean; act?: () => void; label?: string; /** How high over the land it hangs. */ up?: number }
 interface Post { el: HTMLElement; s: Sign; p: [number, number, number]; w: number; h: number; /** Its size when it is folded. */ sw: number; sh: number; on: boolean; wee: boolean; /** How far its board has slid along, to stay inside the window. */ dx: number }
 interface Line { t: Trace; p: Float32Array; el: SVGPathElement[] }
 
@@ -44,7 +44,7 @@ export class Marks {
     }
   }
   /** Moves a sign along that somebody is dragging. */
-  move(id: string, x: number, y: number): void { const q = this.posts.get(id); if (!q) return; q.s = { ...q.s, x, y }; q.p = [wx(x), Math.max(0, ground(x, y)), wz(y)]; this.stale = true; }
+  move(id: string, x: number, y: number, up?: number): void { const q = this.posts.get(id); if (!q || (up !== undefined && Math.abs(q.s.x - x) + Math.abs(q.s.y - y) < 0.01 && Math.abs((q.s.up ?? 0) - up) < 0.03)) return; q.s = { ...q.s, x, y, ...(up === undefined ? {} : { up }) }; q.p = [wx(x), Math.max(0, ground(x, y)), wz(y)]; this.stale = true; }
   /** Where a point of the map is on the screen, or null if it lies behind the eye. */
   at(v: View, x: number, y: number, up = 0): Pt | null { return this.put(v, wx(x), Math.max(0, ground(x, y)) * v.vy + up, wz(y)); }
   private put(v: View, X: number, Y: number, Z: number): Pt | null { const e = this.m.elements, w = e[3] * X + e[7] * Y + e[11] * Z + e[15]; return w < 0.05 ? null : [((e[0] * X + e[4] * Y + e[8] * Z + e[12]) / w / 2 + 0.5) * v.w, (0.5 - (e[1] * X + e[5] * Y + e[9] * Z + e[13]) / w / 2) * v.h]; }
@@ -55,7 +55,7 @@ export class Marks {
       let d = '', x0 = -1e9, y0 = -1e9, pen = false; const n = p.length / 3; for (let i = 0; i < n; i++) { const q = this.put(v, p[i * 3], p[i * 3 + 1] * v.vy, p[i * 3 + 2]); if (!q || Math.abs(q[0]) > 9000 || Math.abs(q[1]) > 9000) { pen = false; continue; } if (pen && i < n - 1 && !t.shut && Math.abs(q[0] - x0) + Math.abs(q[1] - y0) < 3) continue; [x0, y0] = q; d += `${pen ? 'L' : 'M'}${x0.toFixed(1)} ${y0.toFixed(1)}`; pen = true; } if (t.shut && d) d += 'z'; for (const q of el) q.setAttribute('d', d);
     }
     this.boxes.length = 0; if (this.full) this.boxes.push(this.full); for (const q of [...this.posts.values()].sort((a, b) => b.s.rank - a.s.rank)) {
-      const o = this.put(v, q.p[0], q.p[1] * v.vy, q.p[2]); let on = !!o && o[0] > 8 && o[0] < v.w - 8 && o[1] > 10 && o[1] < v.h + 60, wee = false, dx = 0;
+      const o = this.put(v, q.p[0], q.p[1] * v.vy + (q.s.up ?? 0), q.p[2]); let on = !!o && o[0] > 8 && o[0] < v.w - 8 && o[1] > 10 && o[1] < v.h + 60, wee = false, dx = 0;
       if (o && on) { const fit = (w: number, h: number): boolean => {
         let lo = 6, hi = v.w - 6; for (const [l, t, r, b] of this.wall) { if (r - l > v.w * 0.7 || o[1] - 12 < t || o[1] - h > b) continue; const e = t < 3 ? lean(o[1] - h, b) : 0; if (l < 3) lo = Math.max(lo, r + 5 + e); else if (r > v.w - 3) hi = Math.min(hi, l - 5 - e); else if (o[1] > t + 8 && o[0] > l && o[0] < r) return false; } if ((lo > 6 && o[0] < lo) || (hi < v.w - 6 && o[0] > hi)) return false;
         const most = Math.max(0, w / 2 - 9); dx = Math.round(Math.max(-most, Math.min(most, Math.max(0, lo + w / 2 - o[0]) - Math.max(0, o[0] + w / 2 - hi)))); const b = [o[0] + dx - w / 2, o[1] - h, o[0] + dx + w / 2, o[1] - 12]; if (q.s.rank < 100 && this.boxes.some((c) => b[0] < c[2] - 3 && b[2] > c[0] + 3 && b[1] < c[3] - 3 && b[3] > c[1] + 3)) return false; this.boxes.push(b); return true; }; on = fit(q.w, q.h) || (!!q.s.folds && (wee = fit(q.sw, q.sh))); if (on) { q.el.style.transform = `translate(${o[0].toFixed(1)}px,${o[1].toFixed(1)}px)`; if (dx !== q.dx) { q.dx = dx; q.el.style.setProperty('--dx', `${dx}px`); } } }

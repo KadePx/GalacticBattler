@@ -28,7 +28,8 @@ import { type Job, opts, plan, type World } from './world';
 /** Walls and roof of works, by what they belong to; the sheets of the kit have the same colours. */
 const DRESS: Record<string, [wall: string, roof: string]> = { sawmill: ['#f4dfc2', '#3f7d7c'], brickworks: ['#fbf3e4', '#c9443c'], forge: ['#e8dcc6', '#4a3f5e'], smithy: ['#fbf3e4', '#4a3f5e'], grainmill: ['#fff4e0', '#e9b949'], saltery: ['#dfe9e4', '#39708a'], stockyard: ['#f0c7a4', '#b63d45'], woolmill: ['#fbf3e4', '#8a4a6b'], powdermill: ['#f7e6b8', '#d9533f'], tarkiln: ['#f4dfc2', '#39505e'], storehouse: ['#f7e6b8', '#c9443c'], engineworks: ['#c65f48', '#3c3350'] };
 /** next: the next thing on its town's list. stand: blocks that are there; mine: those with works on them. later: what comes to a founded village, and when. */
-export interface Village { n: number; t: Town; y: number; next: number; stand: Set<number>; mine: Set<number>; later: { at: number; b: number; things: Thing[] }[]; well: boolean; port: number; jetty: Stood | null; moor: Stood[]; quay: boolean }
+export interface Village { n: number; t: Town; y: number; next: number; stand: Set<number>; mine: Set<number>; later: { at: number; b: number; things: Thing[] }[]; port: number; jetty: Stood | null; moor: Stood[]; /** What it has by the water and on its square; null where there was no copy left to show it. */ has: Partial<Record<Own, Stood | null>> }
+type Own = 'well' | 'quay' | 'pier';
 /** Things that come together while a farm or pit is laid out. */
 interface Item { things: Thing[]; fields: number[]; fell: [x: number, y: number, r: number][] }
 interface Level { items: Item[]; shown: number; stood: Stood[]; base: number; quads: Pt[][]; smoke: number[]; lamp: number; done: boolean }
@@ -37,7 +38,7 @@ interface House { m: string; x: number; y: number; th: number; n: number; gy: nu
 
 export class Stage {
   /** The clock of what appears: one unit is twenty seconds. It stands still while nothing comes or goes. */
-  now = 1; private until = 1.2; private first = true; private round = 0; private trees = false; private houses = false;
+  now = 1; /** How much of the present minute is over. The rules of the shared world look once a minute; until then what crews do glides from what it was to what it is. */ part = 1; private steps = new Map<number, [was: number, now: number]>(); private until = 1.2; private first = true; private round = 0; private trees = false; private houses = false;
   readonly villages: (Village | null)[] = []; readonly places: Places; readonly ways: Courses; readonly lines: Lines; readonly wild: Wild; readonly flock: Flock;
   /** Where the crews of every job are. */
   readonly fronts = new Map<number, Front>(); /** A village has been founded: it wants a name. */ named: (n: number, t: Town) => void = () => {};
@@ -60,6 +61,8 @@ export class Stage {
       this.spot[q] = () => [-99, -99]; return () => {};
     });
   }
+  /** Hours of work that have gone into a job, as far as one can see. */
+  private did(j: Job): number { if (!this.world.many) return j.did; const q = this.steps.get(j.id); if (!q) { this.steps.set(j.id, [j.did, j.did]); return j.did; } if (q[1] !== j.did) { q[0] = q[1]; q[1] = j.did; } return q[0] + (q[1] - q[0]) * this.part; }
   /** When something that comes now is there, and when something that goes now is gone. */
   private at(later = 0): number { if (this.first) return 0; const t = this.now + 0.06 + later; this.until = Math.max(this.until, t + 0.02); return t; }
   private gone(): number { if (this.first) return -9; this.until = Math.max(this.until, this.now + 0.08); return this.now; }
@@ -85,7 +88,7 @@ export class Stage {
   // ---------- villages ----------
   /** A village comes onto the map: one of the land's own at the start, or one that has just been founded. */
   private enter(n: number): Village {
-    const t = this.more.lots.towns[n]!, v: Village = (this.villages[n] = { n, t, y: -1, next: 0, stand: new Set(), mine: new Set(), later: [], well: false, port: 0, jetty: null, moor: [], quay: false }); if (t.k >= 0 && t.k < this.ready.life.towns.length && this.ready.life.towns[t.k] === t) return v;
+    const t = this.more.lots.towns[n]!, v: Village = (this.villages[n] = { n, t, y: -1, next: 0, stand: new Set(), mine: new Set(), later: [], port: 0, jetty: null, moor: [], has: {} }); if (t.k >= 0 && t.k < this.ready.life.towns.length && this.ready.life.towns[t.k] === t) return v;
     if (this.numbers >= TOWNS) { t.k = TOWNS - 1; return v; } const { U } = this.pic, r = rng(n * 17 + 3), st = STYLE[t.kind], o = this.ready.blocks, k = (t.k = this.numbers++); setTown(U, k, t, 5); U.uTC.value[k].set(0, 0);
     t.blocks.forEach((b, i) => { o[k * 256 + (b.j + 8) * 16 + b.i + 8] = !i ? 1 : i < 3 ? 2 : 3 + Math.round(b.t * 200); }); this.ship('uBl', o, 256, 1, [0, k, 256, k + 1]); this.ship('uAux', this.ready.paving, W * 2, 4, pave(this.ready.paving, t, true));
     // the square, two rows of cottages, and what comes later
@@ -108,12 +111,13 @@ export class Stage {
       t.blocks.forEach((b, i) => { if ((i < 3 || b.t <= y) && !v.stand.has(i)) this.street(v, i); });
     }
     // water, and the harbour
-    const { own } = this.more.clocks, S = this.ready.shapes, mine = (m: 'well' | 'quay' | 'pier') => (t.k < this.more.clocks.towns.length ? own[m][t.k] : -1), wake = (m: 'well' | 'quay' | 'pier', make: () => Thing): Stood | null => { const i = mine(m); if (i < 0) return this.flock.add(make(), this.at()); S.houses[m].b[i * 4 + 2] = this.at(); this.changed(); return { m, i }; };
-    if (s.well[n] && !v.well) { v.well = true; const [x, y2] = this.wellAt(v); wake('well', () => ({ m: 'well', x, y: y2, th: facing(t, t.blocks[0].i * BW, t.blocks[0].j * BD + 0.46), s: 1, w: '#e6dccb', r: STYLE[t.kind].r[0], o: 0.3 })); this.changed(); }
+    const { own } = this.more.clocks, S = this.ready.shapes, mine = (m: Own) => (t.k < this.more.clocks.towns.length ? own[m][t.k] : -1), wake = (m: Own, make: () => Thing) => { const i = mine(m); if (i < 0) v.has[m] = this.flock.add(make(), this.at()); else { const { b } = S.houses[m]; b[i * 4 + 2] = this.at(); b[i * 4 + 3] = NEVER; v.has[m] = { m, i }; } this.changed(); };
+    const rest = (m: Own) => { const q = v.has[m]; if (q === undefined) return; delete v.has[m]; if (q && mine(m) >= 0) S.houses[m].b[q.i * 4 + 3] = this.gone(); else if (q) this.flock.off(q, this.gone()); this.changed(); }; // somebody has taken it back
+    if (!s.well[n]) rest('well'); else if (v.has.well === undefined) { const [x, y2] = this.wellAt(v); wake('well', () => ({ m: 'well', x, y: y2, th: facing(t, t.blocks[0].i * BW, t.blocks[0].j * BD + 0.46), s: 1, w: '#e6dccb', r: STYLE[t.kind].r[0], o: 0.3 })); }
     const { bay } = t; if (!bay || !this.world.b.places[n].coast) return; const c = Math.cos(bay.a), q = Math.sin(bay.a), job = s.jobs.find((j) => j.what === 'harbour' && j.n === n), port = s.port[n];
     if (port === 1 && !v.jetty) { v.jetty = this.flock.add({ m: 'jetty', x: bay.x + c * 0.6, y: bay.y + q * 0.6, th: -bay.a, s: 1, gy: 0.2, o: 0.2 }, this.at()); this.changed(); }
-    if ((port > 1 || (job && job.did > job.h * 0.3)) && !v.quay) { v.quay = true; wake('quay', () => ({ m: 'quay', x: bay.x, y: bay.y, th: -bay.a, s: 1, gy: bay.h ?? topY(1), o: 0.02 })); }
-    if (port > 1 && v.port < 2) { if (v.jetty) { this.flock.off(v.jetty, this.gone()); v.jetty = null; } wake('pier', () => ({ m: 'pier', x: bay.x + c * 1.5, y: bay.y + q * 1.5, th: -bay.a, s: 1, gy: 0.2, o: 0.02 })); this.changed(); } v.port = port;
+    if (port < 2 && !(job && job.did > job.h * 0.3)) rest('quay'); else if (v.has.quay === undefined) wake('quay', () => ({ m: 'quay', x: bay.x, y: bay.y, th: -bay.a, s: 1, gy: bay.h ?? topY(1), o: 0.02 }));
+    if (port < 2) rest('pier'); else if (v.port < 2) { if (v.jetty) { this.flock.off(v.jetty, this.gone()); v.jetty = null; } wake('pier', () => ({ m: 'pier', x: bay.x + c * 1.5, y: bay.y + q * 1.5, th: -bay.a, s: 1, gy: 0.2, o: 0.02 })); } v.port = port;
   }
   /** Where a village has its well. */
   wellAt(v: Village): Pt { const { t } = v, i = t.k < this.more.clocks.towns.length ? this.more.clocks.own.well[t.k] : -1, { a } = this.ready.shapes.houses.well; return i >= 0 ? [a[i * 4] + W / 2 - 0.5, a[i * 4 + 2] + H / 2 - 0.5] : toMap(t, t.blocks[0].i * BW, t.blocks[0].j * BD + 0.46); }
@@ -139,7 +143,7 @@ export class Stage {
     const { s } = this.world, now = this.round; const see = (m: string, q: { n: number; x: number; y: number; th: number }, share: number, job: Job | null, on: number) => {
       if (!PLAN[m]) return; const key = `${m} ${q.n} ${q.x.toFixed(2)} ${q.y.toFixed(2)}`; let h = this.built.get(key); if (!h) { this.built.set(key, (h = { m, x: q.x, y: q.y, th: q.th, n: q.n, gy: topY(sheet(...this.middle(m, q))), body: null, frame: [], goods: [], smoke: [], lamp: -1, done: false, seen: 0 })); this.ground(h); } h.seen = now; this.show(h, share, job, on);
     };
-    for (const q of s.shops) see(q.w, q, 1, null, q.util); for (const q of s.stands) see(modelOf(q), q, 1, null, 1); for (const j of s.jobs) if (j.what === 'works' || j.what === 'store' || j.what === 'big') see(modelOf(j), j, clamp(j.did / j.h, 0, 0.995), j, 0);
+    for (const q of s.shops) see(q.w, q, 1, null, q.util); for (const q of s.stands) see(modelOf(q), q, 1, null, 1); for (const j of s.jobs) if (j.what === 'works' || j.what === 'store' || j.what === 'big') see(modelOf(j), j, clamp(this.did(j) / j.h, 0, 0.995), j, 0);
     for (const [k, h] of this.built) if (h.seen !== now) { this.built.delete(k); const t = this.gone(); for (const q of [h.body, ...h.frame, ...h.goods]) if (q) this.flock.off(q, t); for (const i of h.smoke) this.flock.clear(i); if (h.lamp >= 0) this.flock.dark(h.lamp, this.now); const v = this.villages[h.n], b = v ? this.places.block(v.t, ...this.middle(h.m, h)) : -1; if (v && b >= 0 && v.mine.has(b)) this.release(v, b); this.changed(); }
   }
   /** The middle of the ground a building covers. */
@@ -192,19 +196,19 @@ export class Stage {
   /** The part of a job that goes into its track, which is laid first. */
   private onWay(j: Job): number { if (j.what === 'road') return 1; if (!j.edges.length) return 0; return Math.max(0, 1 - plan(j.what === 'found' ? 'village' : GOODS[this.world.b.sites[j.i].good].raw === 'dug' ? 'pit' : 'field').h / j.h); }
   /** How far the rest of it has come. */
-  private late(j: Job): number { const way = this.onWay(j); return clamp((j.did / j.h - way) / (1 - way || 1), 0, 0.999); }
+  private late(j: Job): number { const way = this.onWay(j); return clamp((this.did(j) / j.h - way) / (1 - way || 1), 0, 0.999); }
 
   // ---------- crews ----------
   /** Where everybody is at work, and the camps they live in meanwhile. */
   private work(): void {
     const { s } = this.world, seen = new Set<number>(), stand = (x: number, y: number, h = topY(Math.max(0, sheet(x, y)))): Front => ({ x, y, h, tx: 0, ty: 0 });
     for (const j of s.jobs) {
-      seen.add(j.id); const v = this.villages[j.n], way = this.onWay(j), done = j.did / j.h, laid = done >= way - 1e-6; let f: Front | null = j.edges.length ? this.lines.advance(j, way > 0 ? Math.min(1, done / way) : 1) : null;
+      seen.add(j.id); const v = this.villages[j.n], way = this.onWay(j), done = this.did(j) / j.h, laid = done >= way - 1e-6; let f: Front | null = j.edges.length ? this.lines.advance(j, way > 0 ? Math.min(1, done / way) : 1) : null;
       if (j.what === 'site' && laid) { const p = this.more.lots.plots[j.i]; f = stand(p.gate[0], p.gate[1]); this.camp(j, p.gate); } else if (j.what === 'found') { const t = this.more.lots.towns[j.i]!; if (laid) { f = stand(t.cx, t.cy); this.camp(j, [t.cx + 0.9, t.cy + 0.5]); } }
       else if (j.what === 'works' || j.what === 'store' || j.what === 'big') { const m = modelOf(j), [w, d, ox, oz] = PLAN[m] ?? [1, 1, 0, 0], [x, y] = spotOf(j, ox - w * 0.2, oz + d / 2 + 0.42); f = stand(x, y); } else if (j.what === 'well' && v) { const [x, y] = this.wellAt(v); f = stand(x + 0.25, y + 0.3); if (!this.camps.has(j.id)) { const q = this.flock.add({ m: 'pegs', x, y, th: 0, s: 0.45, o: 0.1 }, this.at()); this.camps.set(j.id, q ? [q] : []); this.changed(); } } else if (j.what === 'harbour' && v?.t.bay) { const { x, y, a } = v.t.bay; f = stand(x - Math.cos(a) * 0.7, y - Math.sin(a) * 0.7); } else if (j.what === 'invent' && v) f = stand(...toMap(v.t, v.t.blocks[0].i * BW - 0.2, v.t.blocks[0].j * BD + 0.9));
       if (f) this.fronts.set(j.id, f);
     }
-    for (const id of this.fronts.keys()) if (!seen.has(id)) this.fronts.delete(id); for (const [id, l] of this.camps) if (!seen.has(id)) { for (const q of l) this.flock.off(q, this.gone()); this.camps.delete(id); this.changed(); }
+    for (const l of [this.fronts, this.steps]) for (const id of l.keys()) if (!seen.has(id)) l.delete(id); for (const [id, l] of this.camps) if (!seen.has(id)) { for (const q of l) this.flock.off(q, this.gone()); this.camps.delete(id); this.changed(); }
   }
   private camp(j: Job, [x, y]: Pt): void { if (this.camps.has(j.id)) return; const q = this.flock.add({ m: 'tent', x: x + 0.7, y: y + 0.35, th: 0.4, s: 0.9, w: '#e9b949', r: '#d9503f', o: 0.15 }, this.at()); this.camps.set(j.id, q ? [q] : []); this.changed(); }
   /** Whether a point lies on one of the fields a player has laid out. */

@@ -28,3 +28,10 @@ script_name = "hollowlands-colony"
 name = "REGION"
 class_name = "RegionDO"
 script_name = "hollowlands-colony"
+
+# Groundwork: /api/gw/* talks to the shared land's Durable Object in worker "groundwork-world"
+# (workers/groundwork). Deploy that worker before changing this binding.
+[[durable_objects.bindings]]
+name = "GROUND"
+class_name = "GroundDO"
+script_name = "groundwork-world"

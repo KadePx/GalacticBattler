@@ -1,0 +1,23 @@
+# Groundwork: the shared land. One Durable Object keeps it, tells everybody at their pages what happens, and sleeps in between.
+# Deploy with: npx --yes wrangler@4.154.0 deploy -c workers/groundwork/wrangler.toml
+# The site (Pages project "galactic-battler") reaches it through functions/api/gw/[[path]].ts.
+name = "groundwork-world"
+main = "index.ts"
+compatibility_date = "2026-09-01"
+
+[vars]
+GW_LAND = "10" # the land a new world begins on: 10 Harrowmark, 36 Kettlemere, 40 The Narrows. A world that is there keeps its own
+GW_MS_PER_MINUTE = "60000" # a minute of the land is a minute
+TURNSTILE_SITEKEY = "0x4AAAAAAGY5f2gk2Fwpw1Z9" # the public half of the person check; the secret half is the TURNSTILE_SECRET secret
+
+[[durable_objects.bindings]]
+name = "GROUND"
+class_name = "GroundDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GroundDO"]
+
+# Set once each, by the owner:
+#   npx --yes wrangler@4.154.0 secret put GW_ADMIN_KEY -c workers/groundwork/wrangler.toml
+#   npx --yes wrangler@4.154.0 secret put TURNSTILE_SECRET -c workers/groundwork/wrangler.toml

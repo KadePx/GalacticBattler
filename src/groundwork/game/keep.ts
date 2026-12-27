@@ -5,6 +5,8 @@ import { IDS, type State } from './world';
 /** Goes up whenever a saved land from before could not be read any more. */
 const LAYOUT = 2;
 /** seen: what the player has been told already. */
+/** Where somebody looked at the shared land, and what they know already. hour: that of the land when they left. */
+export interface Look { at: Partial<Place>; time: string; seen: string[]; land?: number; hour?: number }
 export interface Kept { v: number; goods: string; s: State; names: string[]; at: Partial<Place>; time: string; seen: string[] }
 
 const key = (land: number): string => `groundwork-play-${land}`;

@@ -3,6 +3,7 @@
 import type { Time } from './gfx/light';
 import { type Land, LANDS } from './lands';
 import { drawn, FIGURES, figure } from './ui-figures';
+import { crew } from './ui-game';
 import { outlines } from './ui-lands';
 import { again, cut, hang, loose, paper, type Pt, type Sheet } from './ui-paper';
 import type { Place, View } from './view';
@@ -51,7 +52,11 @@ export class Ui {
   private places: { at: () => Partial<Place>; el: HTMLElement }[] = []; private here = -1; private bound = -1; private was = [NaN, NaN, NaN]; private turn = NaN; private shown = NaN;
   /** Built before the land is there, so one can still choose another. */
   constructor(private land: Land) {
-    $('#top .play').setAttribute('href', `/groundwork/play/?land=${land.n}`); waiting(land); const nav = $('#lands'), list = document.createElement('div'), which = document.createElement('button'), name = (l: Land) => `${flat(l.n)}<span class="scrap">${l.name}</span>`; which.className = 'which'; which.innerHTML = name(land); which.title = 'Choose another land'; which.setAttribute('aria-expanded', 'false'); which.setAttribute('aria-controls', 'land-list'); list.id = 'land-list';
+    waiting(land); const top = $('#top'), play = $('#top .play'), ways = $('#ways'), way = (href: string, who: string, title: string, text: string, cls = '') => `<a class="scrap${cls}" href="${href}">${who}<span><b>${title}</b><small>${text}</small></span></a>`;
+    ways.innerHTML = way('/groundwork/world/', crew(0), 'Build together', 'One land for everybody. What you build carries your name, and the work goes on while you are away.') + way(`/groundwork/play/?land=${land.n}`, crew(1).replace('0 -4 135', '0 -4 48'), 'Build alone', 'A land of your own, where time runs three hundred times as fast.', ' b');
+    const show = (open: boolean) => { top.classList.toggle('open', open); play.setAttribute('aria-expanded', String(open)); }; play.addEventListener('click', () => show(!top.classList.contains('open'))); paper(ways, (w, h) => hang(w, h, 17, false, true));
+    addEventListener('pointerdown', (e) => { if (!(e.target as Element).closest('#top')) show(false); }, true); addEventListener('keydown', (e) => { if (e.key === 'Escape' && top.classList.contains('open')) { show(false); play.focus(); } }, true);
+    const nav = $('#lands'), list = document.createElement('div'), which = document.createElement('button'), name = (l: Land) => `${flat(l.n)}<span class="scrap">${l.name}</span>`; which.className = 'which'; which.innerHTML = name(land); which.title = 'Choose another land'; which.setAttribute('aria-expanded', 'false'); which.setAttribute('aria-controls', 'land-list'); list.id = 'land-list';
     list.append(...LANDS.map((l) => { const a = document.createElement('a'); a.href = `?land=${l.n}`; a.innerHTML = name(l); if (l === land) a.setAttribute('aria-current', 'page'); a.addEventListener('click', () => { a.href = `?land=${l.n}${this.year ? '' : '&year=1800'}${this.time === 'day' ? '' : `&time=${this.time}`}`; }); return a; })); // the year and the hour come along
     which.addEventListener('click', () => this.unfold(!nav.classList.contains('open'))); nav.append(which, list); nav.hidden = LANDS.length < 2;
     paper($('#top'), (w, h) => hang(w, h, 11, false, w < innerWidth - 4)); if (!nav.hidden) { paper(nav, (w, h) => (innerWidth > 700 ? hang(w, h, 23, true, false) : { under: [] })); paper(list, (w, h) => (which.offsetWidth ? hang(w, h, 29, true, false) : { under: [] })); }

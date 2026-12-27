@@ -7,7 +7,7 @@ import { DOCK, G, GI, IDS, MAKERS, mains, opts, works, type Action, type Edge, t
 export type State = 'none' | 'lacks' | 'busy' | 'full' | 'far' | 'coming' | 'young' | 'slow';
 /** One link of the chain behind a shortage: a good that is missing, and who makes it, or would. */
 export interface Link { good: string; /** The works; empty for what is dug, grown or caught. */ w: string; /** Where, or -1. */ n: number; site: number; state: State; /** The village whose landing is full. */ dock?: number }
-/** Something a player can do about it. gain: how much of a load arrives now and would arrive then. */
+/** Something a player can do about it. gain: how much of a load that leaves a arrives at b now, and would arrive then. */
 export interface Offer { act: Action; q: Quote; gain?: { good: string; a: number; b: number; before: number; after: number } }
 export type Sort = 'water' | 'way' | 'worn' | 'full' | 'good' | 'first' | 'idea' | 'store' | 'harbour' | 'big';
 export interface Want { id: string; sort: Sort; n: number; good: string; weight: number; chain: Link[]; offers: Offer[]; /** Jobs that will help. */ coming: number[]; /** What it is wanted for. */ why: string }

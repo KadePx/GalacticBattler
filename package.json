@@ -32,6 +32,12 @@
     "gw:map": "esbuild src/groundwork/dev/bakeLand.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwbake.mjs --log-level=warning && node node_modules/.cache/gwbake.mjs --check",
     "gw:board": "esbuild src/groundwork/dev/bakeBoard.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwboard.mjs --log-level=warning && node node_modules/.cache/gwboard.mjs",
     "gw:play": "esbuild src/groundwork/dev/playGame.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwplay.mjs --log-level=warning && node node_modules/.cache/gwplay.mjs",
+    "gw:ground": "esbuild src/groundwork/dev/bakeGround.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwground.mjs --log-level=warning && node node_modules/.cache/gwground.mjs",
+    "gw:keeper": "esbuild src/groundwork/dev/keeperTest.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwkeeper.mjs --log-level=warning && node --no-warnings node_modules/.cache/gwkeeper.mjs",
+    "gw:bots": "esbuild src/groundwork/dev/bots.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwbots.mjs --log-level=warning && node --no-warnings node_modules/.cache/gwbots.mjs",
+    "gw:ahead": "esbuild src/groundwork/dev/ahead.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwahead.mjs --log-level=warning && node --no-warnings node_modules/.cache/gwahead.mjs",
+    "gw:admin": "node scripts/gwAdmin.mjs",
+    "gw:many": "esbuild src/groundwork/dev/many.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/gwmany.mjs --log-level=warning && node node_modules/.cache/gwmany.mjs",
     "world:bots": "esbuild src/commonworld/dev/bots.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/bots.mjs --log-level=warning && node node_modules/.cache/bots.mjs",
     "world:seed": "esbuild src/commonworld/dev/seedWorld.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/seedworld.mjs --log-level=warning && node node_modules/.cache/seedworld.mjs"
   },

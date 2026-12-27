@@ -4,6 +4,9 @@ import type { Place } from './view';
 export interface Sight { label: string; /** Not there yet in 1800: whoever goes there goes to 1890 as well. */ late?: boolean; /** Which town to stand at; x and y then count from its middle. */ town?: number; at: Partial<Place>; /** The same on a tall screen, where another view shows it better. */ tall?: Partial<Place> }
 export interface Land { n: number; name: string; /** By the order of the towns in the file. */ towns: string[]; /** How the whole land shows best on a wide and on a tall screen. */ home?: Partial<Place>; tall?: Partial<Place>; sights: Sight[] }
 
+/** The village each land is played from. */
+export const HOME: Record<number, number> = { 10: 3, 36: 2, 40: 3 };
+
 export const LANDS: Land[] = [
   { n: 36, name: 'Kettlemere', // a ring of land round an inner sea
     towns: ['Strandgate', 'Mereside', 'Westerby', 'Bellhaven', 'Otterbank', 'Daybreak', 'Whinmouth', 'Parrot Quay', 'Fernhope', 'Ambermouth', 'Thornwick', 'Barleymoor', 'Winterhythe', 'Kilnford'],

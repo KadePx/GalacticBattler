@@ -1,0 +1,31 @@
+/* What only the shared world has: the sheet on which one writes one's name, the small button that shows who is here,
+   names on balloons, and what people ask of each other. */
+
+/* ---- one's name: a sheet that hangs in from above, with a slot cut into it to write in */
+#join { position: fixed; z-index: 9; top: 0; left: 50%; translate: -50% 0; width: min(540px, calc(100vw - 72px)); animation: drop .5s cubic-bezier(.2, .85, .3, 1.04) backwards; } #join[hidden] { display: none; }
+#join > .in { max-height: none; overflow: visible; padding: calc(30px + var(--t)) 34px 30px; } #join h2 { padding: 0; font-size: 30px; line-height: 1.05; letter-spacing: -.02em; text-wrap: balance; } #join p { margin: 10px 0 0; font-size: 16px; line-height: 1.42; text-wrap: pretty; } #join p.no { font-weight: 650; }
+#join input { display: block; width: calc(100% + 12px); height: 56px; margin: 20px -6px 0; padding: 0 18px; border: 0; border-radius: 0; outline: none; background: #06252e; color: #fff; font: 750 23px/1 'Figtree Variable', system-ui, sans-serif; clip-path: polygon(0 4px, 34% 0, 71% 3px, 100% 1px, calc(100% - 3px) 48%, 100% calc(100% - 2px), 62% 100%, 27% calc(100% - 3px), 2px 100%, 4px 52%); -webkit-user-select: text; user-select: text; touch-action: manipulation; caret-color: var(--lit); }
+#join input:focus { background: #031c24; box-shadow: inset 0 -5px 0 var(--lit); } #join input::selection { background: var(--side); color: #fff; } #join .check { min-height: 66px; margin-top: 16px; } #join .check[hidden] { display: none; } #join .check iframe { touch-action: auto; } #join .acts { display: flex; flex-wrap: wrap; gap: 10px 12px; margin-top: 22px; } #join .acts .do { min-height: 48px; padding: 0 22px 1px; font-size: 16px; }
+.naming :is(#tour, #point, #says) { visibility: hidden; }
+
+/* ---- who is here: one paper person beside the year, and how many there are */
+#pace .folk { display: flex; align-items: center; gap: 5px; height: 44px; padding: 0 9px 0 7px; color: var(--ink); font-size: 17px; font-weight: 750; font-variant-numeric: tabular-nums; } #pace .folk:hover { color: #fff; } #pace .folk .hand { width: 15px; height: 28px; } #pace .folk b { font-weight: inherit; white-space: nowrap; } #pace .folk.lost { color: var(--coral); font-size: 15px; }
+.rows.folk .hand { width: 24px; height: 40px; margin: 0 auto; } #card .rows.folk li { min-height: 52px; }
+
+/* ---- the surveyor shows how to lend a hand: he stands beside the card of the job, and the list makes room for him */
+@media (min-width: 700px) and (max-width: 1479px) and (min-height: 481px) { .tour.helping #wants { display: none; } .tour.helping #tour:not(.hello) { display: grid; left: 0; width: min(560px, calc(100vw - 450px)); padding-top: calc(76px + var(--t)); padding-left: 24px; } }
+@media (max-height: 480px) { .tour.helping #wants { display: none; } .tour.helping #tour:not(.hello) { display: grid; left: 0; right: auto; width: calc(100vw - min(400px, 52vw) + 8px); padding-top: calc(66px + var(--t)); padding-left: calc(14px + var(--l)); } }
+
+/* ---- a name under a balloon hangs from it: no post goes down to the land */
+#signs .fly::before { display: none; } #signs .post.fly { padding-bottom: 5px; } #signs .fly > .scrap { padding: 4px 11px 6px; --paper: var(--mid); --under: #0a2c35; } #signs .fly b { font-size: 14.5px; } #signs .fly:hover > .scrap { --paper: #26717d; } #signs.far .fly > .scrap > b { display: block; }
+
+/* ---- when it cannot go on, nothing is left that one could press for nothing */
+.off :is(#wants, #card, #send, #signs, #says, #tour, #point, #join) { display: none !important; }
+
+/* ---- whose it is, and what somebody would like to take away */
+.panel .made { margin-top: 5px; color: var(--soft); font-size: 14.5px; line-height: 1.35; } .panel .made b { font-weight: 700; color: var(--ink); } .project .made { margin-top: 10px; } .years i { font-style: normal; color: var(--soft); }
+.asked { margin: 0 -10px 20px; padding: 12px 14px 16px; background: #0d3640; clip-path: polygon(0 3px, 38% 0, 100% 4px, calc(100% - 3px) 100%, 55% calc(100% - 3px), 3px 100%); } .asked p { margin: 0; font-size: 15px; line-height: 1.38; } .panel .asked .acts { margin-top: 12px; } .made + .asked { margin-top: 14px; margin-bottom: 4px; } .panel .pull.asks small { color: var(--sun); }
+
+@media (min-width: 2000px) and (min-height: 1100px) { #join > .in { zoom: 1; } #join { width: 660px; } #join h2 { font-size: 37px; } #join p { font-size: 19px; } #join input { height: 66px; font-size: 27px; } #join .acts .do { min-height: 56px; font-size: 19px; } #pace .folk { height: 56px; font-size: 22px; } #pace .folk .hand { width: 19px; height: 35px; } #signs .fly b { font-size: 17px; } }
+@media (max-width: 699px), (max-height: 480px) { #join { width: calc(100vw - 48px); } #join > .in { padding: calc(20px + var(--t)) 20px 22px; } #join h2 { font-size: 25px; } #join p { font-size: 15px; } #join input { height: 50px; margin-top: 14px; font-size: 20px; } #join .acts { margin-top: 16px; } #join .acts .do { flex: 1 1 auto; padding: 0 14px 1px; } #pace .folk { padding: 0 8px 0 6px; } #pace .folk.lost b { font-size: 13px; } .asked { margin-top: 6px; } body:not(.unfolded) #wants .asked { display: none; } }
+@media (prefers-reduced-motion: reduce) { #join { animation: none; } }

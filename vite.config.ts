@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { localApi } from './scripts/localApi';
+import { localGround } from './scripts/localGround';
 import { gameEntries, siteManifest } from './scripts/siteManifest';
 
 // Snapshot PvP: a short hash of the battle code (src/sim). Online ghosts only meet fleets
@@ -25,7 +26,7 @@ const SIM_COMPAT: Record<string, string> = {
 
 // itskade.space hosts several games: each is its own page in the build.
 export default defineConfig({
-  plugins: [localApi(), siteManifest(__dirname)], // localApi is dev only: runs functions/api locally
+  plugins: [localApi(), localGround(), siteManifest(__dirname)], // the local ones are dev only: they run functions/api and the shared land of Groundwork
   define: { __SIM_VERSION__: JSON.stringify(SIM_COMPAT[simHex] ?? simHex) },
   build: {
     chunkSizeWarningLimit: 2000, // Phaser and three.js are big on their own

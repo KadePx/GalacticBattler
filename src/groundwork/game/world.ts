@@ -19,7 +19,7 @@ const wear = (g: number): number => WEAR[GOODS[IDS[g]].w] * (GOODS[IDS[g]].fresh
 export type Kind = 'none' | 'track' | 'road';
 /** One stretch of way between two ends. It lies on a line, from s0 to s1 along it. */
 export interface Edge { a: number; b: number; km: number; hard: number; hills: number; kind: Kind; busy: boolean; /** A road that has been made wider: twice as much fits on it. */ wide?: boolean; line: number; s0: number; s1: number; /** Room for this much more right now, from a to b and from b to a. */ left: number; back: number; /** Loads an hour, lately, the ones that suffer most on the way counting most. */ flow: number; /** What it carried lately in an hour, each way, as a part of its room. */ go: number; come: number }
-export interface Shop { w: string; n: number; /** How much of the time it runs, what it lacks, and how often its store is full. */ util: number; lack: string; full: number; born: number; x: number; y: number; th: number }
+export interface Shop { /** The number of the job that built it. */ id: number; /** Who began that job, in the shared world. */ by?: number; w: string; n: number; /** How much of the time it runs, what it lacks, and how often its store is full. */ util: number; lack: string; full: number; born: number; x: number; y: number; th: number }
 /** Goods on their way. at: the ends it passes, via: the stretches between them (below zero: by sea), leg and f: how far it is. */
 export interface Load { g: number; out: number; amt: number; at: number[]; via: number[]; leg: number; f: number }
 export interface Part { k: string; need: number; got: number }
@@ -28,14 +28,20 @@ export interface Job {
   id: number; what: What; name: string; /** Where its goods go. */ n: number; h: number; did: number; parts: Part[]; first: boolean; born: number; /** At least this many hours, however many crews. */ least: number;
   /** Crews there now, what they make by hand because it is missing, and what it waits for. */ crews: number; hand: string; waits: string;
   /** Which site, works, invention or place it is about. */ i: number; w: string; edges: number[]; to: Kind; wide?: boolean; x: number; y: number; th: number;
+  /** In the shared world: who began it, and whose crews are at it: how many now, and the hours they have put in. */ by?: number; team?: [who: number, now: number, hours: number][];
+  /** The track settlers will lay to their first field or pit, and the numbers its lines will get. */ then?: Step[]; keep?: number[];
 }
 export interface Grow { to: number; got: Parts; did: number }
+/** Something that was built. In the shared world it also says what it was, who began it, who helped most, and which lines a way took. */
+export interface Built { hour: number; name: string; n: number; id?: number; what?: What; i?: number; w?: string; by?: number; help?: number[]; lines?: number[] }
+/** What a job can do right now: how much of its goods is there, what is missing, how much can be done, how fast a crew is, and how many find work. */
+export interface Turn { share: number; lack: string; left: number; kit: number; cold: boolean; fit: number }
 export interface State {
   v: number; land: number; hour: number; home: number; next: number;
   ends: Pt[]; edges: Edge[]; /** Lines the player laid; the land's own come before them. */ lines: { pts: Pt[]; at: number }[];
   stock: number[]; size: number[]; well: number[]; store: number[]; port: number[]; happy: number[]; tarred: number[]; dock: number[]; dockFlow: number[]; grow: (Grow | null)[];
   level: number[]; /** The hour a field or pit last got bigger. */ since: number[]; coming: number[]; door: number[]; pile: number[]; full: number[];
-  shops: Shop[]; jobs: Job[]; loads: Load[]; inv: string[]; fed: Record<string, number>; made: number[]; pace: number[]; wait: number[]; waitAt: number[]; done: number; built: { hour: number; name: string; n: number }[];
+  shops: Shop[]; jobs: Job[]; loads: Load[]; inv: string[]; fed: Record<string, number>; made: number[]; pace: number[]; wait: number[]; waitAt: number[]; done: number; built: Built[];
   /** Buildings that are not works: where they stand. */ stands: { what: What; n: number; x: number; y: number; th: number }[];
 }
 /** An end of a new way: something that is there, or a point on a line where it joins. */
@@ -43,22 +49,29 @@ export type End = { v: number } | { line: number; s: number } | { site: number }
 export type Step = { line: number; s0: number; s1: number } | { a: End; b: End; km: number; hard: number; hills: number; bridges?: number; pts?: Pt[] };
 export type Action =
   | { do: 'well' | 'harbour'; n: number } | { do: 'site'; i: number; steps?: Step[] } | { do: 'works'; w: string; n: number; x?: number; y?: number; th?: number }
-  | { do: 'store' | 'big'; n: number; x?: number; y?: number; th?: number } | { do: 'found'; n: number; /** What the settlers will dig or grow first. */ good?: string; steps?: Step[] } | { do: 'road'; to: 'track' | 'road'; steps: Step[]; n?: number; /** Roads that are there become wider. */ wide?: boolean } | { do: 'invent'; id: string; n: number } | { do: 'first'; id: number };
+  | { do: 'store' | 'big'; n: number; x?: number; y?: number; th?: number } | { do: 'found'; n: number; /** What the settlers will dig or grow first, and the track they will lay to it. */ good?: string; steps?: Step[]; then?: Step[]; /** What it is to be called, in the shared world. */ name?: string } | { do: 'road'; to: 'track' | 'road'; steps: Step[]; n?: number; /** Roads that are there become wider. */ wide?: boolean } | { do: 'invent'; id: string; n: number } | { do: 'first'; id: number };
 /** What something would take. why: the reason it cannot be done now. */
 export interface Quote { what: What; name: string; n: number; h: number; least: number; parts: Parts; most: number; why: string; /** km: what has to be laid. all: how long the whole way is, with what is there. */ km?: number; all?: number }
 export type News = { t: 'done'; job: Job } | { t: 'grown'; n: number; size: number } | { t: 'end' };
 
 /** What may be missing of a good without anybody waiting for it. */
 const CRUMB = 0.12;
+/** What is left of 1 after a slice, for things that fade by a tenth, a twentieth and so on in an hour. Written out, because browsers do not agree on the last digit of a power, and in the shared world everybody has to get the same. */
+const L90 = 0.9895192582062144, L95 = 0.9948838031081763, L96 = 0.9959261213978506, L97 = 0.9969587133618938;
+/** A half to the power of x, made of plain sums for the same reason. */
+const HALF = Array.from({ length: 64 }, () => 1), TERM = [1]; for (let i = 1; i < 64; i++) HALF[i] = HALF[i - 1] / 2; for (let i = 1; i < 18; i++) TERM[i] = (TERM[i - 1] * -0.6931471805599453) / i;
+export function half(x: number): number { const n = Math.floor(x); if (n > 60) return 0; const f = x - n; let s = 0; for (let i = 17; i >= 0; i--) s = s * f + TERM[i]; return s * HALF[n]; }
 export const SLICE = 0.1, OLD = 1e6, SPEED = { track: 36, road: 60, sail: 75 };
 const CRAFT: [string, number][] = [['planks', 0.35], ['stone', 0.4], ['tools', 0.07], ['bricks', 0.12], ['woollens', 0.05], ['saltfish', 0.15], ['tar', 0.02], ['leather', 0.03]];
 const START: [string, number][] = [['planks', 30], ['stone', 30], ['tools', 8], ['saltfish', 12], ['bricks', 10], ['tar', 3]];
 /** Crews a place sends out, by its size. */
-const POOL = [0, 0.3, 0.6, 1, 2];
+export const POOL = [0, 0.3, 0.6, 1, 2];
 export const ROMAN = SIZES.map((s) => s.name), DOCK = [0, 24, WAYS.sail.room];
 
 export class World {
   readonly b: Board; s: State; readonly P: number;
+  /** Whether other people build here too: see commons.ts. */
+  readonly many: boolean = false;
   /** The board's own lines come first; the player's start here. */
   readonly L0: number;
   /** Distance in halvings of what sets out, hours on the way, and the stretch one arrives by; from every place to every end. */
@@ -67,12 +80,14 @@ export class World {
   reach: Float64Array; lead: Float64Array; from: Int32Array;
   /** Who makes what where, and what is on its way. */
   makes: Uint8Array; onWay: Float64Array;
-  news: News[] = []; stale = true; /** Hours that have passed since the last slice: what moves is drawn that much further on. */ rest = 0; private turn = 0;
+  news: News[] = []; stale = true; /** Hours that have passed since the last slice: what moves is drawn that much further on. */ rest = 0; protected turn = 0;
 
   constructor(b: Board, saved?: State, home = 0) {
     this.b = b; const P = (this.P = b.places.length), n = P * G; this.L0 = 1 + Math.max(0, ...b.old.map((o) => o.line)); this.reach = new Float64Array(n); this.lead = new Float64Array(n); this.from = new Int32Array(n).fill(-1); this.makes = new Uint8Array(n); this.onWay = new Float64Array(n);
-    this.s = saved ?? World.fresh(b, home); for (const l of this.s.loads) this.onWay[l.at[l.at.length - 1] * G + l.g] += l.amt; this.refresh(); this.chart(); this.look();
+    this.s = saved ?? World.fresh(b, home); for (const q of this.s.shops) q.id ??= this.s.next++; this.count(); this.refresh(); this.chart(); this.look();
   }
+  /** Adds up what is on its way to whom. */
+  protected count(): void { this.onWay.fill(0); for (const l of this.s.loads) this.onWay[l.at[l.at.length - 1] * G + l.g] += l.amt; }
   static fresh(b: Board, home: number): State {
     const P = b.places.length, S = b.sites.length, zero = (n: number) => Array.from({ length: n }, () => 0), stock = zero(P * G); b.places.forEach((p, n) => { if (p.town >= 0) for (const [g, q] of START) stock[n * G + GI[g]] = q; });
     return { v: 1, land: b.land, hour: 0, home, next: 1, ends: [...b.places.map((p): Pt => [p.x, p.y]), ...b.cross.map((c): Pt => [c.x, c.y])], edges: b.old.map((o) => ({ ...o, kind: 'track' as Kind, busy: false, left: 0, back: 0, flow: 0, go: 0, come: 0 })), lines: [],
@@ -103,7 +118,7 @@ export class World {
   boost(g: string): number { let m = this.has('fourfield') && ['grain', 'wool', 'cattle'].includes(g) ? 1.5 : 1; for (const b of BOOSTS) if (b.gain && b.age === 1 && b.on.includes(g) && this.s.hour - (this.s.fed[b.id] ?? -99) < 30) m += b.gain; return m; }
   someone(g: number): boolean { for (let n = 0; n < this.P; n++) if (this.makes[n * G + g]) return true; return false; }
   /** How much of a load arrives after a way of d halvings. */
-  share(d: number, g: number): number { return LEAST + (1 - LEAST) * 2 ** (-d * wear(g)); }
+  share(d: number, g: number): number { return LEAST + (1 - LEAST) * half(d * wear(g)); }
   /** How much of a load of g sent from a place arrives at an end; 0 where there is no way. */
   arrives(n: number, v: number, g: number): number { const d = this.D[n * this.V + v]; return d > 90 ? 0 : this.share(d, g); }
   /** How much fits on a stretch, in loads an hour each way. */
@@ -111,11 +126,13 @@ export class World {
   length(e: Pick<Edge, 'km' | 'hard'>, kind: 'track' | 'road'): number { return (e.km * Math.sqrt(e.hard)) / WAYS[kind].half; }
 
   // ---------- ways ----------
+  /** How well the ships of a place are tarred, from 0 to 1. */
+  protected slick(n: number): number { return this.s.tarred[n]; }
   /** The nearest way from every place to everywhere. */
   chart(): void {
     const { s, P, b } = this, V = (this.V = s.ends.length), n = P * V; if (this.D.length !== n) { this.D = new Float64Array(n); this.T = new Float64Array(n); this.VIA = new Int32Array(n); } this.stale = false; const { D, T, VIA } = this, adj: [to: number, d: number, t: number, id: number][][] = s.ends.map(() => []);
     s.edges.forEach((e, i) => { if (e.kind === 'none') return; const d = this.length(e, e.kind), t = (e.km * Math.sqrt(e.hard)) / SPEED[e.kind]; adj[e.a].push([e.b, d, t, i]); adj[e.b].push([e.a, d, t, i]); });
-    b.sea.forEach((l, i) => { if (!s.port[l.a] || !s.port[l.b]) return; const d = l.km / (WAYS.sail.half * (1 + 0.4 * Math.min(s.tarred[l.a], s.tarred[l.b]))) + 0.05, t = l.km / SPEED.sail + 0.15; adj[l.a].push([l.b, d, t, -1 - i]); adj[l.b].push([l.a, d, t, -1 - i]); });
+    b.sea.forEach((l, i) => { if (!s.port[l.a] || !s.port[l.b]) return; const d = l.km / (WAYS.sail.half * (1 + 0.4 * Math.min(this.slick(l.a), this.slick(l.b)))) + 0.05, t = l.km / SPEED.sail + 0.15; adj[l.a].push([l.b, d, t, -1 - i]); adj[l.b].push([l.a, d, t, -1 - i]); });
     D.fill(99); T.fill(99); VIA.fill(OLD); const done = new Uint8Array(V); for (let a = 0; a < P; a++) { if (!s.size[a]) continue; done.fill(0); const o = a * V; D[o + a] = T[o + a] = 0; for (;;) { let c = -1, m = 98; for (let i = 0; i < V; i++) if (!done[i] && D[o + i] < m) { m = D[o + i]; c = i; } if (c < 0) break; done[c] = 1; for (const [to, d, t, id] of adj[c]) if (m + d < D[o + to] - 1e-9) { D[o + to] = m + d; T[o + to] = T[o + c] + t; VIA[o + to] = id; } } }
   }
   /** The way from a place to an end: the ends it passes and the stretches between. */
@@ -138,25 +155,25 @@ export class World {
     const { s } = this; s.hour = Math.round((s.hour + dt) * 1e4) / 1e4; if (this.stale) { this.refresh(); this.chart(); this.look(); }
     this.rooms(dt); this.dig(dt); this.make(dt); this.carry(dt); if (++this.turn % 5 === 0) { this.look(); this.handOut(); } this.live(dt); this.build(dt);
   }
-  private rooms(dt: number): void {
-    const { s } = this, k = 0.96 ** dt; for (const e of s.edges) { if (e.kind === 'none') continue; const r = this.room(e); e.left = Math.min(r, e.left + r * dt); e.back = Math.min(r, e.back + r * dt); e.flow *= k; e.go *= k; e.come *= k; } for (let n = 0; n < this.P; n++) { const r = DOCK[s.port[n]]; s.dock[n] = Math.min(r, s.dock[n] + r * dt); s.dockFlow[n] *= k; }
-    for (let g = 0; g < G; g++) { s.wait[g] *= 0.97 ** dt; s.pace[g] *= 0.9 ** dt; }
+  protected rooms(dt: number): void {
+    const { s } = this, k = L96; for (const e of s.edges) { if (e.kind === 'none') continue; const r = this.room(e); e.left = Math.min(r, e.left + r * dt); e.back = Math.min(r, e.back + r * dt); e.flow *= k; e.go *= k; e.come *= k; } for (let n = 0; n < this.P; n++) { const r = DOCK[s.port[n]]; s.dock[n] = Math.min(r, s.dock[n] + r * dt); s.dockFlow[n] *= k; }
+    for (let g = 0; g < G; g++) { s.wait[g] *= L97; s.pace[g] *= L90; }
   }
   private yield(g: number, q: number): void { this.s.made[g] += q; this.s.pace[g] += q * 0.1; }
   /** Old crafts of the villages, then fields, pits and boats: what they give goes to their village by cart. */
-  private dig(dt: number): void {
+  protected dig(dt: number): void {
     const { s, b } = this; b.places.forEach((p, n) => { if (p.town < 0) return; for (const [g, q] of CRAFT) { const k = n * G + GI[g]; if (s.stock[k] < 40) s.stock[k] += (g === 'tar' && p.kind === 'cold' ? 0.05 : q) * dt; } });
-    const out: [wait: number, site: number][] = []; b.sites.forEach((q, i) => { if (!s.level[i]) return; const g = GI[q.good], n = q.node, k = n * G + g, r = this.rate(i) * s.level[i], top = (50 + 14 * r) * (s.store[n] ? 1.6 : 1), m = 0.96 ** dt; s.full[i] *= m; if (s.stock[k] + this.onWay[k] + s.pile[i] > top) s.full[i] += 1 - m; else { const a = r * this.boost(q.good) * dt; s.pile[i] += a; this.yield(g, a); } if (s.pile[i] >= Math.min(4, r * 0.6)) out.push([s.pile[i] / r, i]); });
+    const out: [wait: number, site: number][] = []; b.sites.forEach((q, i) => { if (!s.level[i]) return; const g = GI[q.good], n = q.node, k = n * G + g, r = this.rate(i) * s.level[i], top = (50 + 14 * r) * (s.store[n] ? 1.6 : 1), m = L96; s.full[i] *= m; if (s.stock[k] + this.onWay[k] + s.pile[i] > top) s.full[i] += 1 - m; else { const a = r * this.boost(q.good) * dt; s.pile[i] += a; this.yield(g, a); } if (s.pile[i] >= Math.min(4, r * 0.6)) out.push([s.pile[i] / r, i]); });
     // where a road is full, whoever has waited longest goes first, and a third of it stays free for what comes from further off
     for (const [, i] of out.sort((x, y) => y[0] - x[0])) { const q = b.sites[i], w = this.path(q.node, s.door[i]), g = GI[q.good]; if (w) s.pile[i] -= this.send([...w.at].reverse(), [...w.via].reverse(), g, s.pile[i], this.arrives(q.node, s.door[i], g), 0.33); }
     // powder in quarries and mines, tar on ships
     for (const x of BOOSTS) if (x.age === 1 && x.id === 'blasted') { let ask = 0, had = 0; const g = GI.powder; b.sites.forEach((q, i) => { if (!s.level[i] || !x.on.includes(q.good)) return; const a = s.level[i] * GOODS[q.good].rate! * x.per * dt, t = Math.min(a, s.stock[q.node * G + g]); if (!this.someone(g)) return; s.stock[q.node * G + g] -= t; ask += a; had += t; }); if (ask && had > ask * 0.5) s.fed[x.id] = s.hour; }
-    for (let n = 0; n < this.P; n++) { if (!s.port[n] || !s.size[n]) continue; const a = this.tar(n) * dt, k = n * G + GI.tar, t = Math.min(a, s.stock[k]), v = s.tarred[n], m = 0.95 ** dt; s.stock[k] -= t; s.tarred[n] = v * m + ((1 - m) * t) / a; if (Math.round(v * 4) !== Math.round(s.tarred[n] * 4)) this.stale = true; }
+    for (let n = 0; n < this.P; n++) { if (!s.port[n] || !s.size[n]) continue; const a = this.tar(n) * dt, k = n * G + GI.tar, t = Math.min(a, s.stock[k]), v = s.tarred[n], m = L95; s.stock[k] -= t; s.tarred[n] = v * m + ((1 - m) * t) / a; if (Math.round(v * 4) !== Math.round(s.tarred[n] * 4)) this.stale = true; }
   }
   private tar(n: number): number { return Math.max(0.02, this.s.dockFlow[n] * 0.03); }
-  private make(dt: number): void {
+  protected make(dt: number): void {
     const { s } = this; for (const q of s.shops) {
-      const w = works(q.w), kin = s.shops.filter((o) => o.n === q.n && works(o.w).fam === w.fam).length - 1, full = RATE * (1 + 0.1 * Math.min(3, kin)) * dt, o = q.n * G, m = 0.95 ** dt, main = mains(w), top = s.store[q.n] ? 1.6 : 1;
+      const w = works(q.w), kin = s.shops.filter((o) => o.n === q.n && works(o.w).fam === w.fam).length - 1, full = RATE * (1 + 0.1 * Math.min(3, kin)) * dt, o = q.n * G, m = L95, main = mains(w), top = s.store[q.n] ? 1.6 : 1;
       if (main.every((k) => s.stock[o + GI[k]] > (50 + 12 * w.out[k] * RATE) * top) && !(w.by ?? []).some((k) => k in GI && s.stock[o + GI[k]] < 6)) { q.util = q.util * m + 1 - m; q.full = q.full * m + 1 - m; q.lack = ''; continue; } q.full *= m;
       let c = full, lack = ''; for (const k in w.in) { let h = 0; for (const g of opts(k)) h += s.stock[o + GI[g]] / (k === FIRE && g === 'timber' ? 2 : 1); if (h / w.in[k] < c) { c = Math.max(0, h / w.in[k]); lack = k; } } if (lack || q.util > 0.9) q.lack = lack; q.util = q.util * m + ((1 - m) * c) / full; if (c <= 0) continue;
       for (const k in w.in) { let left = c * w.in[k]; for (const g of opts(k)) { const u = k === FIRE && g === 'timber' ? 2 : 1, t = Math.min(left, s.stock[o + GI[g]] / u); s.stock[o + GI[g]] -= t * u; left -= t; if (left < 1e-9) break; } } for (const k in w.out) if (k in GI) { const a = c * w.out[k]; s.stock[o + GI[k]] = Math.min(600, s.stock[o + GI[k]] + a); this.yield(GI[k], a); }
@@ -164,7 +181,7 @@ export class World {
   }
   /** Hours one stretch takes. */
   hoursOn(e: number): number { if (e < 0) return this.b.sea[-1 - e].km / SPEED.sail + 0.15; const q = this.s.edges[e]; return (q.km * Math.sqrt(q.hard)) / SPEED[q.kind === 'road' ? 'road' : 'track']; }
-  private carry(dt: number): void {
+  protected carry(dt: number): void {
     const { s } = this; let gone = false; for (const l of s.loads) { let t = dt; while (t > 0 && l.leg < l.via.length) { const T = Math.max(0.02, this.hoursOn(l.via[l.leg])), left = (1 - l.f) * T; if (t < left) { l.f += t / T; t = 0; } else { t -= left; l.leg++; l.f = 0; } } if (l.leg >= l.via.length) { const k = l.at[l.at.length - 1] * G + l.g; s.stock[k] += l.amt; this.onWay[k] = Math.max(0, this.onWay[k] - l.amt); l.amt = -1; gone = true; } } if (gone) s.loads = s.loads.filter((l) => l.amt >= 0);
   }
 
@@ -177,7 +194,7 @@ export class World {
   /** The kind that is best for one part of a job or works. */
   best(n: number, k: string): string { let b = '', v = -1; for (const c of opts(k)) { const r = this.reach[n * G + GI[c]] / (k === FIRE && c === 'timber' ? 1.6 : 1); if (r > v) { v = r; b = c; } } return b; }
   /** Who wants how much where, in eight ranks: living, making what is missed, making more, all other making, building, comforts, growing, extras. Then goods set out, from the nearest who has them; where a road is full, what is needed most goes first. */
-  private handOut(): void {
+  protected handOut(): void {
     this.feel(); const { s, P, V } = this, R = Array.from({ length: 8 }, () => new Float64Array(P * G)), lead = (k: number) => Math.min(8, this.reach[k] ? this.lead[k] : 0);
     for (let n = 0; n < P; n++) { if (!s.size[n]) continue; for (const q of this.needsOf(n)) { const l = this.pick(n, q); for (const g of l) { const k = n * G + GI[g]; R[q.basic ? 0 : 5][k] += (this.eats(q, n) * (6 + lead(k))) / l.length; } } const u = s.grow[n]; if (u) { const p = GROWTH[u.to - 2].parts; for (const k in p) R[6][n * G + GI[k]] += p[k] - (u.got[k] ?? 0); } if (s.port[n]) R[7][n * G + GI.tar] += this.tar(n) * 8; }
     if (this.someone(GI.powder)) this.b.sites.forEach((q, i) => { if (s.level[i] && BOOSTS[0].on.includes(q.good)) R[7][q.node * G + GI.powder] += s.level[i] * GOODS[q.good].rate! * BOOSTS[0].per * 6; });
@@ -199,7 +216,7 @@ export class World {
   quick(j: Job): boolean { return j.what === 'site' || j.what === 'works' || j.what === 'found' || j.what === 'well' || j.what === 'store'; }
   /** How badly each good is missed: by those who wait for it, and by works that stand still without it while somebody waits for what they make. */
   private press = new Float64Array(G);
-  private feel(): void { const { s, press } = this; press.set(s.wait); for (let t = 0; t < 3; t++) for (const q of s.shops) { if (!q.lack || q.util > 0.7) continue; const g = GI[this.best(q.n, q.lack) || opts(q.lack)[0]]; for (const k in works(q.w).out) if (k in GI) press[g] = Math.max(press[g], press[GI[k]] * (1 - q.util)); } }
+  protected feel(): void { const { s, press } = this; press.set(s.wait); for (let t = 0; t < 3; t++) for (const q of s.shops) { if (!q.lack || q.util > 0.7) continue; const g = GI[this.best(q.n, q.lack) || opts(q.lack)[0]]; for (const k in works(q.w).out) if (k in GI) press[g] = Math.max(press[g], press[GI[k]] * (1 - q.util)); } }
   /** Whether a job will make what is missed most. */
   private relief(j: Job): boolean { const { press } = this; return j.what === 'site' ? press[GI[this.b.sites[j.i].good]] > 0.5 : j.what === 'works' ? Object.keys(works(j.w).out).some((k) => k in GI && press[GI[k]] > 0.5) : j.what === 'found' && press[GI[j.w]] > 0.5; }
   /** The jobs in the order in which they are served: what the player put first, what ends a shortage, what makes more of something, the rest. */
@@ -213,8 +230,8 @@ export class World {
     const { s } = this, z = s.size[n], u = GROWTH[z - 1]; if (!z || z > 2) return null; const road = s.port[n] > 1 || this.joined(n);
     return { to: z + 1, parts: u.parts, hours: u.hours, first: z === 1 ? [{ name: 'Clean water', ok: !!s.well[n] }, { name: this.b.places[n].coast ? 'A road or a harbour' : 'A road', ok: road }] : [{ name: 'A storehouse', ok: !!s.store[n] }, { name: 'Contented people', ok: s.happy[n] > 0.7 }] };
   }
-  private live(dt: number): void {
-    const { s } = this, m = 0.95 ** dt; for (let n = 0; n < this.P; n++) {
+  protected live(dt: number): void {
+    const { s } = this, m = L95; for (let n = 0; n < this.P; n++) {
       const z = s.size[n]; if (!z) continue; let worst = 1; for (const q of this.needsOf(n)) { const k = q.kinds ? q.kinds[z - 1] : 1, l = this.pick(n, q), a = this.eats(q, n) * dt; let got = 0; for (const g of l) { const t = Math.min(a / l.length, s.stock[n * G + GI[g]]); s.stock[n * G + GI[g]] -= t; got += t / a; } const v = l.length < k ? got * (0.4 + (0.6 * l.length) / k) : got; worst = Math.min(worst, v); if (v < 0.7) { const g = GI[l[0] ?? q.any.find((c) => c in GI)!]; s.wait[g] += (q.basic ? 0.02 : 0.006) * z * dt; if (s.waitAt[g] < 0 || q.basic) s.waitAt[g] = n; } }
       if (z > 1) worst *= Math.max(0.3, 1 - SMOKE.each * Math.max(0, this.smoke(n) - SMOKE.fine)); s.happy[n] = s.happy[n] * m + (1 - m) * worst;
       const u = s.grow[n], g = this.growth(n); if (!g) continue; if (!u) { if (g.first.every((f) => f.ok)) s.grow[n] = { to: g.to, got: {}, did: 0 }; continue; }
@@ -228,33 +245,47 @@ export class World {
   most(h: number): number { return Math.max(2, Math.ceil(h / 5)); }
   /** Which part a job waits for, and how much of the work the goods there allow. Nobody waits for the last crumbs, because no cart sets out for them. */
   ready(j: Job): [share: number, lack: string] { let a = 1, lack = ''; for (const p of j.parts) { const q = p.got < p.need - CRUMB ? p.got / p.need : 1; if (q < a) { a = q; lack = p.k; } } return [a, lack]; }
-  private build(dt: number): void {
+  protected build(dt: number): void {
     const { s } = this; let have = this.crews(); const cap = Math.max(2, Math.round(have * 0.6)), list = this.queue(), idle: Job[] = [];
-    for (const j of list) {
-      for (const p of j.parts) for (const c of opts(p.k)) { const k = j.n * G + GI[c], t = Math.min(p.need - p.got, s.stock[k]); if (t > 0) { s.stock[k] -= t; p.got += t; } }
-      const [share, lack] = this.ready(j), age = s.hour - j.born, cold = this.b.places[j.n].kind === 'cold', k = j.n * G + GI.woollens, kit = cold && s.stock[k] < 0.05 ? 0.5 : 1; j.waits = share < 0.999 ? lack : ''; j.hand = '';
-      let left = j.h * share - j.did; if (j.least) left = Math.min(left, (j.h * Math.min(1, (age + dt) / j.least)) - j.did); const c = left > 1e-6 && have ? Math.min(have, this.most(j.h), j.what === 'big' && list.length > 1 ? cap : 99, Math.ceil(left / (dt * kit) - 1e-6)) : 0;
-      if (age > 0.25) { j.did += Math.min(Math.max(0, left), c * dt * kit); if (cold && kit === 1) s.stock[k] -= Math.min(s.stock[k], c * dt * 0.04); } j.crews = c; have -= c; if (lack && j.did >= j.h * share - 0.02) { idle.push(j); for (const p of j.parts) { const g = GI[this.best(j.n, p.k) || opts(p.k)[0]]; if (p.k !== lack && p.got + this.onWay[j.n * G + g] >= p.need - CRUMB) continue; s.wait[g] += (p.k === lack ? 0.06 : 0.035) * (j.what === 'big' ? 2 : 1) * dt; s.waitAt[g] = j.n; } }
-    }
-    // a crew that waits makes what it can by hand, so nothing ever gets stuck for good
-    for (const j of idle) { if (have <= 0) break; for (const p of [...j.parts].sort((x, y) => x.got / x.need - y.got / y.need)) { const v = BYHAND[p.k]; if (!v || p.got >= p.need - CRUMB || have <= 0) continue; const c = Math.min(have, 2); p.got = Math.min(p.need, p.got + v * c * dt); have -= c; j.crews += c; j.hand ||= p.k; } }
-    for (const j of list) if (j.did >= j.h - 0.01 && this.ready(j)[0] >= 0.999 && s.hour - j.born >= j.least) { s.jobs.splice(s.jobs.indexOf(j), 1); this.finish(j); }
+    for (const j of list) { const q = this.ask(j, dt), c = Math.min(have, this.most(j.h), j.what === 'big' && list.length > 1 ? cap : 99, q.fit); if (s.hour - j.born > 0.25) this.work(j, q, c, dt); j.crews = c; have -= c; if (this.stuck(j, q, dt)) idle.push(j); }
+    for (const j of idle) { if (have <= 0) break; const c = this.byHand(j, have, dt); have -= c; j.crews += c; }
+    this.over(list);
   }
-  private finish(j: Job): void {
+  /** A job takes what it needs out of the store of its village. */
+  protected ask(j: Job, dt: number): Turn {
+    const { s } = this; for (const p of j.parts) for (const c of opts(p.k)) { const k = j.n * G + GI[c], t = Math.min(p.need - p.got, s.stock[k]); if (t > 0) { s.stock[k] -= t; p.got += t; } }
+    const [share, lack] = this.ready(j), age = s.hour - j.born, cold = this.b.places[j.n].kind === 'cold', kit = cold && s.stock[j.n * G + GI.woollens] < 0.05 ? 0.5 : 1; j.waits = share < 0.999 ? lack : ''; j.hand = '';
+    let left = j.h * share - j.did; if (j.least) left = Math.min(left, (j.h * Math.min(1, (age + dt) / j.least)) - j.did); return { share, lack, left, kit, cold, fit: left > 1e-6 ? Math.ceil(left / (dt * kit) - 1e-6) : 0 };
+  }
+  /** So many crews are at it for a while. In the cold they wear out woollens. */
+  protected work(j: Job, q: Turn, crews: number, dt: number): void { j.did += Math.min(Math.max(0, q.left), crews * dt * q.kit); if (q.cold && q.kit === 1) { const { stock } = this.s, k = j.n * G + GI.woollens; stock[k] -= Math.min(stock[k], crews * dt * 0.04); } }
+  /** Whether nothing more can be done before goods come. Everybody who makes them hears of it. */
+  protected stuck(j: Job, q: Turn, dt: number): boolean {
+    const { s } = this; if (!q.lack || j.did < j.h * q.share - 0.02) return false; for (const p of j.parts) { const g = GI[this.best(j.n, p.k) || opts(p.k)[0]]; if (p.k !== q.lack && p.got + this.onWay[j.n * G + g] >= p.need - CRUMB) continue; s.wait[g] += (p.k === q.lack ? 0.06 : 0.035) * (j.what === 'big' ? 2 : 1) * dt; s.waitAt[g] = j.n; } return true;
+  }
+  /** A crew that waits makes what it can by hand, so nothing ever gets stuck for good. Gives how many of them do. */
+  protected byHand(j: Job, have: number, dt: number): number { let used = 0; for (const p of [...j.parts].sort((x, y) => x.got / x.need - y.got / y.need)) { const v = BYHAND[p.k]; if (!v || p.got >= p.need - CRUMB || have <= 0) continue; const c = Math.min(have, 2); p.got = Math.min(p.need, p.got + v * c * dt); have -= c; used += c; j.hand ||= p.k; } return used; }
+  /** Whatever is done leaves the list. */
+  protected over(list: Job[]): void { const { s } = this; for (const j of list) if (j.did >= j.h - 0.01 && this.ready(j)[0] >= 0.999 && s.hour - j.born >= j.least) { s.jobs.splice(s.jobs.indexOf(j), 1); this.finish(j); } }
+  /** Settlers open their first field or pit. */
+  protected move(_j: Job, site: number): void { this.chart(); this.act({ do: 'site', i: site, steps: this.firstSteps?.(site) }); }
+  /** What will be remembered of a job. */
+  protected plaque(j: Job): Built { return { hour: this.s.hour, name: j.name, n: j.what === 'found' ? j.i : j.n }; }
+  protected finish(j: Job): void {
     const { s, b } = this; j.crews = 0; j.did = j.h; for (const e of j.edges) { const q = s.edges[e]; if (j.wide) q.wide = true; else if (j.to === 'road' || q.kind === 'none') q.kind = j.to; q.busy = false; }
     if (j.what === 'well') s.well[j.n] = 1; else if (j.what === 'store') s.store[j.n] = 1; else if (j.what === 'harbour') s.port[j.n] = 2; else if (j.what === 'invent') s.inv.push(j.w);
-    else if (j.what === 'site') { s.coming[j.i]--; s.level[j.i]++; s.since[j.i] = s.hour; } else if (j.what === 'works') s.shops.push({ w: j.w, n: j.n, util: 0.6, lack: '', full: 0, born: s.hour, x: j.x, y: j.y, th: j.th });
-    else if (j.what === 'found') { s.size[j.i] = 1; if (b.places[j.i].coast) s.port[j.i] = 1; this.stale = true; const i = b.sites.findIndex((q) => q.node === j.i && q.good === j.w); if (i >= 0) { this.chart(); this.act({ do: 'site', i, steps: this.firstSteps?.(i) }); } } else if (j.what === 'big') { s.done = s.hour; this.news.push({ t: 'end' }); }
+    else if (j.what === 'site') { s.coming[j.i]--; s.level[j.i]++; s.since[j.i] = s.hour; } else if (j.what === 'works') s.shops.push({ id: j.id, w: j.w, n: j.n, util: 0.6, lack: '', full: 0, born: s.hour, x: j.x, y: j.y, th: j.th });
+    else if (j.what === 'found') { s.size[j.i] = 1; if (b.places[j.i].coast) s.port[j.i] = 1; this.stale = true; const i = b.sites.findIndex((q) => q.node === j.i && q.good === j.w); if (i >= 0) this.move(j, i); } else if (j.what === 'big') { s.done = s.hour; this.news.push({ t: 'end' }); }
     const eased = j.what === 'works' ? Object.keys(works(j.w).out) : j.what === 'site' ? [b.sites[j.i].good] : []; for (const g of eased) if (g in GI) s.wait[GI[g]] = 0; if (j.what === 'road' || j.what === 'harbour') for (let g = 0; g < G; g++) s.wait[g] *= 0.5;
     if (j.what === 'store' || j.what === 'big') s.stands.push({ what: j.what, n: j.n, x: j.x, y: j.y, th: j.th });
-    s.built.push({ hour: s.hour, name: j.name, n: j.what === 'found' ? j.i : j.n }); this.stale = true; this.refresh(); this.news.push({ t: 'done', job: j });
+    s.built.push(this.plaque(j)); this.stale = true; this.refresh(); this.news.push({ t: 'done', job: j });
   }
 
   // ---------- moves ----------
   /** The stretch of a line at s. */
-  private on(line: number, s: number): number { return this.s.edges.findIndex((e) => e.line === line && s >= e.s0 - 1e-4 && s <= e.s1 + 1e-4); }
+  protected on(line: number, s: number): number { return this.s.edges.findIndex((e) => e.line === line && s >= e.s0 - 1e-4 && s <= e.s1 + 1e-4); }
   /** Makes an end where a way joins a line, by cutting the stretch there in two. */
-  private cut(line: number, s: number): number {
+  protected cut(line: number, s: number): number {
     const S = this.s, i = this.on(line, s), e = S.edges[i]; if (s - e.s0 < 0.6) return e.a; if (e.s1 - s < 0.6) return e.b; const f = (s - e.s0) / (e.s1 - e.s0), v = S.ends.length, a = S.ends[e.a], z = S.ends[e.b]; S.ends.push(this.point?.(line, s) ?? [a[0] + (z[0] - a[0]) * f, a[1] + (z[1] - a[1]) * f]);
     const k = S.edges.length; S.edges.push({ ...e, a: v, s0: s, km: e.km * (1 - f) }); for (const l of S.loads) for (let n = l.via.length - 1; n >= 0; n--) if (l.via[n] === i) { const back = l.at[n] === e.b; l.via.splice(n, 1, ...(back ? [k, i] : [i, k])); l.at.splice(n + 1, 0, v); if (l.leg > n) l.leg++; else if (l.leg === n) { const g = back ? 1 - f : f; if (l.f < g) l.f /= g; else { l.leg++; l.f = (l.f - g) / (1 - g); } } }
     e.b = v; e.s1 = s; e.km *= f; for (const j of S.jobs) if (j.edges.includes(i)) j.edges.push(k); this.stale = true; return v;
@@ -264,9 +295,11 @@ export class World {
   /** Where a point of a line lies on the map; the page knows, a test player need not. */
   point?: (line: number, s: number) => Pt;
   private end(e: End): number { const S = this.s; if ('v' in e) return e.v; if ('site' in e) { const q = this.b.sites[e.site]; if (S.door[e.site] < 0) { S.door[e.site] = S.ends.length; S.ends.push([q.x, q.y]); } return S.door[e.site]; } if ('line' in e) return this.cut(e.line, e.s); S.ends.push([e.x, e.y]); return S.ends.length - 1; }
+  /** Numbers of lines that were kept free for a way that is laid later. */
+  protected kept: number[] = [];
   /** Puts a way on the board, not yet built. Gives its stretches that have to be worked on. */
-  private lay(steps: Step[], to: Kind, wide = false): number[] {
-    const S = this.s, out: number[] = []; for (const q of steps) if (!('line' in q)) { const line = this.L0 + S.lines.length, a = this.end(q.a), b = this.end(q.b); S.lines.push({ pts: q.pts ?? [], at: S.hour }); let L = 0; const p = q.pts ?? []; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); out.push(S.edges.length); S.edges.push({ a, b, km: q.km, hard: q.hard, hills: q.hills, kind: 'none', busy: true, line, s0: 0, s1: L || q.km, left: 0, back: 0, flow: 0, go: 0, come: 0 }); }
+  protected lay(steps: Step[], to: Kind, wide = false): number[] {
+    const S = this.s, out: number[] = []; for (const q of steps) if (!('line' in q)) { const k = this.kept.shift() ?? S.lines.length, line = this.L0 + k, a = this.end(q.a), b = this.end(q.b); S.lines[k] = { pts: q.pts ?? [], at: S.hour }; let L = 0; const p = q.pts ?? []; for (let i = 1; i < p.length; i++) { const x = p[i][0] - p[i - 1][0], y = p[i][1] - p[i - 1][1]; L += Math.sqrt(x * x + y * y); } out.push(S.edges.length); S.edges.push({ a, b, km: q.km, hard: q.hard, hills: q.hills, kind: 'none', busy: true, line, s0: 0, s1: L || q.km, left: 0, back: 0, flow: 0, go: 0, come: 0 }); }
     if (to === 'road') for (const q of steps) if ('line' in q) { const a = Math.min(q.s0, q.s1), b = Math.max(q.s0, q.s1); this.cut(q.line, a); this.cut(q.line, b); S.edges.forEach((e, i) => { if (e.line === q.line && e.s0 >= a - 0.7 && e.s1 <= b + 0.7 && this.poor(e, wide)) { e.busy = true; out.push(i); } }); } this.stale = true; return out;
   }
   /** Whether a stretch has yet to become a road, or a wide one. */
@@ -298,9 +331,10 @@ export class World {
   nearestWay(n: number): Step[] | null { const { s, b } = this; let w = -1, c = 1e9; b.ways.forEach((q, i) => { const m = q.a === n ? q.b : q.b === n ? q.a : -1; if (m >= 0 && s.size[m] && q.km * q.hard < c) { c = q.km * q.hard; w = i; } }); if (w >= 0) { const q = b.ways[w], m = q.a === n ? q.b : q.a; return [{ a: { v: m }, b: { v: n }, km: q.km, hard: q.hard, hills: q.hills }]; } return null; }
   /** The nearest village with boats, for places nobody can walk to. */
   landing(n: number): number { const { s, b } = this; let m = -1, d = 1e9; if (b.places[n].coast) for (const l of b.sea) { const o = l.a === n ? l.b : l.b === n ? l.a : -1; if (o >= 0 && s.port[o] && s.size[o] && l.km < d) { d = l.km; m = o; } } return m; }
+  protected number(): number { return this.s.next++; }
   act(a: Action): Job | null {
     const q = this.quote(a); if (q.why) return null; if (a.do === 'first') { this.first(a.id); return this.s.jobs.find((j) => j.id === a.id) ?? null; } const { s, b } = this, spot = (n: number): [number, number] => ('x' in a && a.x !== undefined ? [a.x, a.y!] : [b.places[n].x, b.places[n].y]), [x, y] = a.do === 'site' ? [b.sites[a.i].x, b.sites[a.i].y] : a.do === 'found' ? [b.places[a.n].x, b.places[a.n].y] : spot(q.n);
-    const j: Job = { id: s.next++, what: q.what, name: q.name, n: q.n, h: q.h, did: 0, parts: Object.entries(q.parts).map(([k, need]) => ({ k, need, got: 0 })), first: false, born: s.hour, least: q.least, crews: 0, hand: '', waits: '', i: a.do === 'site' ? a.i : a.do === 'found' ? a.n : -1, w: a.do === 'works' ? a.w : a.do === 'invent' ? a.id : a.do === 'found' ? (a.good ?? '') : '', edges: [], to: a.do === 'road' ? a.to : 'track', ...(a.do === 'road' && a.wide ? { wide: true } : {}), x, y, th: 'th' in a ? (a.th ?? 0) : 0 };
+    const j: Job = { id: this.number(), what: q.what, name: q.name, n: q.n, h: q.h, did: 0, parts: Object.entries(q.parts).map(([k, need]) => ({ k, need, got: 0 })), first: false, born: s.hour, least: q.least, crews: 0, hand: '', waits: '', i: a.do === 'site' ? a.i : a.do === 'found' ? a.n : -1, w: a.do === 'works' ? a.w : a.do === 'invent' ? a.id : a.do === 'found' ? (a.good ?? '') : '', edges: [], to: a.do === 'road' ? a.to : 'track', ...(a.do === 'road' && a.wide ? { wide: true } : {}), x, y, th: 'th' in a ? (a.th ?? 0) : 0 };
     if (a.do === 'site') this.clear(q.n, 1); else if (a.do === 'works') this.clear(q.n, works(a.w).hands);
     if (a.do === 'site') { if (s.door[a.i] < 0) j.edges = this.lay(a.steps ?? [{ a: { v: b.sites[a.i].node }, b: { site: a.i }, km: b.sites[a.i].far, hard: 1.1, hills: 0 }], 'track'); s.coming[a.i]++; } else if (a.do === 'found') j.edges = this.lay(a.steps ?? this.nearestWay(a.n) ?? [], 'track'); else if (a.do === 'road') j.edges = this.lay(a.steps, a.to, a.wide);
     s.jobs.push(j); return j;

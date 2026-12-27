@@ -1,7 +1,7 @@
 // A test player who only follows the wanted list: npm run gw:play -- 10 [home=3 every=0.8 hours=600 pick=first|dice seed=1 log=1]
 // It shows that the list alone leads through the first age, how long that takes, and what the land waits for. Ways and
 // buildings go where the page would put them; with map=0 the test is quicker and knows only distances.
-import { LANDS } from '../lands';
+import { HOME, LANDS } from '../lands';
 import { rng } from '../paper';
 import { Courses } from '../game/course';
 import { Finder } from '../game/find';
@@ -14,9 +14,9 @@ import { G, GI, IDS, World, type Action } from '../game/world';
 import { each, node as proc } from './node';
 import { ready } from './ready';
 
-const args = proc.argv.slice(2), opt = Object.fromEntries(args.filter((a) => a.includes('=')).map((a) => a.split('='))), HOMES: Record<number, number> = { 10: 3, 36: 2, 40: 3 };
+const args = proc.argv.slice(2), opt = Object.fromEntries(args.filter((a) => a.includes('=')).map((a) => a.split('=')));
 function play(land: number): string {
-  const { more } = ready(land), b = more.board, names = LANDS.find((l) => l.n === land)?.towns ?? [], home = +(opt.home ?? HOMES[land] ?? 0), every = +(opt.every ?? 0.8), hours = +(opt.hours ?? 600), dice = opt.pick === 'dice', R = rng(+(opt.seed ?? 1) * 7 + 3), w = new World(b, undefined, home), mind = new Mind(w), log: string[] = [], t0 = performance.now(); setWater(more.water);
+  const { more } = ready(land), b = more.board, names = LANDS.find((l) => l.n === land)?.towns ?? [], home = +(opt.home ?? HOME[land] ?? 0), every = +(opt.every ?? 0.8), hours = +(opt.hours ?? 600), dice = opt.pick === 'dice', R = rng(+(opt.seed ?? 1) * 7 + 3), w = new World(b, undefined, home), mind = new Mind(w), log: string[] = [], t0 = performance.now(); setWater(more.water);
   const ways = opt.map === '0' ? null : new Courses(w, more), moves = ways && new Moves(w, new Places(more, w, (n) => streets(w, n)), ways, new Finder(w, more, ways));
   const name = (n: number) => (n < 0 ? '?' : n < b.places.length ? names[b.places[n].town] ?? `new${n}` : `x${n}`), say = (s: string) => log.push(`${w.s.hour.toFixed(1).padStart(6)} (${(w.s.hour * 0.2).toFixed(0).padStart(2)} min) ${s}`), short: Record<string, number> = {}; let dry = 0, acts = 0, idle = 0, all = 0, none = 0, next = 0, think = 0;
   const tell = (a: Action): string => (a.do === 'road' ? `road ${a.steps.map((q) => ('line' in q ? `${Math.round(Math.abs(q.s1 - q.s0))} km` : `new ${q.km} km`)).join('+')}` : a.do === 'site' ? `${b.sites[a.i].good} at ${name(b.sites[a.i].node)} (${w.s.level[a.i] + 1})` : a.do === 'works' ? `${a.w} at ${name(a.n)}` : a.do === 'invent' ? `invent ${a.id}` : a.do === 'first' ? `first: ${w.s.jobs.find((j) => j.id === a.id)?.name}` : `${a.do} ${name(a.n)}`), why = (x: Want) => `${x.id}${x.chain.length ? ` [${x.chain.map((c) => `${c.good} ${c.w || 'site'}@${name(c.n)} ${c.state}`).join(' < ')}]` : ''}`;

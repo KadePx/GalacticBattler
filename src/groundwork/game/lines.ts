@@ -32,6 +32,8 @@ export class Lines {
   /** Ways stay easy to see from far away, on every screen. tall: its height in real pixels. */
   size(tall: number): void { const k = Math.max(0.8, tall / 900); this.U.uFar.value = 0.8 * k; this.far.value = 1.35 * k; this.broad.value = 2.1 * k; }
 
+  /** The land has been put in place anew: everything is looked at again. */
+  anew(): void { this.state = []; this.routes.clear(); }
   /** Follows what the world says. */
   sync(): void {
     const { s } = this.world, dirty = new Set<number>(); this.ways.sync((l, r) => this.enter(l, r));

@@ -4,6 +4,8 @@ dist/
 .DS_Store
 Thumbs.db
 .vite/
+.wrangler/
 .cw-admin-key
 .dev.vars
 .hl-admin-key
+.gw-admin-key

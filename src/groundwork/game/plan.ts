@@ -5,8 +5,10 @@ import { hypot } from '../paper';
 import type { Pt } from '../types';
 import type { More } from './early';
 import type { Finder, Goal, Mode } from './find';
+import type { Hands } from './hands';
 import type { Trace } from './marks';
 import type { Moves } from './moves';
+import type { Others } from './others';
 import { modelOf } from './place';
 import { spotOf } from './plots';
 import type { Stage } from './stage';
@@ -17,7 +19,7 @@ import { works, type Action, type Quote, type World } from './world';
 export interface Worked { act: Action; q: Quote; fresh: Pt[][]; old: Pt[][]; bridges: number }
 /** One way of doing it. done: worked out; null where the land has no way or no room for it. */
 export interface Choice { act: Action; mode?: Mode; done?: Worked | null }
-export interface Tools { world: World; mind: Mind; moves: Moves; finder: Finder; stage: Stage; more: More }
+export interface Tools { world: World; mind: Mind; moves: Moves; finder: Finder; stage: Stage; more: More; hands: Hands; /** Everybody else, in the shared world. */ crowd?: Others }
 
 const MODES: Mode[] = ['cheap', 'quick', 'flat'], ring = (x: number, y: number, r: number): Pt[] => Array.from({ length: 30 }, (_, i) => [x + Math.cos(i * 0.2094) * r, y + Math.sin(i * 0.2094) * r]);
 const same = (a: Action, b: Action): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -47,7 +49,7 @@ export class Plan {
     if (!this.done) { const k = this.choices.findIndex((c) => c.done && !c.done.q.why); if (k >= 0) this.i = k; }
   }
   /** What things cost and whether they can be done still changes while one thinks. The ways stay as they are, so nothing jumps about. */
-  look(): boolean { const { world } = this.t; if (world.s.hour - this.stamp < 0.2) return false; this.stamp = world.s.hour; for (const c of this.choices) if (c.done) c.done.q = world.quote(c.done.act); return true; }
+  look(): boolean { const { world } = this.t; if (world.s.hour - this.stamp < (world.many ? 0.01 : 0.2)) return false; this.stamp = world.s.hour; for (const c of this.choices) if (c.done) c.done.q = world.quote(c.done.act); return true; }
   private work(c: Choice): Worked | null {
     const { world, moves, finder } = this.t; if (this.ends) { const r = finder.find(this.ends[0], this.ends[1], c.mode ?? 'cheap', this.to, this.over); if (!r || !r.steps.length) return null; const act: Action = { do: 'road', to: this.to, steps: r.steps, ...(c.act.do === 'road' && c.act.n !== undefined ? { n: c.act.n } : {}) }; return { act, q: world.quote(act), fresh: r.fresh, old: r.old, bridges: r.bridges }; }
     const act = moves.dress(c.act, c.mode ?? 'cheap', this.over); return act && { act, q: world.quote(act), fresh: moves.fresh.map((l) => [...l]), old: moves.old.map((l) => [...l]), bridges: moves.bridges };
