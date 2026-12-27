@@ -123,7 +123,8 @@ export class GroundDO extends DurableObject<Env> {
 }
 
 export default {
-  /** The site hands everything over through functions/api/gw; this is for asking the worker itself. */
+  /** The site hands everything over through functions/api/gw and names the land it means. The worker's own address keeps
+   *  another one for practice: there, things can be tried out where they really run, and nothing is left on everybody's. */
   fetch(req: Request, env: Env): Promise<Response> {
     return env.GROUND.get(env.GROUND.idFromName('land-1')).fetch(req);
   },
