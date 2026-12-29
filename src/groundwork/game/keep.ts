@@ -2,7 +2,7 @@
 import type { Place } from '../view';
 import { IDS, type State } from './world';
 
-/** Goes up whenever a saved land from before could not be read any more. */
+/** Goes up whenever a saved land from before could not be read any more. Goods and sites that have only been added are no reason: see carry.ts. */
 const LAYOUT = 2;
 /** seen: what the player has been told already. */
 /** Where somebody looked at the shared land, and what they know already. hour: that of the land when they left. */
@@ -14,7 +14,7 @@ const key = (land: number): string => `groundwork-play-${land}`;
 const short = (_: string, v: unknown): unknown => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e4) / 1e4 : v);
 
 export function load(land: number, places: number, sites: number): Kept | null {
-  try { const t = localStorage.getItem(key(land)); if (!t) return null; const k = JSON.parse(t) as Kept, { s } = k; return k.v === LAYOUT && k.goods === IDS.join() && s.land === land && s.size.length === places && s.level.length === sites && Number.isFinite(s.hour) ? k : null; } catch { return null; } // a land that cannot be read is a new land
+  try { const t = localStorage.getItem(key(land)); if (!t) return null; const k = JSON.parse(t) as Kept, { s } = k; return k.v === LAYOUT && `${IDS.join()},`.startsWith(`${k.goods},`) && s.land === land && s.size.length === places && s.level.length <= sites && Number.isFinite(s.hour) ? k : null; } catch { return null; } // a land that cannot be read is a new land
 }
 /** Gives false where the browser will not keep it. */
 export function save(land: number, k: Omit<Kept, 'v' | 'goods'>): boolean { try { localStorage.setItem(key(land), JSON.stringify({ v: LAYOUT, goods: IDS.join(), ...k }, short)); return true; } catch { return false; } }

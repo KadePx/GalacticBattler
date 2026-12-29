@@ -21,12 +21,15 @@ export class View {
   used: () => void = () => undefined;
   /** Called when somebody taps the land without dragging it, and when a mouse passes over it. */
   tapped: (x: number, y: number) => void = () => undefined; over: (x: number, y: number) => void = () => undefined;
-  private goal = 0; private far = 1500; private lift = 0; private back = 0; private fresh = true; private flight: Flight | null = null; private pin: Spot | null = null; private glide: Spot = [0, 0]; /** Which keys are down, and what each does. */ private keys = new Map<string, string>(); /** Fingers, or a mouse with a button down. */ private held = new Map<number, Spot>(); private a = new THREE.Vector3(); private judge: () => void = () => undefined;
+  private goal = 0; private far = 1500; private lift = 0; private back = 0; private fresh = true; private flight: Flight | null = null; /** What the view goes along with. */ private lead: (() => Partial<Place> | null) | null = null; private pin: Spot | null = null; private glide: Spot = [0, 0]; /** Which keys are down, and what each does. */ private keys = new Map<string, string>(); /** Fingers, or a mouse with a button down. */ private held = new Map<number, Spot>(); private a = new THREE.Vector3(); private judge: () => void = () => undefined;
 
   constructor(private wide: Partial<Place>, private high: Partial<Place>, w: number, h: number, private calm: boolean) { this.home = { x: 512, y: 418, k: 0, tilt: 0.16, turn: 0 }; this.fit(w, h); this.at = { ...this.home }; this.goal = this.at.k; this.aim(); }
   get flying(): boolean { return !!this.flight; }
+  /** Goes along with something that moves, once it has flown there, until a hand takes hold of the land or it is sent elsewhere. */
+  ride(to: (() => Partial<Place> | null) | null): void { this.lead = to; }
+  get riding(): boolean { return !!this.lead; }
   /** Nothing moves the view, and no hand is on it. */
-  get still(): boolean { return !this.flight && !this.held.size && !this.keys.size && !this.glide[0] && !this.glide[1] && Math.abs(this.goal - this.at.k) < 1e-3; }
+  get still(): boolean { return !this.flight && !this.lead && !this.held.size && !this.keys.size && !this.glide[0] && !this.glide[1] && Math.abs(this.goal - this.at.k) < 1e-3; }
   /** A tall screen: a phone held upright. */
   get tall(): boolean { return this.h > this.w * 1.15; }
   size(w: number, h: number): void { this.fit(w, h); this.aim(); }
@@ -37,10 +40,10 @@ export class View {
   /** How near the view is when the eye is this far away. */
   depth(d: number): number { return clamp(1 - Math.log(Math.max(1, d / this.near)) / Math.log(this.far / this.near), 0, 1); }
   /** A view with all these points in it, in the part of the window that is free: left, top, right, bottom. d: no nearer than this. */
-  frame(pts: Spot[], free: [number, number, number, number], d = 26, tilt = 0): Partial<Place> {
-    const { w, h, at } = this, cs = Math.cos(at.turn), sn = Math.sin(at.turn), tn = 2 * Math.tan((this.cam.fov * Math.PI) / 360), r = pts.map(([x, y]) => x * cs - y * sn), u = pts.map(([x, y]) => x * sn + y * cs), [r0, r1, u0, u1] = [Math.min(...r), Math.max(...r), Math.min(...u), Math.max(...u)], fw = Math.max(80, free[2] - free[0]) * 0.8, fh = Math.max(80, free[3] - free[1]) * 0.74; let k = 0, flat = 1;
+  frame(pts: Spot[], free: [number, number, number, number], d = 26, tilt = 0, turn = this.at.turn): Partial<Place> {
+    const { w, h } = this, cs = Math.cos(turn), sn = Math.sin(turn), tn = 2 * Math.tan((this.cam.fov * Math.PI) / 360), r = pts.map(([x, y]) => x * cs - y * sn), u = pts.map(([x, y]) => x * sn + y * cs), [r0, r1, u0, u1] = [Math.min(...r), Math.max(...r), Math.min(...u), Math.max(...u)], fw = Math.max(80, free[2] - free[0]) * 0.8, fh = Math.max(80, free[3] - free[1]) * 0.74; let k = 0, flat = 1;
     for (let i = 0; i < 3; i++) { flat = Math.cos(lerp(0.62, 1.02, ss(0.1, 0.9, k)) + tilt); k = this.depth(Math.max(d, (((r1 - r0) / fw) * h) / tn, (((u1 - u0) * flat) / fh) * (h / tn))); } // how steeply one looks depends on how near one is, and the other way round
-    const px = (this.near * Math.pow(this.far / this.near, 1 - k) * tn) / h, a = (r0 + r1) / 2 - ((free[0] + free[2]) / 2 - w / 2) * px, b = (u0 + u1) / 2 - (((free[1] + free[3]) / 2 - h / 2) * px) / flat; return { x: a * cs + b * sn, y: b * cs - a * sn, k, tilt };
+    const px = (this.near * Math.pow(this.far / this.near, 1 - k) * tn) / h, a = (r0 + r1) / 2 - ((free[0] + free[2]) / 2 - w / 2) * px, b = (u0 + u1) / 2 - (((free[1] + free[3]) / 2 - h / 2) * px) / flat; return { x: a * cs + b * sn, y: b * cs - a * sn, k, tilt, turn };
   }
   /** Finds out how the whole land shows best on a page of this size. */
   private fit(w: number, h: number): void {
@@ -49,10 +52,10 @@ export class View {
     else Object.assign(home, { x: 512, y: 418, k: 0, tilt: 0.16, turn: 0, ...this.wide });
   }
   /** Goes there at once. */
-  jump(p: Partial<Place>): void { Object.assign(this.at, p); this.goal = this.at.k; this.flight = null; this.glide = [0, 0]; this.fresh = true; this.aim(); }
+  jump(p: Partial<Place>): void { this.lead = null; Object.assign(this.at, p); this.goal = this.at.k; this.flight = null; this.glide = [0, 0]; this.fresh = true; this.aim(); }
   /** Flies there, higher up the longer the way. */
   go(p: Partial<Place>, seconds?: number): void {
-    const a = { ...this.at }, b = { ...a, ...p }; b.turn = a.turn + round(b.turn - a.turn); this.glide = [0, 0]; if (this.calm) { this.jump(b); return; }
+    const a = { ...this.at }, b = { ...a, ...p }; b.turn = a.turn + round(b.turn - a.turn); this.lead = null; this.glide = [0, 0]; if (this.calm) { this.jump(b); return; }
     const way = Math.hypot(b.x - a.x, b.y - a.y) / NEAR, want = 1 - Math.log(Math.max(1, way * 1.1)) / Math.log(this.far / NEAR); this.flight = { a, b, t: 0, s: seconds ?? clamp(1.3 + way * 0.035, 1.4, 3.4), up: clamp(Math.min(a.k, b.k) - want, 0, 0.5) };
   }
 
@@ -81,13 +84,14 @@ export class View {
     if (keys.size) { const x = has('r') - has('l'), y = has('d') - has('u'), s = this.eye * 0.55 * dt, cs = Math.cos(at.turn), sn = Math.sin(at.turn); at.x += (x * cs + y * sn) * s; at.y += (y * cs - x * sn) * s; if (has('in') || has('out')) { this.pin = null; this.goal = clamp(this.goal + (has('in') - has('out')) * dt * 0.45, 0, 1); } at.turn += (has('ql') - has('qr')) * dt * 1.1; at.tilt += (has('td') - has('tu')) * dt * 0.7; }
     if (this.glide[0] || this.glide[1]) { const g = this.glide, f = Math.exp(-dt * 4.2); at.x += g[0] * dt; at.y += g[1] * dt; g[0] *= f; g[1] *= f; if (Math.hypot(g[0], g[1]) < this.eye * 0.004) g[0] = g[1] = 0; }
     const f = this.flight; if (f) { f.t = Math.min(1, f.t + dt / f.s); const e = f.t < 0.5 ? 4 * f.t ** 3 : 1 - (-2 * f.t + 2) ** 3 / 2, m = clamp((e - 0.08) / 0.84, 0, 1); at.k = this.goal = lerp(f.a.k, f.b.k, e) - f.up * Math.sin(Math.PI * e); at.x = lerp(f.a.x, f.b.x, m); at.y = lerp(f.a.y, f.b.y, m); at.turn = lerp(f.a.turn, f.b.turn, e); at.tilt = lerp(f.a.tilt, f.b.tilt, e); if (f.t >= 1) this.flight = null; }
+    const q = f ? null : this.lead?.(); if (q) { const s = slow(5), l = slow(1.6); at.x = lerp(at.x, q.x ?? at.x, s); at.y = lerp(at.y, q.y ?? at.y, s); at.tilt = lerp(at.tilt, q.tilt ?? at.tilt, l); at.turn += round((q.turn ?? at.turn) - at.turn) * l; at.k = this.goal = lerp(at.k, q.k ?? at.k, l); }
     const e = Math.max(0, Yc(Math.max(0, read(F, FW, FH, at.x + MG, at.y + MG)))) * this.vy; this.lift = this.fresh ? e : lerp(this.lift, e, slow(7)); const b = this.hidden(0, SIGHT, 0.06), g = b - this.back; this.back = this.fresh ? b : this.hidden(this.back + clamp(g * slow(g > 0 ? 7 : 2.5), -0.8 * dt, 2.4 * dt), [0.8, 1], 0.025); this.fresh = false; this.aim();
     if (Math.abs(this.goal - at.k) > 1e-4) { const s = this.pin ?? ([this.w / 2, this.h / 2] as Spot); this.hold(s, s, () => { at.k += (this.goal - at.k) * slow(11); }); }
   }
 
   /** Lets mouse, fingers and keys move the view. */
   listen(c: HTMLElement): void {
-    const { at, held } = this, take = () => { this.flight = null; this.glide = [0, 0]; this.used(); }; let turning = false, turned = -1e9, scale = 1, two: { from: [Spot, Spot]; how: '' | 'pinch' | 'tilt' } | null = null, trail: [t: number, x: number, y: number][] = [], tap = { t: -1e9, x: 0, y: 0, moved: 0 };
+    const { at, held } = this, take = () => { this.flight = null; this.lead = null; this.glide = [0, 0]; this.used(); }; let turning = false, turned = -1e9, scale = 1, two: { from: [Spot, Spot]; how: '' | 'pinch' | 'tilt' } | null = null, trail: [t: number, x: number, y: number][] = [], tap = { t: -1e9, x: 0, y: 0, moved: 0 };
     this.judge = () => { // two fingers going up or down side by side tilt the land, anything else pinches and turns it. Asked once a frame, when both have told how far they went
       if (!two || two.how || held.size < 2) return; const { from } = two, [p, q] = [...held.values()], m = [p, q].map((s, i) => [s[0] - from[i][0], s[1] - from[i][1]]), len = m.map((v) => Math.hypot(...v)), far = Math.max(...len), near = Math.min(Math.abs(m[0][1]), Math.abs(m[1][1])), wide = Math.hypot(p[0] - q[0], p[1] - q[1]) - Math.hypot(from[0][0] - from[1][0], from[0][1] - from[1][1]);
       if (far < 9) return; const level = m.every((v, i) => len[i] < 2 || Math.abs(v[1]) > 1.6 * Math.abs(v[0])) && m[0][1] * m[1][1] >= 0 && Math.abs(wide) < far * 0.5; if (level && near < 5 && far < 24) return; two.how = level && near >= 5 ? 'tilt' : 'pinch';

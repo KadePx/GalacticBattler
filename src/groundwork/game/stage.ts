@@ -7,13 +7,15 @@ import type { Picture } from '../gfx/render';
 import { meadow, NEVER } from '../gfx/shapes';
 import { setTown, TOWNS } from '../gfx/uniforms';
 import { pave, paveBlock, type Rect } from '../maps';
-import { BD, BW, clamp, H, hypot, rng, ROUND, toMap, toPlan, topY, W } from '../paper';
+import { BD, BW, clamp, H, hypot, rng, ROUND, spotOn, TILE, toMap, toPlan, topY, W } from '../paper';
 import type { Ready } from '../prepare';
 import { STYLE } from '../style';
 import type { Pt, Town } from '../types';
+import { bed, UNDER } from './bed';
 import { Courses } from './course';
 import type { More } from './early';
 import { Flock, type Stood } from './flock';
+import { platform } from './halts';
 import { TINT } from './icons';
 import { type Front, Lines } from './lines';
 import { CHIMNEYS } from './models';
@@ -26,7 +28,7 @@ import { Wild, within } from './wild';
 import { type Job, opts, plan, type World } from './world';
 
 /** Walls and roof of works, by what they belong to; the sheets of the kit have the same colours. */
-const DRESS: Record<string, [wall: string, roof: string]> = { sawmill: ['#f4dfc2', '#3f7d7c'], brickworks: ['#fbf3e4', '#c9443c'], forge: ['#e8dcc6', '#4a3f5e'], smithy: ['#fbf3e4', '#4a3f5e'], grainmill: ['#fff4e0', '#e9b949'], saltery: ['#dfe9e4', '#39708a'], stockyard: ['#f0c7a4', '#b63d45'], woolmill: ['#fbf3e4', '#8a4a6b'], powdermill: ['#f7e6b8', '#d9533f'], tarkiln: ['#f4dfc2', '#39505e'], storehouse: ['#f7e6b8', '#c9443c'], engineworks: ['#c65f48', '#3c3350'] };
+const DRESS: Record<string, [wall: string, roof: string]> = { sawmill: ['#f4dfc2', '#3f7d7c'], brickworks: ['#fbf3e4', '#c9443c'], forge: ['#e8dcc6', '#4a3f5e'], smithy: ['#fbf3e4', '#4a3f5e'], grainmill: ['#fff4e0', '#e9b949'], saltery: ['#dfe9e4', '#39708a'], stockyard: ['#f0c7a4', '#b63d45'], woolmill: ['#fbf3e4', '#8a4a6b'], powdermill: ['#f7e6b8', '#d9533f'], tarkiln: ['#f4dfc2', '#39505e'], storehouse: ['#f7e6b8', '#c9443c'], engineworks: ['#c65f48', '#3c3350'], cokeovens: ['#e9dcc4', '#c9443c'], blastfurnace: ['#c65f48', '#2f8f88'], rollingmill: ['#d3775c', '#3f7d7c'], coppersmelter: ['#c65f48', '#2f8f88'] };
 /** next: the next thing on its town's list. stand: blocks that are there; mine: those with works on them. later: what comes to a founded village, and when. */
 export interface Village { n: number; t: Town; y: number; next: number; stand: Set<number>; mine: Set<number>; later: { at: number; b: number; things: Thing[] }[]; port: number; jetty: Stood | null; moor: Stood[]; /** What it has by the water and on its square; null where there was no copy left to show it. */ has: Partial<Record<Own, Stood | null>> }
 type Own = 'well' | 'quay' | 'pier';
@@ -34,15 +36,18 @@ type Own = 'well' | 'quay' | 'pier';
 interface Item { things: Thing[]; fields: number[]; fell: [x: number, y: number, r: number][] }
 interface Level { items: Item[]; shown: number; stood: Stood[]; base: number; quads: Pt[][]; smoke: number[]; lamp: number; done: boolean }
 /** A works, storehouse or engine works, or the place where one is being built. */
-interface House { m: string; x: number; y: number; th: number; n: number; gy: number; body: Stood | null; frame: Stood[]; goods: (Stood | null)[]; smoke: number[]; lamp: number; done: boolean; seen: number }
+interface House { m: string; x: number; y: number; th: number; n: number; gy: number; body: Stood | null; frame: Stood[]; goods: (Stood | null)[]; smoke: number[]; lamp: number; done: boolean; seen: number; /** The boiler and chimney that an old works has got, and whether it is under steam. */ flue: Stood | null; hot: boolean }
+
+/** What comes later to something that stands already: a pump house beside a mine, steam cranes on a quay. */
+interface Extra { stood: (Stood | null)[]; smoke: number[] }
 
 export class Stage {
   /** The clock of what appears: one unit is twenty seconds. It stands still while nothing comes or goes. */
-  now = 1; /** How much of the present minute is over. The rules of the shared world look once a minute; until then what crews do glides from what it was to what it is. */ part = 1; private steps = new Map<number, [was: number, now: number]>(); private until = 1.2; private first = true; private round = 0; private trees = false; private houses = false;
+  now = 1; /** How much of the present minute is over. The rules of the shared world look once a minute; until then what crews do glides from what it was to what it is. */ part = 1; private steps = new Map<number, [was: number, now: number]>(); private until = 1.2; private first = true; private round = 0; private wooded = false; private houses = false;
   readonly villages: (Village | null)[] = []; readonly places: Places; readonly ways: Courses; readonly lines: Lines; readonly wild: Wild; readonly flock: Flock;
   /** Where the crews of every job are. */
   readonly fronts = new Map<number, Front>(); /** A village has been founded: it wants a name. */ named: (n: number, t: Town) => void = () => {};
-  private more: More; private refs: ((id: number, goes: boolean) => void)[]; private spot: ((id: number) => [x: number, y: number])[]; private levels = new Map<number, Level>(); private fields: Pool; private built = new Map<string, House>(); private camps = new Map<number, Stood[]>(); private heights = new Map<string, number>(); private numbers: number;
+  private more: More; private refs: ((id: number, goes: boolean) => void)[]; private spot: ((id: number) => [x: number, y: number])[]; private levels = new Map<number, Level>(); private fields: Pool; private built = new Map<string, House>(); private camps = new Map<number, Stood[]>(); private heights = new Map<string, number>(); private numbers: number; private pumped = new Map<number, Extra>(); private lifts = new Map<number, Extra>(); private rails = -1; private stops = new Map<number, { stood: (Stood | null)[]; ends: (Stood | null)[]; smoke: number[]; lamp: number }>(); private gates = new Map<string, Stood | null>();
 
   constructor(private pic: Picture, private ready: Ready, private world: World) {
     const { shapes: S, life: L } = ready, { tools } = pic.props, more = (this.more = ready.more as More), { clocks } = more; this.numbers = L.towns.length; let first = L.smoke.length; while (first > 0 && L.smoke[first - 1].on === 0) first--;
@@ -66,7 +71,7 @@ export class Stage {
   /** When something that comes now is there, and when something that goes now is gone. */
   private at(later = 0): number { if (this.first) return 0; const t = this.now + 0.06 + later; this.until = Math.max(this.until, t + 0.02); return t; }
   private gone(): number { if (this.first) return -9; this.until = Math.max(this.until, this.now + 0.08); return this.now; }
-  private changed(trees = false): void { this.houses = true; if (trees) this.trees = true; }
+  private changed(trees = false): void { this.houses = true; if (trees) this.wooded = true; }
   private jig(i: number): number { return ((i * 0.618034) % 1 + 1) % 1; }
 
   /** Lets everything that is on its way in or out be there at once. */
@@ -81,8 +86,8 @@ export class Stage {
   sync(dt: number): void {
     const { s } = this.world; if (this.now < this.until) this.now += dt / 20; this.round++;
     for (let n = 0; n < s.size.length; n++) if (s.size[n]) this.grow(this.villages[n] ?? this.enter(n), dt);
-    this.lines.sync(); this.raise(); this.till(); this.work();
-    if (this.houses || this.trees) this.pic.props.touch(this.trees); this.houses = this.trees = this.first = false;
+    this.lines.sync(); this.raise(); this.till(); this.pumps(); this.halts(); this.work();
+    if (this.houses || this.wooded) this.pic.props.touch(this.wooded); this.houses = this.wooded = this.first = false;
   }
 
   // ---------- villages ----------
@@ -118,6 +123,7 @@ export class Stage {
     if (port === 1 && !v.jetty) { v.jetty = this.flock.add({ m: 'jetty', x: bay.x + c * 0.6, y: bay.y + q * 0.6, th: -bay.a, s: 1, gy: 0.2, o: 0.2 }, this.at()); this.changed(); }
     if (port < 2 && !(job && job.did > job.h * 0.3)) rest('quay'); else if (v.has.quay === undefined) wake('quay', () => ({ m: 'quay', x: bay.x, y: bay.y, th: -bay.a, s: 1, gy: bay.h ?? topY(1), o: 0.02 }));
     if (port < 2) rest('pier'); else if (v.port < 2) { if (v.jetty) { this.flock.off(v.jetty, this.gone()); v.jetty = null; } wake('pier', () => ({ m: 'pier', x: bay.x + c * 1.5, y: bay.y + q * 1.5, th: -bay.a, s: 1, gy: 0.2, o: 0.02 })); } v.port = port;
+    const lift = port > 2 ? undefined : s.jobs.find((j) => j.what === 'cranes' && j.n === n), gy = bay.h ?? topY(1); this.extra(this.lifts, n, port > 2 ? 1 : lift ? Math.max(0.05, this.share(lift)) : 0, () => [{ m: 'cranes', x: bay.x, y: bay.y, th: -bay.a, s: 1, gy, o: 0.02 }], () => CHIMNEYS.cranes.map((h) => { const [x, y] = spotOf({ x: bay.x, y: bay.y, th: -bay.a }, h.x, h.z); return { x, y, gy, up: h.y, small: h.small }; }));
   }
   /** Where a village has its well. */
   wellAt(v: Village): Pt { const { t } = v, i = t.k < this.more.clocks.towns.length ? this.more.clocks.own.well[t.k] : -1, { a } = this.ready.shapes.houses.well; return i >= 0 ? [a[i * 4] + W / 2 - 0.5, a[i * 4 + 2] + H / 2 - 0.5] : toMap(t, t.blocks[0].i * BW, t.blocks[0].j * BD + 0.46); }
@@ -140,11 +146,18 @@ export class Stage {
 
   // ---------- works, storehouses, the engine works ----------
   private raise(): void {
-    const { s } = this.world, now = this.round; const see = (m: string, q: { n: number; x: number; y: number; th: number }, share: number, job: Job | null, on: number) => {
-      if (!PLAN[m]) return; const key = `${m} ${q.n} ${q.x.toFixed(2)} ${q.y.toFixed(2)}`; let h = this.built.get(key); if (!h) { this.built.set(key, (h = { m, x: q.x, y: q.y, th: q.th, n: q.n, gy: topY(sheet(...this.middle(m, q))), body: null, frame: [], goods: [], smoke: [], lamp: -1, done: false, seen: 0 })); this.ground(h); } h.seen = now; this.show(h, share, job, on);
+    const { s } = this.world, now = this.round; const see = (m: string, q: { n: number; x: number; y: number; th: number }, share: number, job: Job | null, on: number, steam = 0) => {
+      if (!PLAN[m]) return; const key = `${m} ${q.n} ${q.x.toFixed(2)} ${q.y.toFixed(2)}`; let h = this.built.get(key); if (!h) { this.built.set(key, (h = { m, x: q.x, y: q.y, th: q.th, n: q.n, gy: topY(sheet(...this.middle(m, q))), body: null, frame: [], goods: [], smoke: [], lamp: -1, done: false, seen: 0, flue: null, hot: false })); this.ground(h); } h.seen = now; this.show(h, share, job, on); if (steam || h.flue) this.heat(h, steam);
     };
-    for (const q of s.shops) see(q.w, q, 1, null, q.util); for (const q of s.stands) see(modelOf(q), q, 1, null, 1); for (const j of s.jobs) if (j.what === 'works' || j.what === 'store' || j.what === 'big') see(modelOf(j), j, clamp(this.did(j) / j.h, 0, 0.995), j, 0);
-    for (const [k, h] of this.built) if (h.seen !== now) { this.built.delete(k); const t = this.gone(); for (const q of [h.body, ...h.frame, ...h.goods]) if (q) this.flock.off(q, t); for (const i of h.smoke) this.flock.clear(i); if (h.lamp >= 0) this.flock.dark(h.lamp, this.now); const v = this.villages[h.n], b = v ? this.places.block(v.t, ...this.middle(h.m, h)) : -1; if (v && b >= 0 && v.mine.has(b)) this.release(v, b); this.changed(); }
+    for (const q of s.shops) { const j = q.steam ? null : s.jobs.find((x) => x.what === 'steam' && x.i === q.id); see(q.w, q, 1, null, q.util, q.steam ? 1 : j ? this.share(j) : 0); } for (const q of s.stands) see(modelOf(q), q, 1, null, 1); for (const j of s.jobs) if (j.what === 'works' || j.what === 'store' || j.what === 'big') see(modelOf(j), j, this.share(j), j, 0);
+    for (const [k, h] of this.built) if (h.seen !== now) { this.built.delete(k); const t = this.gone(); for (const q of [h.body, h.flue, ...h.frame, ...h.goods]) if (q) this.flock.off(q, t); for (const i of h.smoke) this.flock.clear(i); if (h.lamp >= 0) this.flock.dark(h.lamp, this.now); const v = this.villages[h.n], b = v ? this.places.block(v.t, ...this.middle(h.m, h)) : -1; if (v && b >= 0 && v.mine.has(b)) this.release(v, b); this.changed(); }
+  }
+  /** How much of a job is done, as long as it is not finished. */
+  private share(j: Job): number { return clamp(this.did(j) / j.h, 0, 0.995); }
+  /** An old works gets a steam engine: its boiler and chimney rise beside the wheel. */
+  private heat(h: House, steam: number): void {
+    const { flock } = this; if (!steam) { if (h.flue) flock.off(h.flue, this.gone()); h.flue = null; this.changed(); return; } if (!h.flue) { h.flue = flock.add({ m: 'flue', x: h.x, y: h.y, th: h.th, s: 1, sy: 0.05, gy: h.gy, o: 0.03 }, this.at()); this.changed(); } if (h.flue && flock.rise(h.flue, steam >= 1 ? 1 : 0.05 + 0.95 * steam)) this.changed();
+    if (steam >= 1 && !h.hot) { h.hot = true; for (const c of CHIMNEYS.flue) { const [X, Y] = spotOf(h, c.x, c.z); h.smoke.push(flock.smoke(X, Y, h.gy, c.y, c.small, this.at(0.02))); } }
   }
   /** The middle of the ground a building covers. */
   private middle(m: string, q: { x: number; y: number; th: number }): Pt { const f = footprint(m, q.x, q.y, q.th, 1); return [f.x, f.y]; }
@@ -167,6 +180,11 @@ export class Stage {
       for (const c of CHIMNEYS[h.m] ?? []) { const [X, Y] = spotOf(h, c.x, c.z); h.smoke.push(flock.smoke(X, Y, h.gy, c.y, c.small, a)); } this.changed();
     }
     if (h.done) for (const i of h.smoke) flock.puff(i, 0.15 + 0.85 * clamp(on * 1.3, 0, 1));
+  }
+
+  /** How many trees stand in front of a point: in a strip that leads from it in one direction, so long, and so wide on either side. */
+  trees(x: number, y: number, [dx, dy]: Pt, long: number, wide: number): number {
+    const ox = W / 2 - 0.5, oy = H / 2 - 0.5, reach = TILE * 0.71 + long + wide; let n = 0; for (const p of this.ready.shapes.woods) { if (hypot((p.x + 0.5) * TILE - x, (p.y + 0.5) * TILE - y) > reach) continue; for (let i = 0, j = 0; i < p.n; i++, j += 4) { const u = p.aP[j] + ox - x, v = p.aP[j + 2] + oy - y, a = u * dx + v * dy; if (a > 0 && a < long && Math.abs(u * dy - v * dx) < wide && p.aR[j + 2] <= this.now && p.aR[j + 3] > this.now) n++; } } return n;
   }
 
   // ---------- farms, pits, forest camps ----------
@@ -198,6 +216,35 @@ export class Stage {
   /** How far the rest of it has come. */
   private late(j: Job): number { const way = this.onWay(j); return clamp((this.did(j) / j.h - way) / (1 - way || 1), 0, 0.999); }
 
+  // ---------- what steam brings to the mines, and railways to the places ----------
+  /** Pump houses beside the mines. */
+  private pumps(): void {
+    const { s } = this.world; for (let i = 0; i < s.level.length; i++) {
+      const p = this.more.lots.plots[i].pump; if (!p) continue; const job = s.pump[i] ? undefined : s.jobs.find((j) => j.what === 'pump' && j.i === i), share = s.pump[i] ? 1 : job ? Math.max(0.05, this.share(job)) : 0; if (share && !this.pumped.has(i)) for (const h of p.things) { const g = footprint(h.m, h.x, h.y, h.th, h.s); this.wild.round(g.x, g.y, hypot(g.w, g.d) + 0.15); }
+      this.extra(this.pumped, i, share, () => p.things.map((h) => ({ w: '#fbf3e4', r: '#3c3350', ...h })), () => p.smoke.map((c) => ({ ...c, gy: topY(sheet(c.x, c.y)) })));
+    }
+  }
+  /** Lets one of them rise as its crews get on, and smoke once it is finished. share: how much of it is built; none, and it goes again. */
+  private extra(all: Map<number, Extra>, k: number, share: number, things: () => Thing[], smoke: () => { x: number; y: number; gy: number; up: number; small: 0 | 1 | 2 }[]): void {
+    const { flock } = this; let q = all.get(k); if (!share) { if (q) { for (const h of q.stood) if (h) flock.off(h, this.gone()); for (const c of q.smoke) flock.clear(c); all.delete(k); this.changed(); } return; }
+    if (!q) { all.set(k, (q = { stood: things().map((h) => flock.add({ ...h, sy: 0.05 }, this.at())), smoke: [] })); this.changed(); } for (const h of q.stood) if (h && flock.rise(h, share >= 1 ? 1 : 0.05 + 0.95 * share)) this.changed(); if (share >= 1 && !q.smoke.length) for (const c of smoke()) q.smoke.push(flock.smoke(c.x, c.y, c.gy, c.up, c.small, this.at(0.02)));
+  }
+  /** A platform wherever trains stop, a buffer wherever the rails end there, and gates wherever a road crosses them on the level. Looked at again whenever a way has come or gone. */
+  private halts(): void {
+    const { s, b, P } = this.world, { flock } = this; let k = 1; s.edges.forEach((e, i) => { if (e.kind !== 'none') k = (k * 31 + i * 2 + (e.kind === 'rail' ? 1 : 0)) % 1000003; }); if (k === this.rails) return; this.rails = k; const ends = new Map<number, Set<number>>(), gates = new Set<string>();
+    for (const e of s.edges) {
+      const r = e.kind === 'rail' ? this.ways.beds.get(e.line) : null; if (!r) continue; for (const [v, at] of [[e.a, e.s0 + 2.2], [e.b, e.s1 - 2.2]]) { const h = v < P ? b.places[v].halt : undefined; if (!h) continue; const q = spotOn(r, at), l = ends.get(v) ?? new Set<number>(); l.add((q.x - h.x) * h.tx + (q.y - h.y) * h.ty < 0 ? 0 : 1); ends.set(v, l); }
+      for (const c of this.ways.met.get(e.line)!.ways) { const road = this.ways.roads[c.line]; if (!road || c.s < e.s0 || c.s > e.s1 || !s.edges.some((x) => x.line === c.line && x.kind !== 'none' && c.t >= x.s0 - 0.1 && c.t <= x.s1 + 0.1)) continue; const q = spotOn(r, c.s); if (q.h - spotOn(road, c.t).h >= UNDER || this.paved(q.x, q.y)) continue; const id = `${e.line} ${c.line} ${c.s.toFixed(1)}`; gates.add(id); if (!this.gates.has(id)) this.gates.set(id, flock.add({ m: 'crossing', x: q.x, y: q.y, th: Math.atan2(-q.ty, q.tx), s: 1, gy: q.h, o: 0.45 }, this.at())); }
+    }
+    for (const [id, q] of this.gates) if (!gates.has(id)) { if (q) flock.off(q, this.gone()); this.gates.delete(id); }
+    for (const [n, q] of this.stops) if (!ends.has(n)) { for (const h of [...q.stood, ...q.ends]) if (h) flock.off(h, this.gone()); for (const i of q.smoke) flock.clear(i); if (q.lamp >= 0) flock.dark(q.lamp, this.now); this.lines.strip(n, null); this.stops.delete(n); }
+    for (const [n, l] of ends) {
+      const h = b.places[n].halt!, t = this.more.lots.towns[n]!, on = (d: number): Pt => [h.x + h.tx * d, h.y + h.ty * d]; let q = this.stops.get(n);
+      if (!q) { const p = platform(t, h), gy = topY(sheet(p.x, p.y)); this.wild.round(p.x, p.y, 1.35); this.lines.strip(n, bed([-1.75, -1.4, -1, -0.5, 0, 0.5, 1, 1.4, 1.75].map(on), NaN, NaN, [], [])); this.stops.set(n, (q = { stood: [flock.add({ m: 'halt', x: p.x, y: p.y, th: p.th, s: 1, gy, w: '#fbf3e4', r: '#d9533f', o: 0.03 }, this.at())], ends: [null, null], smoke: CHIMNEYS.halt.map((c) => { const [X, Y] = spotOf(p, c.x, c.z); return flock.smoke(X, Y, gy, c.y, c.small, this.at(0.02)); }), lamp: flock.light(p.x, p.y, gy, 0.5, this.at(0.02), 1.05) })); }
+      for (const e of [0, 1]) { const d = e ? 1 : -1, [x, y] = on(d * 1.5), was = q.ends[e]; if (l.has(e) && was) { flock.off(was, this.gone()); q.ends[e] = null; } else if (!l.has(e) && !was) q.ends[e] = flock.add({ m: 'stop', x, y, th: Math.atan2(-h.ty * d, h.tx * d), s: 1, gy: topY(sheet(h.x, h.y)) + 0.1, o: 0.4 }, this.at(0.01)); }
+    } this.changed();
+  }
+
   // ---------- crews ----------
   /** Where everybody is at work, and the camps they live in meanwhile. */
   private work(): void {
@@ -205,7 +252,7 @@ export class Stage {
     for (const j of s.jobs) {
       seen.add(j.id); const v = this.villages[j.n], way = this.onWay(j), done = this.did(j) / j.h, laid = done >= way - 1e-6; let f: Front | null = j.edges.length ? this.lines.advance(j, way > 0 ? Math.min(1, done / way) : 1) : null;
       if (j.what === 'site' && laid) { const p = this.more.lots.plots[j.i]; f = stand(p.gate[0], p.gate[1]); this.camp(j, p.gate); } else if (j.what === 'found') { const t = this.more.lots.towns[j.i]!; if (laid) { f = stand(t.cx, t.cy); this.camp(j, [t.cx + 0.9, t.cy + 0.5]); } }
-      else if (j.what === 'works' || j.what === 'store' || j.what === 'big') { const m = modelOf(j), [w, d, ox, oz] = PLAN[m] ?? [1, 1, 0, 0], [x, y] = spotOf(j, ox - w * 0.2, oz + d / 2 + 0.42); f = stand(x, y); } else if (j.what === 'well' && v) { const [x, y] = this.wellAt(v); f = stand(x + 0.25, y + 0.3); if (!this.camps.has(j.id)) { const q = this.flock.add({ m: 'pegs', x, y, th: 0, s: 0.45, o: 0.1 }, this.at()); this.camps.set(j.id, q ? [q] : []); this.changed(); } } else if (j.what === 'harbour' && v?.t.bay) { const { x, y, a } = v.t.bay; f = stand(x - Math.cos(a) * 0.7, y - Math.sin(a) * 0.7); } else if (j.what === 'invent' && v) f = stand(...toMap(v.t, v.t.blocks[0].i * BW - 0.2, v.t.blocks[0].j * BD + 0.9));
+      else if (j.what === 'works' || j.what === 'store' || j.what === 'big') { const m = modelOf(j), [w, d, ox, oz] = PLAN[m] ?? [1, 1, 0, 0], [x, y] = spotOf(j, ox - w * 0.2, oz + d / 2 + 0.42); f = stand(x, y); } else if (j.what === 'well' && v) { const [x, y] = this.wellAt(v); f = stand(x + 0.25, y + 0.3); if (!this.camps.has(j.id)) { const q = this.flock.add({ m: 'pegs', x, y, th: 0, s: 0.45, o: 0.1 }, this.at()); this.camps.set(j.id, q ? [q] : []); this.changed(); } } else if ((j.what === 'harbour' || j.what === 'cranes') && v?.t.bay) { const { x, y, a } = v.t.bay; f = stand(x - Math.cos(a) * 0.7, y - Math.sin(a) * 0.7); } else if (j.what === 'steam') { const q = s.shops.find((x) => x.id === j.i); if (q && PLAN[q.w]) f = stand(...spotOf(q, -PLAN[q.w][0] * 0.3, PLAN[q.w][3] + PLAN[q.w][1] / 2 + 0.35)); } else if (j.what === 'pump') { const q = this.more.lots.plots[j.i].pump?.things[0]; if (q) f = stand(...spotOf(q, 0, 0.8)); } else if (j.what === 'invent' && v) f = stand(...toMap(v.t, v.t.blocks[0].i * BW - 0.2, v.t.blocks[0].j * BD + 0.9));
       if (f) this.fronts.set(j.id, f);
     }
     for (const l of [this.fronts, this.steps]) for (const id of l.keys()) if (!seen.has(id)) l.delete(id); for (const [id, l] of this.camps) if (!seen.has(id)) { for (const q of l) this.flock.off(q, this.gone()); this.camps.delete(id); this.changed(); }

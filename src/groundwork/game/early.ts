@@ -30,7 +30,7 @@ export const early = (board: Board): Other => ({
   /** Carts and boats are those that carry something, so nobody only pretends to. */
   life: (l: Life): Life => ({ ...l, teams: [], trains: [], moored: [], balloons: l.balloons.slice(0, 2) }),
   more(p: Plan, water: Uint8Array, now: Plan): More {
-    const w = coarse(water); setWater(w); const land = survey(p), { ground, wood } = taken(now), lots = settle(board, now.towns, ground, wood, land.cost), grid: Grid = { ...land, doors: lots.towns.map((t) => (t ? gates(t, land.cost) : [])) };
+    const w = coarse(water); setWater(w); const land = survey(p), { ground, wood } = taken(now), lots = settle(board, now.towns, ground, wood, land.cost, p.towns.map(({ stn: s }) => (s.x > 0 ? { x: s.x - s.nx * 0.98, y: s.y - s.ny * 0.98, tx: s.ny, ty: -s.nx } : undefined)), land.leaps), grid: Grid = { ...land, doors: lots.towns.map((t) => (t ? gates(t, land.cost) : [])) };
     // farms the towns would lay out later give way where something of the game has its place
     now.fields = now.fields.filter((f) => f.at === 0 || ground.open(f.q)); now.houses = now.houses.filter((h) => h.at === 0 || !PLAN[h.m] || now.towns.some((t) => inTown(t, h.x, h.y)) || ground.clear(footprint(h.m, h.x, h.y, h.th, h.s)));
     return { board, grid, roads: p.roads.map((r) => (r.late ? null : r)), water: w, busy: ground.busy, lots, clocks: { keys: [], towns: [], own: { well: new Int32Array(0), quay: new Int32Array(0), pier: new Int32Array(0) } }, lamps: 0 };

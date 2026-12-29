@@ -6,6 +6,7 @@
 // hour or so together with the orders since gives the same land again, to the last digit.
 import { founderHash, isFounderId } from '../../commonworld/shared/text';
 import { Commons, CROWDED, printOf, RULES, type Crowd, type Entry, type Order } from '../game/commons';
+import { grown, LAYERS } from '../game/carry';
 import type { Board } from '../game/net';
 import { HOME } from '../lands';
 import { boardOf, openGround } from './ground';
@@ -62,16 +63,23 @@ export class Keeper {
   private open(): Promise<void> { return (this.opening ??= this.load().catch((e: unknown) => { this.opening = null; throw e; })); }
   private async load(): Promise<void> {
     if (!this.get('born')) {
-      const file = await this.box.bring(this.box.land), board = boardOf(await inflate(file)), w = new Commons(board, undefined, HOME[board.land] ?? 0), PIECE = 1 << 20; // from here on nothing waits, so a world is there whole or not at all
-      for (let i = 0; i * PIECE < file.byteLength; i++) this.box.sql('INSERT OR REPLACE INTO ground (i, data) VALUES (?, ?)', i, file.slice(i * PIECE, (i + 1) * PIECE));
-      this.put('board', JSON.stringify(board)); this.box.sql('INSERT OR REPLACE INTO snaps (tick, seq, v, data) VALUES (0, 0, ?, ?)', RULES, JSON.stringify(w.s)); this.put('era', 1); this.put('born', this.box.now());
-    }
+      const file = await this.box.bring(this.box.land), board = boardOf(await inflate(file)), w = new Commons(board, undefined, HOME[board.land] ?? 0); // from here on nothing waits, so a world is there whole or not at all
+      this.pave(file, board); this.box.sql('INSERT OR REPLACE INTO snaps (tick, seq, v, data) VALUES (0, 0, ?, ?)', RULES, JSON.stringify(w.s)); this.put('era', 1); this.put('born', this.box.now());
+    } else if (Number(this.get('rules') ?? 1) < RULES) await this.renew();
     this.wake();
+  }
+  /** Writes down the ground and the board, and by which rules the land is run on them. */
+  private pave(file: ArrayBuffer, board: Board): void { const PIECE = 1 << 20; let i = 0; for (; i * PIECE < file.byteLength; i++) this.box.sql('INSERT OR REPLACE INTO ground (i, data) VALUES (?, ?)', i, file.slice(i * PIECE, (i + 1) * PIECE)); this.box.sql('DELETE FROM ground WHERE i >= ?', i); this.put('board', JSON.stringify(board)); this.put('rules', RULES); }
+  /** A land from before gets the ground and the board of today's rules. If they are not what it stands on, or its last copy cannot be read, nothing is changed: it waits until somebody has looked, and earlier rules could still run it. */
+  private async renew(): Promise<void> {
+    const old = JSON.parse(this.get('board')!) as Board, file = await this.box.bring(old.land), board = boardOf(await inflate(file)); if (!grown(old, board)) throw new Error('This land stands on another ground than the one there is now');
+    const w = new Commons(board, JSON.parse(this.box.sql('SELECT data FROM snaps ORDER BY tick DESC LIMIT 1')[0].data as string) as Crowd, HOME[old.land] ?? 0); if (!whole(w.s)) throw new Error('This land cannot be carried over'); // from here on nothing waits
+    this.pave(file, board); this.put('era', Number(this.get('era')) + 1);
   }
   /** Goes on from the last copy. */
   private wake(): void {
     const sql = (q: string) => this.box.sql(q); this.born = Number(this.get('born')); this.era = Number(this.get('era')); this.shut = this.get('shut') ?? ''; this.board = JSON.parse(this.get('board')!) as Board; const q = sql('SELECT tick, seq, data FROM snaps ORDER BY tick DESC LIMIT 1')[0], [tick, seq, text] = [q.tick as number, q.seq as number, q.data as string];
-    this.w = new Commons(this.board, JSON.parse(text) as Crowd, HOME[this.board.land] ?? 0); this.judge = null; this.seen = seq; this.copy = { tick, seq, text }; this.kept = { tick, seq }; this.wait = []; this.last = (sql('SELECT MAX(seq) AS m FROM log')[0]?.m as number | null) ?? 0;
+    const s = JSON.parse(text) as Crowd, before = s.v < LAYERS; this.w = new Commons(this.board, s, HOME[this.board.land] ?? 0); this.judge = null; this.seen = seq; this.copy = { tick, seq, text: before ? JSON.stringify(this.w.s) : text }; this.kept = { tick, seq }; this.wait = []; this.last = (sql('SELECT MAX(seq) AS m FROM log')[0]?.m as number | null) ?? 0;
     this.lately = sql('SELECT tick, who FROM log ORDER BY seq DESC LIMIT 600').map((r) => ({ tick: r.tick as number, who: r.who as number })).reverse();
   }
   /** The ground is only needed once somebody builds. */
@@ -167,6 +175,6 @@ export class Keeper {
 }
 /** Whether every number in a world is one, and every way has two ends. */
 export function whole(s: Crowd): boolean {
-  const ok = (l: number[]) => l.every((x) => Number.isFinite(x)), P = s.size.length, V = s.ends.length; return ok(s.stock) && ok(s.happy) && ok(s.pile) && ok(s.dock) && ok(s.dockFlow) && ok(s.wait) && ok(s.made) && ok(s.pace) && s.ends.every(ok) && s.door.every((v) => v >= -1 && v < V) && s.edges.every((e) => e.a >= 0 && e.a < V && e.b >= 0 && e.b < V && ok([e.km, e.hard, e.hills, e.s0, e.s1, e.left, e.back, e.flow]) && e.km >= 0 && e.hard > 0 && e.s1 >= e.s0)
+  const ok = (l: number[]) => l.every((x) => Number.isFinite(x)), P = s.size.length, V = s.ends.length; return ok(s.stock) && ok(s.happy) && ok(s.pile) && ok(s.pump) && ok(s.level) && ok([s.train, s.done]) && ok(s.dock) && ok(s.dockFlow) && ok(s.wait) && ok(s.made) && ok(s.pace) && s.ends.every(ok) && s.door.every((v) => v >= -1 && v < V) && s.edges.every((e) => e.a >= 0 && e.a < V && e.b >= 0 && e.b < V && ok([e.km, e.hard, e.hills, e.s0, e.s1, e.left, e.back, e.flow]) && e.km >= 0 && e.hard > 0 && e.s1 >= e.s0)
     && s.jobs.every((j) => j.n >= 0 && j.n < P && ok([j.h, j.did, j.x, j.y, j.th]) && j.parts.every((p) => ok([p.need, p.got]))) && s.shops.every((q) => ok([q.x, q.y, q.th, q.util, q.full]));
 }

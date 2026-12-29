@@ -4,13 +4,13 @@ import type { Pt } from '../types';
 import type { Courses } from './course';
 import type { Finder, Mode } from './find';
 import { modelOf, type Places } from './place';
-import type { Action, Step, World } from './world';
+import type { Action, Step, Way, World } from './world';
 
 export class Moves {
   /** What the last way looked like that was asked for: new stretches, and old ones it goes along. */
   fresh: Pt[][] = []; old: Pt[][] = []; bridges = 0;
   constructor(private world: World, private places: Places, private ways: Courses, private finder: Finder) { world.firstSteps = (i) => this.finder.find({ place: world.b.sites[i].node }, { site: i }, 'cheap', 'track')?.steps; }
-  private way(a: Parameters<Finder['find']>[0], b: Parameters<Finder['find']>[1], mode: Mode, to: 'track' | 'road', over: Pt[]): Step[] | null { const r = this.finder.find(a, b, mode, to, over); if (!r) return null; this.fresh = r.fresh; this.old = r.old; this.bridges = r.bridges; return r.steps; }
+  private way(a: Parameters<Finder['find']>[0], b: Parameters<Finder['find']>[1], mode: Mode, to: Way, over: Pt[]): Step[] | null { const r = this.finder.find(a, b, mode, to, over); if (!r) return null; this.fresh = r.fresh; this.old = r.old; this.bridges = r.bridges; return r.steps; }
   /** Fills in what a wish leaves open. Null where the land has no way or no room for it. mode: what matters about a road; over: points it is to go through. */
   dress(a: Action, mode: Mode = 'cheap', over: Pt[] = []): Action | null {
     const { world } = this, { s, b } = world; this.fresh = []; this.old = []; this.bridges = 0;

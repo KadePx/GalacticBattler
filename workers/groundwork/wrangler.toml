@@ -6,7 +6,7 @@ main = "index.ts"
 compatibility_date = "2026-09-01"
 
 [vars]
-GW_LAND = "10" # the land a new world begins on: 10 Harrowmark, 36 Kettlemere, 40 The Narrows. A world that is there keeps its own
+GW_LAND = "40" # the land a new world begins on: 10 Harrowmark, 36 Kettlemere, 40 The Narrows. A world that is there keeps its own
 GW_MS_PER_MINUTE = "60000" # a minute of the land is a minute
 TURNSTILE_SITEKEY = "0x4AAAAAAGY5f2gk2Fwpw1Z9" # the public half of the person check; the secret half is the TURNSTILE_SECRET secret
 

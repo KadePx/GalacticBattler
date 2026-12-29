@@ -160,11 +160,12 @@ void main() { vG = aS.z; vec3 p = vec3(position.x, position.y * uVy, position.z)
   #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
   #ifndef DEPTH
-  if (uFar > 0. && aK.x > 2.5) { vec3 d = uCam - p; float l = length(d); vec4 n = projectionMatrix * viewMatrix * vec4(p + d / l * min(l * .5, 9. * smoothstep(.16, .6, l * uPxA)), 1.); gl_Position.z = n.z / n.w * gl_Position.w; } // from far above, ways lie over the treetops as on a map
+  if (uFar > 0. && (aK.x > 2.5 || aK.x < .5)) { vec3 d = uCam - p; float l = length(d); vec4 n = projectionMatrix * viewMatrix * vec4(p + d / l * min(l * .5, 9. * smoothstep(.16, .6, l * uPxA)), 1.); gl_Position.z = n.z / n.w * gl_Position.w; } // from far above, ways lie over the treetops as on a map
   #endif
   }`;
 export const RAIL_F = PROP + /* glsl */ `
-in vec3 vW, vN, vQ; flat in float vK; in float vT, vG; uniform float uWide; layout(location=0) out vec4 o;
+in vec3 vW, vN, vQ; flat in float vK; in float vT, vG; uniform float uWide, uFar; layout(location=0) out vec4 o;
+float dash(float s, float px) { return clamp((.27 - abs(fract(s) - .5)) / px + .5, 0., 1.); }
 void main() {
   if (vQ.z > uNow || (vK > 2.5 && (uOpen < 1.12 + .26 * min(abs(vQ.x) / 70., 1.) || (vK < 4.5 && vG <= uNow)))) discard; // streets take over where a town grows over a road
   if (vK < -.5) { float w = max(.013, length(vW - uCam) * uPxA * .55), k = .2, f = fract(vQ.x / k), h = max(vG, .01), v = min(f, 1. - f) * k, d = abs(vQ.y - h * (vQ.x < 0. ? f : 1. - f)) / sqrt(1. + h * h / (k * k)); if (vQ.y > .035 && vQ.y < vG - max(.04, w * 2.2) && v > w && d > w * .8) discard; } // a girder: two chords, posts and ties
@@ -177,7 +178,9 @@ void main() {
   float px = length(vW - uCam) * uPxA; vec3 N = normalize(vN), a, sp = vec3(0.);
   if (vK < -.5) a = mix(li(vec3(.78, .27, .22)), CORE, .22 * smoothstep(vG - .012, vG - .008, vQ.y) * smoothstep(.05, .02, px));
   else if (vK < .5) { float ac = abs(vQ.y) * .26, k = smoothstep(.13, .045, px); a = li(vec3(.83, .77, .72)); float t = abs(fract(vQ.x / .2) - .5) * .2; a = mix(a, li(vec3(.55, .36, .3)), clamp((.036 - t) / px + .5, 0., 1.) * step(ac, .19)); float r = clamp((.013 - abs(ac - .115)) / px + .5, 0., 1.); a = mix(a, vec3(.09, .08, .11), clamp((.03 - abs(ac - .12)) / px + .5, 0., 1.) * .5); a = mix(a, vec3(.5, .52, .56), r); sp = uSunC * r * .12 * vT;
-    float e = clamp((abs(vQ.y) - .72) * 8., 0., 1.); vec3 fr = mix(li(vec3(.3, .17, .26)), li(vec3(.86, .76, .68)), e * .5); a = mix(fr, a, k); }
+    float e = clamp((abs(vQ.y) - .72) * 8., 0., 1.); vec3 fr = mix(li(vec3(.3,.17,.26)), li(vec3(.86,.76,.68)), e * .5);
+    if (uFar > 0.) { float l = log2(px * 10.), b = exp2(floor(l)); fr = mix(li(vec3(.27,.14,.24)), li(vec3(.98,.93,.85)), mix(dash(vQ.x / b, px / b), dash(vQ.x / b * .5, px / b * .5), fract(l)) * clamp((.56 - abs(vQ.y)) * 5., 0., 1.)); } // on a map a railway is a dark line with light dashes
+    a = mix(fr, a, k); }
   else if (vK > 4.5) { a = li(vec3(.95, .87, .76)); a = mix(a, CORE, .6 * (1. - smoothstep(.014, .014 + px, ar))); a *= 1. - .12 * smoothstep(.1, .04, px) * step(.5, fract(atan(vQ.y + .17, vQ.x) * 5.)) * step(ar, .075); }
   else if (vK > 2.5) { a = mix(li(vec3(.93, .82, .63)), li(vec3(.97, .92, .82)), uGrow); a = vK > 3.5 ? mix(a, CORE, .35) : mix(a, CORE, .5 * smoothstep(.78, .86, abs(vQ.y)) * smoothstep(.12, .05, px)); }
   else { a = li(vec3(.95, .87, .76)); a = mix(a, li(vec3(.88, .62, .48)), .25); float e = abs(abs(x) - .5); if (vK < 2.35) a = mix(a, CORE, .5 * (1. - smoothstep(.012, .012 + px, vK < 2.2 ? min(e, abs(length(vec2(x, max(0., .64 - vQ.y))) - .5)) : abs(x) > .6 ? .65 - abs(x) : 9.))); else a *= vec3(.84, .8, .82); }

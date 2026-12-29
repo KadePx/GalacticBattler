@@ -4,10 +4,12 @@ import { type Foot, footprint, PLAN } from '../footprint';
 import { BD, BW, clamp, fieldAt, H, hypot, lerp, rng, topY, toMap, W } from '../paper';
 import { STYLE } from '../style';
 import type { Block, Field, Kind, Plan, Pt, Town } from '../types';
+import { book, halt } from './halts';
 import { CHIMNEYS, GAME_PLAN } from './models';
-import type { Board, Place, Site } from './net';
+import type { Board, Halt, Place, Site } from './net';
+import { GOODS } from './rules';
 import { sheet, wet } from './terrain';
-import { cellAt, full, NO, pave } from './ways';
+import { cellAt, full, type Leap, NO, pave } from './ways';
 
 Object.assign(PLAN, GAME_PLAN);
 
@@ -31,7 +33,10 @@ export function taken(p: Plan): { ground: Ground; wood: Uint8Array } {
 export class Ground {
   constructor(readonly busy: Uint8Array<ArrayBuffer>) {}
   free(x: number, y: number): boolean { const c = cell(x, y); return c >= 0 && !this.busy[c]; }
-  disc(x: number, y: number, r: number, v = 1): void { for (let b = Math.ceil((y - r) * S); b <= (y + r) * S; b++) for (let a = Math.ceil((x - r) * S); a <= (x + r) * S; a++) if ((a / S - x) ** 2 + (b / S - y) ** 2 <= r * r) { const c = cell(a / S, b / S); if (c >= 0) this.busy[c] = v; } }
+  /** What lies at a point, or -1 off the map. */
+  what(x: number, y: number): number { const c = cell(x, y); return c < 0 ? -1 : this.busy[c]; }
+  /** open: only ground that is still free. */
+  disc(x: number, y: number, r: number, v = 1, open = false): void { for (let b = Math.ceil((y - r) * S); b <= (y + r) * S; b++) for (let a = Math.ceil((x - r) * S); a <= (x + r) * S; a++) if ((a / S - x) ** 2 + (b / S - y) ** 2 <= r * r) { const c = cell(a / S, b / S); if (c >= 0 && !(open && this.busy[c])) this.busy[c] = v; } }
   /** Takes the ground of a building, and a little more all round. */
   mark(f: Foot, more = 0.1): void { const a = f.w + more, b = f.d + more, n = Math.ceil(a / 0.24), m = Math.ceil(b / 0.24); for (let i = -n; i <= n; i++) for (let j = -m; j <= m; j++) { const u = (a * i) / n, v = (b * j) / m, c = cell(f.x + f.c * u + f.n * v, f.y - f.n * u + f.c * v); if (c >= 0) this.busy[c] = 1; } }
   quad(q: Pt[]): void { const n = Math.ceil(Math.max(hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 0.3), m = Math.ceil(Math.max(hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]), hypot(q[2][0] - q[1][0], q[2][1] - q[1][1])) / 0.3); for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const c = cell(...inside(q, i / n, j / m)); if (c >= 0) this.busy[c] = 2; } }
@@ -94,9 +99,9 @@ export interface Puff { x: number; y: number; up: number; small: 0 | 1 | 2 }
 /** What one more level of a site brings. fell: circles in which the trees go. */
 export interface Part { things: Thing[]; fields: Field[]; smoke: Puff[]; fell: [x: number, y: number, r: number][] }
 /** A site on the land: its middle, where its track begins, and what comes with each level. */
-export interface Plot { x: number; y: number; gate: Pt; parts: Part[]; foots: Foot[] }
+export interface Plot { x: number; y: number; gate: Pt; parts: Part[]; foots: Foot[]; /** What comes when a steam pump runs here. */ pump?: Part }
 
-const HEAP: Record<string, string> = { coal: '#3a3548', ironore: '#a8452f' }, HEDGE: Record<Kind, string[]> = { cold: ['#5f8f6a', '#6f9a6e'], mild: ['#4f9152', '#5f9f55', '#6da858'], dry: ['#8b9d50', '#9aa85a'], hot: ['#4f9152', '#5f9f55', '#6da858'] };
+const HEAP: Record<string, string> = { coal: '#3a3548', ironore: '#a8452f', copperore: '#2f8f7e' }, HEDGE: Record<Kind, string[]> = { cold: ['#5f8f6a', '#6f9a6e'], mild: ['#4f9152', '#5f9f55', '#6da858'], dry: ['#8b9d50', '#9aa85a'], hot: ['#4f9152', '#5f9f55', '#6da858'] };
 const pick = <T>(r: Rand, a: T[]): T => a[Math.floor(r() * a.length)], part = (): Part => ({ things: [], fields: [], smoke: [], fell: [] });
 /** A point in a model's own measure, on the map. */
 export const spotOf = (s: { x: number; y: number; th: number }, a: number, b: number): Pt => { const c = Math.cos(s.th), n = Math.sin(s.th); return [s.x + c * a + n * b, s.y - n * a + c * b]; };
@@ -166,23 +171,38 @@ export function plot(g: Ground, q: Site, home: Place, wood: Uint8Array, cost: Fl
     const cow = q.good === 'cattle', m = cow ? 'cowshed' : 'fold', e = stand(m, q.x, q.y, 1, { far: 20, more: 0.6 }); if (!e) return null; const way = gate(e), all = patches(g, e, q.rich, 3, 3.1, 2.4, r), grass = kind === 'cold' ? '#a9c27c' : kind === 'dry' ? '#b9c26c' : '#9fcb68';
     parts.forEach((p, k) => { if (!k) put(p, m, e, e.s, { w: '#b8463c', r: st.r[0] }); for (const f of all[k]) { const small = hypot(f[1][0] - f[0][0], f[1][1] - f[0][1]) * hypot(f[2][0] - f[1][0], f[2][1] - f[1][1]) < 4; const F0 = sown(f, grass, 3, -e.th); p.fields.push(F0); f.forEach((a, i) => { const b = f[(i + 1) % 4]; for (const [u, v] of [[0.03, 0.4], [0.58, 0.97]]) p.fields.push(hedge([lerp(a[0], b[0], u), lerp(a[1], b[1], u)], [lerp(a[0], b[0], v), lerp(a[1], b[1], v)], green())); }); for (let c = 0; c < (cow ? 4 : 6) / (small ? 2 : 1); c++) { const [x, y] = inside(f, 0.15 + r() * 0.7, 0.15 + r() * 0.7); p.things.push({ m: cow ? 'cow' : 'sheep', x, y, th: r() * 6.283, s: cow ? 1.15 : 1.2, gy: F0.y + 0.075, w: cow ? pick(r, ['#a5583f', '#fff4e0', '#7a4a3a', '#c98a55']) : undefined, o: 0.35 + r() * 0.4 }); } } if (cow) strew(p, 'haystack', e.f.x, e.f.y, 1, 2.6, 1); }); return done(e, way);
   }
-  if (q.good === 'coal' || q.good === 'ironore') {
-    const e = stand('pit', q.x, q.y, 1.15, { far: 18, more: 0.5 }); if (!e) return null; const way = gate(e), c = HEAP[q.good];
+  if (HEAP[q.good]) {
+    const e = stand('pit', q.x, q.y, 1.15, { far: q.good === 'copperore' ? 44 : 18, more: 0.5 }); if (!e) return null; const way = gate(e), c = HEAP[q.good];
     parts.forEach((p, k) => { if (!k) { put(p, 'pit', e, e.s, { o: 0.02 }); const [x, y] = spotOf(e, -0.98 * e.s, -0.02); p.smoke.push({ x, y, up: 0.78 * e.s, small: 1 }); } else if (k === 2) { const t = stand('pit', e.x, e.y, 1.05, { from: 2, far: 8 }); if (t) { put(p, 'pit', t, t.s); const [x, y] = spotOf(t, -0.98 * t.s, -0.02); p.smoke.push({ x, y, up: 0.78 * t.s, small: 1 }); } } const t = stand('heap', e.x, e.y, 0.62, { from: 1.2, far: 7 }); if (t) put(p, 'heap', t, t.s, { w: c, o: 0.05 }); for (let i = 0; i < 2; i++) { const o = stand(kind === 'dry' ? 'flatroof' : 'cottage', e.x, e.y, 0.86, { from: 2, far: 8, more: 0.2 }); if (o) put(p, kind === 'dry' ? 'flatroof' : 'cottage', o, o.s, { w: pick(r, st.w), r: '#4a4560', o: 0.2 }); } }); return done(e, way);
   }
-  const m = { stone: 'quarry', clay: 'claypit', salt: 'saltpans', nitrates: 'nitrepit', sulphur: 'sulphur' }[q.good]; if (!m) return null; const e = stand(m, q.x, q.y, 1, { far: 18, more: 0.4 }); if (!e) return null; const way = gate(e);
+  const m = { stone: 'quarry', clay: 'claypit', salt: 'saltpans', nitrates: 'nitrepit', sulphur: 'sulphur', limestone: 'limepit' }[q.good]; if (!m) return null; const e = stand(m, q.x, q.y, 1, { far: 18, more: 0.4 }); if (!e) return null; const way = gate(e);
   parts.forEach((p, k) => { const t = k ? stand(m, e.x, e.y, 1, { from: 1.6, far: 9 }) : e; if (t) { put(p, m, t, t.s, { w: pick(r, st.w), r: st.r[0], o: 0.02 }); reek(p, m, t); } }); return done(e, way);
 }
 
+/** Puts a model of a site where room was found for it, with its smoke. */
+const put = (p: Part, m: string, e: { x: number; y: number; th: number }): void => { p.things.push({ m, x: e.x, y: e.y, th: e.th, s: 1, o: 0.03 }); reek(p, m, { ...e, s: 1 }); };
 /** Whether one gets away from a gate at all: out of the crowd that has grown up around it, to open land. */
-function leaves([x, y]: Pt, busy: Uint8Array, cost: Float32Array): boolean {
+function leaves([x, y]: Pt, busy: Uint8Array, cost: Float32Array, far = 13, /** Gets every cell one can reach, where one does not get away. */ closed?: Set<number>): boolean {
   const c0 = cellAt(x, y), seen = new Set([c0]), l = [c0]; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (hypot((c0 % W) + i - x, ((c0 / W) | 0) + j - y) < 1.15) { const c = c0 + j * W + i; if (!seen.has(c)) { seen.add(c); l.push(c); } } const shut = (c: number) => cost[c] > NO || full(busy, c)[0] > 1;
-  for (const c of l) { if (hypot((c % W) - x, ((c / W) | 0) - y) > 13) return true; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const n = c + j * W + i; if (seen.has(n) || shut(n) || (i && j && (shut(c + i) || shut(c + j * W)))) continue; seen.add(n); l.push(n); } } return false;
+  for (const c of l) { if (hypot((c % W) - x, ((c / W) | 0) - y) > far) return true; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const n = c + j * W + i; if (seen.has(n) || shut(n) || (i && j && (shut(c + i) || shut(c + j * W)))) continue; seen.add(n); l.push(n); } } if (closed) for (const c of l) closed.add(c); return false;
+}
+/** Which piece of land everything lies on: people go from any point of one to any other, over bridges too. Gives the number of the nearest piece that is more than a scrap, or -1. */
+function pieces(cost: Float32Array, leaps: Leap[]): (x: number, y: number, r: number) => number {
+  const at = new Int32Array(cost.length).fill(-1), size: number[] = [], l: number[] = [], root: number[] = [], find = (i: number): number => { while (root[i] !== i) i = root[i]; return i; };
+  for (let c0 = 0; c0 < at.length; c0++) { if (at[c0] >= 0 || cost[c0] > NO) continue; const k = size.length; l.length = 0; l.push(c0); at[c0] = k; for (let i = 0; i < l.length; i++) for (const d of [1, -1, W, -W]) { const n = l[i] + d; if (n >= 0 && n < at.length && at[n] < 0 && cost[n] <= NO) { at[n] = k; l.push(n); } } size.push(l.length); root.push(k); }
+  for (const e of leaps) { const a = at[e.a] < 0 ? -1 : find(at[e.a]), b = at[e.b] < 0 ? -1 : find(at[e.b]); if (a >= 0 && b >= 0 && a !== b) { root[Math.max(a, b)] = Math.min(a, b); size[Math.min(a, b)] += size[Math.max(a, b)]; } }
+  return (x, y, r) => { let best = -1, near = 1e9; for (let j = Math.ceil(y - r); j <= y + r; j++) for (let i = Math.ceil(x - r); i <= x + r; i++) { const k = i < 0 || j < 0 || i >= W || j >= H ? -1 : at[j * W + i], d = (i - x) * (i - x) + (j - y) * (j - y); if (k >= 0 && d < near && size[find(k)] >= 60) { near = d; best = find(k); } } return best; };
 }
 /** What the map says about the board. towns: the streets of every place, laid out or still to come. */
 export interface Lots { towns: (Town | null)[]; plots: Plot[] }
-/** Finds the ground for everything on the board and moves its sites there. Places and sites without any room leave the board, so that nobody is ever sent to one. */
-export function settle(b: Board, towns: Town[], g: Ground, wood: Uint8Array, cost: Float32Array): Lots {
-  const sea = openSea(), T = b.places.map((p, n) => { if (p.town >= 0) return towns[p.town]; const t = village(g, p, n, sea); if (t) pave(t, cost); return t; }), all = b.sites.map((q, i) => (T[q.node] ? plot(g, q, b.places[q.node], wood, cost, i) : null)); all.forEach((p, i) => { if (p && !leaves(p.gate, g.busy, cost)) all[i] = null; }); const plots = all.filter((p) => !!p);
+/** Finds the ground for everything on the board and moves its sites there. Places and sites without any room leave the board, so that nobody is ever sent to one. What came into the game after its first age gets what is left, and may shut nobody in: so on a land that is being played nothing ever moves. stops: where the railway of 1890 has its stations. */
+export function settle(b: Board, towns: Town[], g: Ground, wood: Uint8Array, cost: Float32Array, stops: (Halt | undefined)[] = [], leaps: Leap[] = []): Lots {
+  const sea = openSea(), T = b.places.map((p, n) => { if (p.town >= 0) return towns[p.town]; const t = village(g, p, n, sea); if (t) pave(t, cost); return t; }), first = (q: Site) => GOODS[q.good].age === 1, all = b.sites.map((q, i) => (T[q.node] && first(q) ? plot(g, q, b.places[q.node], wood, cost, i) : null)); all.forEach((p, i) => { if (p && !leaves(p.gate, g.busy, cost)) all[i] = null; });
+  const was = new Uint8Array(g.busy.length), land = pieces(cost, leaps), shut = (x: number, y: number) => all.some((p) => p && hypot(p.gate[0] - x, p.gate[1] - y) < 30 && !leaves(p.gate, g.busy, cost)); b.sites.forEach((q, i) => {
+    if (first(q)) return; const on = land(q.x, q.y, 3), same = (t: Town | null): t is Town => !!t && land(t.cx, t.cy, t.reach + 3) === on; if (!same(T[q.node])) { let d = 110; q.node = -1; T.forEach((t, n) => { const e = same(t) ? hypot(t.cx - q.x, t.cy - q.y) : d; if (e < d) { d = e; q.node = n; } }); } if (q.node < 0) return; was.set(g.busy); // up in the mountains there is often no room for a village: then people come from the nearest one that has a way there
+    const p = (all[i] = plot(g, q, b.places[q.node], wood, cost, i)); if (p && (shut(p.x, p.y) || !leaves(p.gate, g.busy, cost, 50))) all[i] = null; if (!all[i]) g.busy.set(was);
+  });
+  const plots = all.filter((p) => !!p); T.forEach((t, n) => { const p = b.places[n], h = t && halt(t, g, cost, (e, closed) => leaves(e, g.busy, cost, 50, closed), p.town >= 0 ? stops[p.town] : undefined); if (!t || !h) return; was.set(g.busy); book(g, t, h); if (shut(h.x, h.y)) g.busy.set(was); p.halt = h; });
+  b.sites.forEach((q, i) => { const p = all[i], r = rng(i * 53 + 5); if (!p || !HEAP[q.good]) return; for (let k = 0; k < 6 && !p.pump; k++) { const e = g.near('pumphouse', p.x, p.y, 1, r, { from: 1.4 + k, far: 13, more: 0.1 }); if (!e) continue; was.set(g.busy); g.mark(e.f, 0.1); if (shut(p.x, p.y)) { g.busy.set(was); continue; } p.foots.push(e.f); put(p.pump = part(), 'pumphouse', e); } }); // hardly any mine has no room for one
   b.sites = b.sites.filter((q, i) => { const p = all[i]; if (p) { const t = T[q.node]!; q.x = p.gate[0]; q.y = p.gate[1]; q.far = Math.max(4, Math.round(hypot(q.x - t.cx, q.y - t.cy) * 1.25 + 2)); } return !!p; }); b.ways = b.ways.filter((w) => T[w.a] && T[w.b]); b.places.forEach((p, n) => { const s = T[n]?.bay; if (p.coast && !(s && reaches(s, sea))) p.coast = false; }); b.sea = b.sea.filter((l) => T[l.a] && T[l.b] && b.places[l.a].coast && b.places[l.b].coast); return { towns: T, plots };
 }

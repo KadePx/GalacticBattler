@@ -3,7 +3,7 @@
 import { unpack } from '../file';
 import { drawn, softLakes, waterMap } from '../maps';
 import type { Board, Lane, Old, Place, Site, Way } from '../game/net';
-import { GOODS, type Climate } from '../game/rules';
+import { GOODS, SOFAR, type Climate } from '../game/rules';
 import { coarse, setWater, toll } from '../game/terrain';
 import { KM_W, route, wholeLand, type Land, type Place as Spot0 } from '../land/maker';
 import { hypot, setField } from '../paper';
@@ -66,7 +66,7 @@ function old(p: Plan, places: Place[]): Pick<Board, 'cross' | 'old'> {
 const DIR = 'public/groundwork/boards', args = proc.argv.slice(2), one = args.indexOf('--one');
 if (one >= 0) {
   const seed = +args[one + 1], t = performance.now(), p = unpack(new Uint8Array(zlib.inflateSync(fs.readFileSync(`public/groundwork/lands/${seed}.bin`)))); setField(p.maps.field); setWater(coarse(waterMap(drawn(p.maps.rivers), softLakes(p.maps.lake))));
-  const n = net(wholeLand(seed)), b: Board = { land: seed, ...n, sites: n.sites.filter((s) => GOODS[s.good].age === 1), ...old(p, n.places) }, text = JSON.stringify(b); fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(`${DIR}/${seed}.json`, text);
+  const n = net(wholeLand(seed)), b: Board = { land: seed, ...n, sites: [...n.sites.filter((s) => GOODS[s.good].age === 1), ...SOFAR.goods.flatMap((g) => n.sites.filter((s) => s.good === g))], ...old(p, n.places) }, text = JSON.stringify(b); fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(`${DIR}/${seed}.json`, text);
   const root = b.places.map((_, i) => i).concat(b.cross.map((_, i) => b.places.length + i)), find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i]))); for (const e of b.old) root[find(e.a)] = find(e.b); const g = new Map<number, number[]>(); p.towns.forEach((_, k) => { const r = find(k); g.set(r, [...(g.get(r) ?? []), k]); });
   console.log(`\nland ${seed}, ${((performance.now() - t) / 1000).toFixed(1)} s, ${Math.round(text.length / 1024)} KB: ${b.places.length} places, ${b.sites.length} sites, ${b.ways.length} ways, ${b.sea.length} lanes\n  ${b.old.length} old stretches, ${b.cross.length} crossings; towns joined: ${[...g.values()].map((x) => x.join('+')).join(' | ')}\n  hard ${b.old.map((o) => o.hard).sort((a, c) => a - c).join(' ')}\n  hills ${b.old.map((o) => o.hills).sort((a, c) => a - c).join(' ')}`);
 } else { const all = args.map(Number).filter((n) => Number.isInteger(n) && n > 0); if (!all.length) throw new Error('Which lands? Give their numbers.'); proc.exitCode = (await each(all.map((n) => ['--one', String(n)]))) ? 0 : 1; }

@@ -32,6 +32,8 @@ export class Flock {
   light(x: number, y: number, gy: number, up: number, at: number, size = 0.85): number {
     const k = this.lamps.findIndex((l) => l.from < this.clock()); if (k < 0) return -1; const [{ i }] = this.lamps.splice(k, 1), { position: P, aL, aO } = this.S.lamps; P.set([wx(x), gy, wz(y)], i * 3); aL.set([...linear('#ff9a3c').map((v) => v * 1.3), up], i * 4); aO.set([at, size], i * 2); this.sent(i, true); return i;
   }
+  /** A light that somebody carries: moved every frame. x, y, z: in the picture; size 0 puts it out. */
+  carry(i: number, x: number, y: number, z: number, up: number, size: number): void { if (i < 0) return; const { position: P, aL, aO } = this.S.lamps; P.set([x, y, z], i * 3); aL[i * 4 + 3] = up; aO[i * 2] = 0; aO[i * 2 + 1] = size; this.sent(i, true); }
   dark(i: number, now: number): void { this.S.lamps.aO[i * 2] = -Math.max(now, 0.001); this.lamps.push({ i, from: now + 0.05 }); this.sent(i, false); }
   private sent(i: number, all: boolean): void { const g = this.tools.lamps; for (const [k, n] of all ? ([['position', 3], ['aL', 4], ['aO', 2]] as const) : ([['aO', 2]] as const)) { const q = g.getAttribute(k) as THREE.BufferAttribute; q.addUpdateRange(i * n, n); q.needsUpdate = true; } }
 

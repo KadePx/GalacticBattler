@@ -4,10 +4,9 @@
 // stands on dry ground of its own. Nothing a browser has worked out is taken over, except the course of a way.
 import { cleanByName, placeName } from '../../commonworld/shared/text';
 import type { Commons, Order } from '../game/commons';
-import { INVENT } from '../game/rules';
 import { LANDS } from '../lands';
 import { setWater, toll, wet } from '../game/terrain';
-import { MAKERS, type End, type Step } from '../game/world';
+import { IDEAS, MAKERS, type End, type Step } from '../game/world';
 import { fieldAt, H, setField, W } from '../paper';
 import type { Pt } from '../types';
 import type { Ground } from './ground';
@@ -36,8 +35,10 @@ export class Judge {
       case 'stop': return id < 0 ? ODD : { do: 'stop', id };
       case 'close': return id < 0 ? ODD : { do: 'close', id };
       case 'shrink': return int(a.i, b.sites.length) ? { do: 'shrink', i: a.i } : ODD;
-      case 'well': case 'harbour': return n < 0 ? ODD : { do: a.do, n };
-      case 'invent': return n < 0 || !INVENT.some((v) => v.id === a.id && v.age === 1) ? ODD : { do: 'invent', id: a.id as string, n };
+      case 'steam': return id < 0 ? ODD : { do: 'steam', id };
+      case 'pump': return int(a.i, b.sites.length) ? { do: 'pump', i: a.i } : ODD;
+      case 'well': case 'harbour': case 'cranes': return n < 0 ? ODD : { do: a.do, n };
+      case 'invent': return n < 0 || !IDEAS.some((v) => v.id === a.id) ? ODD : { do: 'invent', id: a.id as string, n };
       case 'works': { const at = this.spot(n, a); return !MAKERS.some((v) => v.id === a.w) ? ODD : typeof at === 'string' ? at : { do: 'works', w: a.w as string, n, ...at }; }
       case 'store': case 'big': { const at = this.spot(n, a); return typeof at === 'string' ? at : { do: a.do, n, ...at }; }
       case 'site': { if (!int(a.i, b.sites.length)) return ODD; if (s.door[a.i] >= 0 || s.level[a.i] + s.coming[a.i] > 0) return { do: 'site', i: a.i }; const steps = this.steps(a.steps); return !steps || !this.leads(steps, { site: a.i }) || !this.joined(steps) ? LATE : { do: 'site', i: a.i, steps }; }
@@ -45,7 +46,7 @@ export class Judge {
         if (n < 0 || !Array.isArray(a.steps)) return ODD; const steps = a.steps.length ? this.steps(a.steps) : [], i = b.sites.findIndex((q) => q.node === n && q.good === a.good), then = i < 0 ? null : this.steps(a.then), name = placeName(a.name); if (!steps || (steps.length && (!this.leads(steps, { v: n }) || !this.joined(steps))) || (i >= 0 && (!then || !this.leads(then, { site: i }) || !this.joined(then, n)))) return LATE;
         return { do: 'found', n, ...(i < 0 ? {} : { good: b.sites[i].good }), steps, ...(then ? { then } : {}), ...(name && !this.taken(name, n) ? { name } : {}) };
       }
-      case 'road': { const steps = this.steps(a.steps), to = a.to === 'road' ? 'road' : a.to === 'track' ? 'track' : null; return !to ? ODD : !steps?.length ? LATE : { do: 'road', to, steps, ...(n >= 0 && s.size[n] ? { n } : {}), ...(a.wide === true && to === 'road' ? { wide: true } : {}) }; }
+      case 'road': { const to = a.to === 'road' || a.to === 'track' || a.to === 'rail' ? a.to : null, steps = this.steps(a.steps, to === 'rail'); return !to ? ODD : !steps?.length ? LATE : { do: 'road', to, steps, ...(n >= 0 && s.size[n] ? { n } : {}), ...(a.wide === true && to === 'road' ? { wide: true } : {}) }; }
       default: return ODD;
     }
   }
@@ -66,11 +67,11 @@ export class Judge {
   private at(L: number, s: number): Pt | null { const q = this.line(L); if (!q) return null; const { p, len } = q; let a = 0, b = len.length - 1; if (s < -0.5 || s > len[b] + 0.5) return null; while (b - a > 1) { const m = (a + b) >> 1; if (len[m] <= s) a = m; else b = m; } const f = Math.min(1, Math.max(0, (s - len[a]) / (len[b] - len[a] || 1))); return [p[a][0] + (p[b][0] - p[a][0]) * f, p[a][1] + (p[b][1] - p[a][1]) * f]; }
   /** A number along a line, short, but never off its end. */
   private along(L: number, s: unknown): number | null { if (!int(L, this.w.L0 + this.w.s.lines.length) || !fin(s)) return null; let a = 1e9, b = -1e9; for (const e of this.w.s.edges) if (e.line === L) { a = Math.min(a, e.s0); b = Math.max(b, e.s1); } return a > b || s < a - 0.01 || s > b + 0.01 ? null : Math.min(b, Math.max(a, cut(s, 1000))); }
-  /** What a new way starts from or leads to, if it really lies where the way begins. Only places and old crossings go by their number: all other ends get new ones when somebody's work is rolled back, so they are written down as what they lie on. */
-  private end(e: unknown, p: Pt): End | null {
-    const { s, b, P } = this.w, near = (q: Pt | null) => !!q && far(q, p) < NEAR; if (!obj(e)) return null; if ('site' in e) return int(e.site, b.sites.length) && near([b.sites[e.site].x, b.sites[e.site].y]) ? { site: e.site } : null;
-    if ('line' in e) { const m = this.along(e.line as number, e.s); return m !== null && near(this.at(e.line as number, m)) ? { line: e.line as number, s: m } : null; } if (!int(e.v, s.ends.length)) return null; const v = e.v; if (v < P && this.g.squares[v].some(near)) return { v };
-    for (const q of s.edges) if (q.a === v || q.b === v) { const m = q.a === v ? q.s0 : q.s1; if (near(this.at(q.line, m))) return v < P + b.cross.length ? { v } : { line: q.line, s: m }; } const i = s.door.indexOf(v); return i >= 0 && near([b.sites[i].x, b.sites[i].y]) ? { site: i } : null;
+  /** What a new way starts from or leads to, if it really lies where the way begins. rail: trains have halts of their own, and lines that no road joins. Only places and old crossings go by their number: all other ends get new ones when somebody's work is rolled back, so they are written down as what they lie on. */
+  private end(e: unknown, p: Pt, rail: boolean): End | null {
+    const { w } = this, { s, b, P } = w, near = (q: Pt | null) => !!q && far(q, p) < NEAR; if (!obj(e)) return null; if ('site' in e) return !rail && int(e.site, b.sites.length) && near([b.sites[e.site].x, b.sites[e.site].y]) ? { site: e.site } : null;
+    if ('line' in e) { const m = this.along(e.line as number, e.s); return m !== null && w.railed(e.line as number) === rail && near(this.at(e.line as number, m)) ? { line: e.line as number, s: m } : null; } if (!int(e.v, s.ends.length)) return null; const v = e.v; if (v < P) { const h = b.places[v].halt; if (rail ? !!h && near([h.x, h.y]) : this.g.squares[v].some(near)) return { v }; }
+    for (const q of s.edges) if ((q.a === v || q.b === v) && w.railed(q.line) === rail) { const m = q.a === v ? q.s0 : q.s1; if (near(this.at(q.line, m))) return v < P + b.cross.length ? { v } : { line: q.line, s: m }; } const i = s.door.indexOf(v); return !rail && i >= 0 && near([b.sites[i].x, b.sites[i].y]) ? { site: i } : null;
   }
   /** The course of a new way: point by point over land, rivers only where a bridge can cross. */
   private course(raw: unknown): { p: Pt[]; bridges: number } | null {
@@ -81,10 +82,10 @@ export class Judge {
     }
     return p.length < 2 ? null : { p, bridges };
   }
-  private steps(raw: unknown): Step[] | null {
+  private steps(raw: unknown, rail = false): Step[] | null {
     if (!Array.isArray(raw) || !raw.length || raw.length > STEPS) return null; const out: Step[] = []; let n = 0; for (const q of raw as unknown[]) {
-      if (!obj(q)) return null; if ('line' in q) { const s0 = this.along(q.line as number, q.s0), s1 = this.along(q.line as number, q.s1); if (s0 === null || s1 === null) return null; out.push({ line: q.line as number, s0, s1 }); continue; }
-      const c = this.course(q.pts); if (!c || (n += c.p.length) > POINTS) return null; const a = this.end(q.a, c.p[0]), b = this.end(q.b, c.p[c.p.length - 1]); if (!a || !b) return null; const t = toll(c.p); out.push({ a, b, km: cut(t.km, 1000), hard: cut(t.hard, 1e4), hills: cut(t.hills, 1e4), bridges: c.bridges, pts: c.p });
+      if (!obj(q)) return null; if ('line' in q) { const s0 = this.along(q.line as number, q.s0), s1 = this.along(q.line as number, q.s1); if (s0 === null || s1 === null || this.w.railed(q.line as number) !== rail) return null; out.push({ line: q.line as number, s0, s1 }); continue; }
+      const c = this.course(q.pts); if (!c || (n += c.p.length) > POINTS) return null; const a = this.end(q.a, c.p[0], rail), b = this.end(q.b, c.p[c.p.length - 1], rail); if (!a || !b) return null; const t = toll(c.p); out.push({ a, b, km: cut(t.km, 1000), hard: cut(t.hard, 1e4), hills: cut(t.hills, 1e4), bridges: c.bridges, pts: c.p });
     } return out;
   }
   /** Where a stretch begins or ends: the number of the end there, if it is one, and the point on the map. */

@@ -232,19 +232,19 @@ vec2 waves(int i, vec2 p) { return i < 0 ? vec2(sin(uTime * .33 + p.y * .06 + fl
 void main() {
   vec3 ro = uCam, rd = vDir; vec2 k = rd.xz / rd.y, kx = dFdx(k), ky = dFdy(k), st = texelFetch(uStart, ivec2(gl_FragCoord.xy), 0).rg; float len = length(rd), T = 1., kp = uPxA * len / abs(rd.y), lod = 0., y0 = min(st.x, ro.y), low = ro.y - .5, lk = length(k); vec3 dr = rd / len, hit = ro; int i; bool level = dr.y > (uOpen < 1. ? -.004 : -.08);
   if (level || y0 > low) { // a ray this flat would slip through whole hills between one sheet and the next, and one that rises never meets a sheet from above: it walks along until paper stands higher than it is
-    vec2 h = vec2(dr.x < 0. ? min(dr.x, -1e-6) : max(dr.x, 1e-6), dr.z < 0. ? min(dr.z, -1e-6) : max(dr.z, 1e-6)), e0 = (-.5 * FS - ro.xz) / h, e1 = (.5 * FS - ro.xz) / h; vec4 s = vec4(0.); int jn = 0, L = 3, met = 0;
+    vec2 h = vec2(dr.x < 0. ? min(dr.x, -1e-6) : max(dr.x, 1e-6), dr.z < 0. ? min(dr.z, -1e-6) : max(dr.z, 1e-6)), e0 = (-.5 * FS - ro.xz) / h, e1 = (.5 * FS - ro.xz) / h; vec4 s = vec4(0.); int jn = 0, L = 3, met = level && dr.y < -.004 ? 2 : 0; // 1: met paper, 2: only the deep sea far out
     bool bare = st.y > 9e3; float t = max(bare ? .5 : max(st.y, .5), max(min(e0.x, e1.x), min(e0.y, e1.y)) + .01), end = uOpen < 1. || (bare && dr.y > 0.) ? 0. : min(max(e0.x, e1.x), max(e0.y, e1.y)) - .01, was = -99., go = 0., near = -.5, tn = 0., g = 0., px = 0., need = 0.; if (dr.y > 0.) end = min(end, (top0(sheetOf(uPeak)) - ro.y) / dr.y + 1.); else if (!level) end = min(end, (low - ro.y) / dr.y);
-    for (int m = 0; m < WALK && t < end; m++) {
+    for (int m = 0; m < WALK && t < end && met != 1; m++) { // the only way out: with a break in the middle, Intel's driver forgets what comes after the loop for some pixels, and light speckles run along the horizon
       vec3 P = ro + dr * t; px = uPxA * t; float S = exp2(float(L) + 2.); vec2 q = P.xz + FS * .5, sq = floor(q / S), e = ((sq + step(0., h)) * S - q) / h; float out1 = min(e.x, e.y) + .005 + t * 1e-6; int o = below(P.y + min(dr.y * out1, 0.) - px * .5) + 1; bool over = o >= 0 && thr0(o) >= texelFetch(uTop, ivec2(sq), L).r * uPeak;
       if (over) { t += out1; L = min(L + 1, 3); was = -99.; } // nothing in this square of land reaches up to the ray: on to the next
       else if (L > 0) L--;
       else {
-        i = below(P.y + px * .5) + 1; lod = clamp(log2(px * 2.), 0., 4.); s = fld(P.xz + waves(i, P.xz), lod); g = dot(s.yz, dr.xz); need = thr0(i) - s.x; if (need <= 0. || i <= -8) { met = 1; break; }
+        i = below(P.y + px * .5) + 1; lod = clamp(log2(px * 2.), 0., 4.); s = fld(P.xz + waves(i, P.xz), lod); g = dot(s.yz, dr.xz); need = thr0(i) - s.x; if (need <= 0. || i <= -8) met = 1; else {
         int j = sheetOf(s.x), u = below(P.y); float c = (top0(j) - P.y) / px; if (c > near) { near = c; tn = t; jn = j; } // the edge of a sheet right below: part of this pixel
-        was = s.x; go = min((sqrt(g * g + 2. * BEND * need) - g) / BEND, out1); if (dr.y < -1e-5) go = min(go, (P.y - top0(u)) / -dr.y + .01); go = max(go, max(px * .7, .05)); t += go; // as far as it may go, seeing how sharply land can bend upward
+        was = s.x; go = min((sqrt(g * g + 2. * BEND * need) - g) / BEND, out1); if (dr.y < -1e-5) go = min(go, (P.y - top0(u)) / -dr.y + .01); go = max(go, max(px * .7, .05)); t += go; } // as far as it may go, seeing how sharply land can bend upward
       }
     }
-    if (met == 0 && level && dr.y < -.004) { met = 1; t = 1e5; } i = max(below(ro.y + dr.y * t) + 1, -8); bool flat1 = met > 0 && (i <= -8 || was >= thr0(i)); // past the edge of the map the deep sea goes on to the horizon
+    if (met == 2) t = 1e5; i = max(below(ro.y + dr.y * t) + 1, -8); bool flat1 = met > 0 && (i <= -8 || was >= thr0(i)); // past the edge of the map the deep sea goes on to the horizon
     float a = 0., v = 0., deep = 1e3, wide = 0.;
     if (met > 0 && !flat1) { t -= clamp((s.x - thr0(i)) / max(g, 1e-3), 0., go); float y1 = top0(i), th = y1 - top0(i - 1), y = ro.y + dr.y * t; a = mix(clamp((min(y + px * .5, y1) - max(y - px * .5, y1 - THICK * th)) / px, 0., 1.), THICK, smoothstep(.5, 1.5, px / th)); v = (y1 - y) / (THICK * th); if (dr.y < 0.) deep = max(y - top0(i - 1), 0.) / -dr.y;
       #ifndef AFAR
@@ -295,7 +295,7 @@ void main() {
     c += h.z * q; sum += h.z; if (cut || dark) cuts += h.z; if (h.z > best) { best = h.z; hit = P; }
   }
   oC = vec4(haze(c / sum, hit), 1. - cuts / sum); vec4 cp = uVP * vec4(hit, 1.); gl_FragDepth = cp.z / cp.w * .5 + .5;
-  if (level) { oC = mix(vec4(pk(skyOf(dr)), 1.), oC, 1. - T); if (T > .5) gl_FragDepth = 1.; }
+  if (level && T > .004) { oC = mix(vec4(pk(skyOf(dr)), 1.), oC, 1. - T); if (T > .5) gl_FragDepth = 1.; } // only where some sky shows
 }`;
 export function makeLandMesh(U: Uniforms): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   const m = new THREE.Mesh(tri, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, defines: { TOWNS, DEEP: '.55' }, uniforms: U, vertexShader: 'uniform mat4 uIVP; uniform vec3 uCam; out vec3 vDir; void main(){ vec4 a=uIVP*vec4(position.xy,1.,1.); vDir=a.xyz/a.w-uCam; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: '#define PIXEL gl_FragCoord.xy\n#define WALK 160\n#define BEND .3\n' + HEAD + LAND, depthFunc: THREE.AlwaysDepth })); m.frustumCulled = false; m.renderOrder = -10; return m;

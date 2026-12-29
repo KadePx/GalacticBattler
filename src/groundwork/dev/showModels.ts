@@ -6,7 +6,7 @@
 // size=1.4 makes them larger, high=0.5 squeezes them, smoke=0 lets no smoke rise. site=grainmill shows how that work is
 // built instead: pegged out, half grown between scaffolds, and nearly done.
 import { PLAN } from '../footprint';
-import { AXLE, CHIMNEYS, GAME_MODELS, GAME_PLAN, WHEELS } from '../game/models';
+import { AXLE, CHIMNEYS, GAME_MODELS, GAME_PLAN, WAGONS, WHEELS } from '../game/models';
 import type { Paint } from '../gfx/props';
 import type { Picture } from '../gfx/render';
 import { copies } from '../gfx/shapes';
@@ -14,10 +14,10 @@ import { ground, H, ss, W, wx, wz } from '../paper';
 import type { Ready } from '../prepare';
 
 /** The rows of the sheet, as for a group photograph: the tall ones at the back, and shorter rows towards the front, where everything looks larger. A few old houses stand among them to compare sizes. */
-const ROWS = ['church engineworks storehouse brickworks forge woolmill grainmill hall', 'sawmill smithy saltery stockyard powdermill tarkiln cottage town', 'quarry claypit saltpans nitrepit sulphur fold cowshed', 'camp logpile stump haystack fishhut netrack jetty barn', 'cow tent pegs scaffold stack'];
+const ROWS = ['church engineworks storehouse brickworks forge woolmill grainmill hall', 'sawmill smithy saltery stockyard powdermill tarkiln cottage town', 'quarry claypit saltpans nitrepit sulphur fold cowshed', 'cokeovens blastfurnace rollingmill coppersmelter limepit pumphouse halt cranes', 'camp logpile stump haystack fishhut netrack jetty barn', 'cow tent pegs scaffold stack'];
 /** Walls and roof of each, about as the game colours them. */
 const COLOURS: Record<string, [wall: string, roof: string]> = {
-  sawmill: ['#f4dfc2', '#3f7d7c'], brickworks: ['#fbf3e4', '#c9443c'], forge: ['#e8dcc6', '#4a3f5e'], smithy: ['#fbf3e4', '#4a3f5e'], grainmill: ['#fff4e0', '#e9b949'], saltery: ['#dfe9e4', '#39708a'], stockyard: ['#f0c7a4', '#b63d45'], woolmill: ['#fbf3e4', '#8a4a6b'], powdermill: ['#f7e6b8', '#d9533f'], tarkiln: ['#f4dfc2', '#39505e'],
+  sawmill: ['#f4dfc2', '#3f7d7c'], brickworks: ['#fbf3e4', '#c9443c'], forge: ['#e8dcc6', '#4a3f5e'], smithy: ['#fbf3e4', '#4a3f5e'], grainmill: ['#fff4e0', '#e9b949'], saltery: ['#dfe9e4', '#39708a'], stockyard: ['#f0c7a4', '#b63d45'], woolmill: ['#fbf3e4', '#8a4a6b'], powdermill: ['#f7e6b8', '#d9533f'], tarkiln: ['#f4dfc2', '#39505e'], rollingmill: ['#d3775c', '#3f7d7c'], pumphouse: ['#fbf3e4', '#3c3350'], halt: ['#fbf3e4', '#d9533f'], loco: ['#2f938b', '#d9503f'], coach: ['#d9533f', '#fff4e0'], van: ['#ea5a45', '#4a3f5e'], heaped: ['#7f9fa8', '#fff'], sacked: ['#ffd04f', '#fff'], casked: ['#4cc6ca', '#fff'], barred: ['#edc48f', '#fff'],
   storehouse: ['#f7e6b8', '#c9443c'], engineworks: ['#c65f48', '#3c3350'], camp: ['#ffffff', '#4f8a5a'], cow: ['#a5583f', '#ffffff'], cowshed: ['#b8463c', '#d9533f'], barn: ['#b8463c', '#c9443c'], stack: ['#e9b949', '#ffffff'], tent: ['#e9b949', '#d9503f'], scaffold: ['#fff4e0', '#d9503f'], fishhut: ['#dfe9e4', '#2f938b'], cottage: ['#fbf3e4', '#d9533f'], church: ['#fbf3e4', '#c9443c'], town: ['#f0c7a4', '#3f7d7c'], hall: ['#f4dfc2', '#d9533f'], heap: ['#6d5a72', '#ffffff'],
 };
 
@@ -37,7 +37,7 @@ function build(pic: Picture, shapes: Ready['shapes'], m: string, X: number, Y: n
 export function show(pic: Picture, ready: Ready, q: URLSearchParams): void {
   const { props, paints } = pic, num = (k: string, d: number) => { const n = parseFloat(q.get(k) ?? ''); return Number.isFinite(n) ? n : d; }, { shapes } = ready, [X, Y] = (q.get('at') ?? '380,186').split(',').map(Number), wide = num('wide', 34), turned = num('turned', 0.02), high = num('high', 1), size = num('size', 1), smoke = num('smoke', 1);
   const list = q.get('only')?.split(',').filter((m) => GAME_MODELS[m] ?? shapes.models[m]), GAP = num('gap', 0.75), ROOM = num('room', 1.9), wheel: Paint = paints.twin(paints.mill, { uAxle: { value: AXLE } });
-  for (const [m, make] of Object.entries(GAME_MODELS)) shapes.models[m] = make().geo();
+  for (const [m, make] of Object.entries({ ...GAME_MODELS, ...WAGONS })) shapes.models[m] = make().geo();
   const site = q.get('site'); if (site && GAME_MODELS[site]) { build(pic, shapes, site, X, Y, WHEELS.has(site) ? wheel : paints.brick); return; }
   // one row after another, each as deep as its deepest model, all of them round the middle
   interface Spot { m: string; x: number; z: number; th: number }

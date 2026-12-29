@@ -22,6 +22,8 @@ export interface Good {
   /** Where it gives less than elsewhere, and how much of the full rate. */
   poor?: Partial<Record<Climate, number>>;
   where?: string;
+  /** The works stop when so many lie at a place: more than that nobody makes ahead. */
+  most?: number;
 }
 
 export const GOODS: Record<string, Good> = {
@@ -69,7 +71,7 @@ export const GOODS: Record<string, Good> = {
   coke: { name: 'Coke', age: 2, fam: 'metal', w: 3 },
   tallow: { name: 'Tallow', age: 2, fam: 'chem', w: 2 },
   rails: { name: 'Rails', age: 2, fam: 'metal', w: 2 },
-  engines: { name: 'Engines', age: 2, fam: 'metal', w: 2 },
+  engines: { name: 'Engines', age: 2, fam: 'metal', w: 2, most: 12 },
   cement: { name: 'Cement', age: 2, fam: 'kiln', w: 3 },
   soda: { name: 'Soda', age: 2, fam: 'chem', w: 2 },
   glass: { name: 'Glass', age: 2, fam: 'kiln', w: 2 },
@@ -245,6 +247,7 @@ export const BUILD: Build[] = [
   { id: 'sewers', name: 'Sewers', age: 2, h: 10, parts: { bricks: 100, cement: 50 }, kind: 'town' },
   { id: 'school', name: 'School', age: 2, h: 5, parts: { bricks: 50, glass: 16, paper: 25 }, kind: 'town' },
   { id: 'deepmine', name: 'Steam pump for a mine', age: 2, h: 6, parts: { engines: 1, planks: 20, bricks: 10 }, kind: 'land', note: 'Half as much again, and brings a tired mine back' },
+  { id: 'cranes', name: 'Steam cranes', age: 2, h: 8, parts: { engines: 1, iron: 20, planks: 30, stone: 30 }, kind: 'link', note: 'Three times as many ships at a harbour' },
   { id: 'steamharbour', name: 'Steam harbour and ships', age: 2, h: 24, parts: { cement: 80, stone: 100, iron: 65, engines: 5, planks: 50, tar: 13, flour: 15, 'saltfish|meat|tins': 15 }, kind: 'link' },
   { id: 'feverstation', name: 'Fever station', age: 2, h: 5, parts: { planks: 25, medicine: 16, soap: 8 }, kind: 'town', climates: ['hot'] },
   { id: 'greatline', name: 'The great line, with its tunnel', age: 2, h: 420, parts: { rails: 440, planks: 300, stone: 440, tar: 40, powder: 300, bricks: 580, cement: 330, engines: 14, copper: 25, tools: 80, woollens: 55, medicine: 55, flour: 120, 'saltfish|meat|tins': 120, 'tea|sugar|fruit': 55 }, kind: 'big', note: 'Joins the cold north to the hot south' },
@@ -312,6 +315,8 @@ export const WEAR = { 1: 0.4, 2: 1, 3: 1.7 } as const, ROOM = { 1: 0.4, 2: 1, 3:
 export const DRIVES = { fire: 1, wheel: 1, steam: 2, current: 3 } as const;
 /** Batches an hour at speed 1. */
 export const RATE = 2;
+/** What of the second age is in the game so far. Whatever comes next is put at the end of its list, never in between: saved lands count their goods in this order. */
+export const SOFAR = { goods: ['limestone', 'copperore', 'coke', 'copper', 'engines', 'rails'], works: ['cokeovens', 'blastfurnace', 'rollingmill', 'engineworks', 'coppersmelter'], inventions: ['cokeiron', 'railways'] };
 /** What kind of building a works needs. */
 export const builtAs = (w: Works, steam = w.drive === 'steam'): string => w.built ?? (w.age === 1 ? (w.drive === 'wheel' ? (steam ? 'steamworks' : 'wheelworks') : 'kilnworks') : w.age === 2 ? (steam ? 'steamworks' : w.drive === 'wheel' ? 'wheelworks' : 'bigkiln') : w.fam === 'metal' ? 'steelplant' : 'factory');
 /** Who gets a scarce thing first. Basics: what towns and building sites live on. The world can put one invention or project first. */

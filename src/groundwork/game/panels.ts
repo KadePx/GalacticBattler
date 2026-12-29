@@ -4,7 +4,7 @@
 import type { Picture } from '../gfx/render';
 import type { Time } from '../gfx/light';
 import { type Land, LANDS } from '../lands';
-import { H, hypot, W } from '../paper';
+import { H, hypot, lerp, ss, W } from '../paper';
 import type { Pt } from '../types';
 import { measure, rooms, shelf } from '../ui';
 import { drawn, FIGURES, figure } from '../ui-figures';
@@ -13,18 +13,18 @@ import { again, cut, hang, paper, type Sheet } from '../ui-paper';
 import type { View } from '../view';
 import { type Card, Cards, fills, type Go, toolOf } from './cards';
 import type { Order } from './commons';
-import { engine, hand, sight, sign, sketch, small } from './figures';
+import { engine, hand, mill, sight, sign, sketch, small } from './figures';
 import type { Goal } from './find';
 import type { Deed } from './hands';
 import { icon, TINT } from './icons';
 import { Marks, type Sign, type Trace } from './marks';
 import { Plan, type Tools, type Worked } from './plan';
-import { amount, list, many, noun, type Say, siteOf, up, word } from './say';
+import { amount, list, many, noun, type Say, several, siteOf, up, word } from './say';
 import { Panel, safe } from './sheet';
 import type { Sound } from './sound';
 import type { Offer, Sort, Want } from './think';
 import type { Traffic } from './traffic';
-import { G, GI, opts, works, type Action, type Job } from './world';
+import { G, GI, IDS, opts, works, type Action, type Job } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T, on = document.body.classList;
 export interface Page extends Tools { view: View; say: Say; land: Land; pic: Picture; traffic: Traffic; sound: Sound; canvas: HTMLCanvasElement; /** What the player has been told already. */ seen: Set<string>; calm: boolean; touch: boolean; again: () => void; tour: () => void; hush: () => void; setTime: (t: Time) => void }
@@ -35,8 +35,9 @@ const low = (w: number, h: number, seed: number, right = true): Record<string, S
 const phone = (): boolean => innerWidth < 700 || innerHeight <= 480, narrow = (): boolean => innerWidth < 1100;
 
 export class Panels {
-  speed: Speed = 1; private before: Speed = 1; private readonly marks = new Marks($('#signs'), $('#lines')); private readonly cards: Cards; private readonly wants = new Panel($('#wants')); private readonly card = new Panel($('#card')); private readonly send = new Panel($('#send'));
+  speed: Speed = 1; private before: Speed = 1; private readonly marks = new Marks($('#signs'), $('#lines')); private readonly cards: Cards; private readonly wants = new Panel($('#wants')); private readonly card = new Panel($('#card')); private readonly send = new Panel($('#send')); private readonly cab = new Panel($('#ride'));
   private stack: Card[] = []; private plan: Plan | null = null; private list: Want[] = []; private open = ''; private unfolded = false; private worked = new Map<string, { at: number; edges: number; done: Worked | null }>(); private queue: Action[] = [];
+  /** The view goes along with a train: from where to where, for how long already, where the train is, and how everything was before. */ private trip: { a: number; b: number; t: number; x: number; y: number; seen: boolean; blown: boolean; end?: Card; turn: number; was: number; speed: Speed; cars: number[]; free: [number, number, number, number]; /** How far the view leans over: less where trees would hide the train. */ tilt: number; looked: number; go: Pt } | null = null; private off = -9;
   /** An order is on its way to the keeper of the land, or has come back with a no. */ private sent = false; private no = '';
   private since = 9; private slow = 9; private done: { j: Job; at: number; html: string; label: string }[] = []; private news: { text: string; act?: () => void; near: number }[] = []; private near = 0; private told = 0; private clock = 0; private far = false; private grip = -1; private shown = ''; private flows = ''; private year = '';
 
@@ -53,7 +54,7 @@ export class Panels {
     for (const q of [this.card, this.send]) { const b = document.createElement('button'); b.className = 'shut'; b.innerHTML = sign('shut'); b.setAttribute('aria-label', 'Close'); b.title = 'Close (Esc)'; b.addEventListener('click', () => (q === this.send ? this.drop() : this.shut())); q.el.append(b); }
 
     // the sheets they are on
-    paper($('#top'), (w, h) => hang(w, h, 11, false, w < innerWidth - 4)); paper(bar, shelf); paper(this.wants.el, (w, h) => (phone() ? low(w, h, 71, false) : hang(w, h, 71, false, true))); paper(this.card.el, (w, h) => (phone() ? low(w, h, 83) : hang(w, h, 83, true, false))); paper(this.send.el, (w, h) => this.under(w, h));
+    paper($('#top'), (w, h) => hang(w, h, 11, false, w < innerWidth - 4)); paper(bar, shelf); paper(this.wants.el, (w, h) => (phone() ? low(w, h, 71, false) : hang(w, h, 71, false, true))); paper(this.card.el, (w, h) => (phone() ? low(w, h, 83) : hang(w, h, 83, true, false))); paper(this.send.el, (w, h) => this.under(w, h)); paper(this.cab.el, (w, h) => { const f = this.cab.el.querySelector<HTMLElement>('.who'), t = this.cab.el.querySelector<HTMLElement>('.told'); return f && t ? stand(w, h, t.offsetTop - 20, f.offsetTop + 13, f.offsetLeft + 6, f.offsetLeft + (f.firstElementChild as HTMLElement).getBoundingClientRect().width - 6, 63, w > innerWidth - 60) : { under: [] }; });
     paper(north, (w, h) => { const line = (o: number) => cut([[w + 40, -30 - o], [w - 1, -9 - o], [w - 16, 1 - o], [12 - o, 4 - o], [-o, h * 0.5], [13 - o, h - 3 + o], [w - 16, h + 1 + o], [w - 1, h + 11 + o], [w + 40, h + 30 + o]], 41 + o, { r: 14, sway: 0.6 }); return { under: [{ c: 'half', d: line(5) }, { c: 'deep', d: line(0) }] }; });
     $('#north').addEventListener('transitionend', () => this.fit()); addEventListener('animationend', (e) => { if (e.target instanceof Element && e.target.matches('[data-room]')) this.fit(); }); const room = new ResizeObserver(() => this.fit()); document.querySelectorAll('[data-room]').forEach((e) => room.observe(e)); addEventListener('resize', () => { again(this.wants.el); again(this.card.el); again(this.send.el); this.fit(); this.marks.measure(); }); void document.fonts?.ready.then(() => { again(bar); this.fit(); this.marks.measure(); });
 
@@ -91,18 +92,50 @@ export class Panels {
   // ---------- once a frame ----------
   tick(dt: number): void {
     const { p } = this, { world, view, moves } = p; this.clock += dt; this.since += dt; this.slow += dt;
-    for (const n of world.news.splice(0)) if (n.t === 'done') this.finished(n.job); else if (n.t === 'grown') { this.tell(`${p.say.name(n.n)} is a ${p.say.size(n.n).toLowerCase()} now`, () => this.visit(n.n)); p.sound.play('grown'); } else this.finale();
+    const news = world.news.splice(0), first = news.some((n) => n.t === 'train'); for (const n of news) if (n.t === 'train') this.maiden(n.a, n.b); else if (n.t === 'done') { if (!first || n.job.what !== 'road' || n.job.to !== 'rail') this.finished(n.job); } else if (n.t === 'grown') { this.tell(`${p.say.name(n.n)} is a ${p.say.size(n.n).toLowerCase()} now`, () => this.visit(n.n)); p.sound.play('grown'); } else this.finale();
+    if (this.trip) this.along(dt);
     if (this.pull && this.plan?.over[this.grip]) { const at = this.ground(...this.pull); this.plan.over[this.grip] = at; this.marks.move(`grip${this.grip}`, ...at); if (this.clock - this.steered > 0.12) { this.pull = null; this.steered = this.clock; this.plan.steer(this.grip, ...at); this.renew(); } }
     // one way is worked out a frame, so that nobody notices
     const a = this.queue.shift(); if (a) { const act = moves.dress(a); this.worked.set(JSON.stringify(a), { at: world.s.hour, edges: world.s.edges.length, done: act && { act, q: world.quote(act), fresh: [], old: [], bridges: moves.bridges } }); if (!this.queue.length) this.since = 9; }
     if (this.slow > (this.wants.el.matches(':hover') ? 6 : 0.6)) { this.slow = 0; // under the mouse the list holds still
       this.list = this.mine(p.mind.wants()); this.ask(); if (this.worked.size > 300) this.worked.clear(); }
     if (this.since > 0.25) { this.since = 0; this.refresh(); }
-    if (!p.seen.has('move') && this.clock > 12 && !on.contains('tour')) { p.seen.add('move'); this.tell(p.touch ? 'Drag to move, pinch to come closer, twist to turn' : 'Drag to move, scroll to come closer, right-drag to turn'); }
+    if (!p.seen.has('move') && this.clock > 12 && !on.contains('tour') && !this.trip) { p.seen.add('move'); this.tell(p.touch ? 'Drag to move, pinch to come closer, twist to turn' : 'Drag to move, scroll to come closer, right-drag to turn'); }
     this.speak(dt); const turned = Math.abs(view.at.turn) > 0.02; if (turned !== on.contains('turned')) { on.toggle('turned', turned); this.fit(); } const star = $('#north svg'); if (star) star.style.transform = `rotate(${view.at.turn}rad)`; const far = view.eye > 120; if (far !== this.far) { this.far = far; $('#signs').classList.toggle('far', far); this.marks.measure(); } this.marks.draw(view);
   }
   /** The big project stands: whoever is here sees it at once, and in the shared world the others when they come back. */
-  finale(): void { const { p } = this, q = p.world.s.stands.find((x) => x.what === 'big'); p.sound.play('end'); this.stack = []; this.show({ k: 'end' }); if (q) this.look([[q.x - 3, q.y - 3], [q.x + 3, q.y + 3]], 24, true); }
+  finale(): void { const { p } = this, q = p.world.s.shops.find((x) => x.first); p.sound.play('end'); this.stack = []; this.show({ k: 'end' }); if (q) this.look([[q.x - 3, q.y - 3], [q.x + 3, q.y + 3]], 24, true); }
+  /** The first train of the land sets off, and whoever is here goes along with it. Those who are in the middle of something are only told. */
+  private maiden(a: number, b: number): void { if (this.plan || on.contains('tour')) this.tell(`The first train of the land leaves ${this.p.say.name(a)}`, () => this.ride([a, b], { k: 'train' }), 2); else this.ride([a, b], { k: 'train' }); }
+  /** The first railway is open: its card, and the whole line in sight. */
+  opening(turn?: number): void { const { view } = this.p; this.show({ k: 'train' }); setTimeout(() => { const pts = this.cards.first(); if (pts.length && this.stack[this.stack.length - 1]?.k === 'train' && view.still) view.go(view.frame(pts, this.free(), 40, 0, turn), 2.4); }, 620); } // the sheets are back in their places by then
+
+  // ---------- along with a train ----------
+  /** Goes along with a train: everything else makes way until it has come, or until a hand takes hold of the land. ends: from where to where; without them any train will do. end: the card that is opened afterwards. */
+  private ride(ends?: [number, number], end?: Card): void {
+    const { p } = this, { view, world, traffic, more } = p, any = this.trip || (ends && p.calm) ? null : ends ?? traffic.trains.next(), it = any && traffic.trains.soon(...any, 2.4); if (this.trip) return; if (!it) { if (end) this.opening(); else this.tell('No train runs just now'); return; }
+    const { a, b, wait } = it, spot = (n: number): Pt => { const h = world.b.places[n].halt, t = more.lots.towns[n]; return h ? [h.x, h.y] : t ? [t.cx, t.cy] : [world.b.places[n].x, world.b.places[n].y]; }, [x, y] = spot(a), [u, v] = spot(b), go = Math.atan2(v - y, u - x), side = [1.15, 1.95].flatMap((d) => [d, -d]).map((d) => { const t = Math.PI / 2 - go - d; return Math.atan2(Math.sin(t), Math.cos(t)); }).sort((k, l) => Math.abs(k) - Math.abs(l))[0]; // from the side and a little from the front or from behind, and as near to north as that can be
+    this.stack = []; this.unfolded = false; this.trip = { a, b, t: 0, x, y, seen: false, blown: wait < -2, end, turn: side, was: view.at.turn, speed: this.speed, cars: [], free: [0, 0, innerWidth, innerHeight], tilt: 0.2, looked: -9, go: [0, 0] }; if (this.speed !== 1) this.setSpeed(1); on.add('riding'); this.refresh(true); this.caption(); this.cab.show(true); again(this.cab.el); this.fit(); view.go(this.seat()!, wait < 0 ? 1.4 : 2.3); view.ride(() => this.seat());
+  }
+  /** Where the view has to be to have the train in the middle of what is free. */
+  private seat(): ReturnType<View['frame']> | null {
+    const r = this.trip; if (!r) return null; if (r.t - r.looked > 0.15) { r.looked = r.t; r.tilt = lerp(0.2, -0.46, ss(1, 11, this.p.stage.trees(r.x + r.go[0] * 0.7, r.y + r.go[1] * 0.7, [Math.sin(r.turn), Math.cos(r.turn)], 6.5, 3.2))); }
+    return this.p.view.frame([[r.x, r.y]], r.free, 23, r.tilt, r.turn);
+  }
+  private caption(): void {
+    const r = this.trip!, { say } = this.p, [a, b] = [say.name(r.a), say.name(r.b)], l = [...new Set(r.cars.filter((g) => g >= 0))].map((g) => noun(IDS[g])), load = !r.cars.length ? '' : l.length ? `It carries ${list(l)}.` : r.cars[0] === -2 ? 'It carries whoever wants to see the world.' : 'Its wagons are empty on the way back.';
+    this.cab.write(() => `<div class="who">${sketch('railways')}</div><div class="told"><h2>${r.end ? 'The first train' : `${safe(a)} to ${safe(b)}`}</h2><p>${r.end ? `From ${safe(a)} to ${safe(b)}. ` : ''}${load}</p></div><button class="do scrap"${this.cab.on(() => this.alight(false))}>Get off</button>`);
+  }
+  private along(dt: number): void {
+    const r = this.trip!, { view, traffic, sound } = this.p, q = traffic.trains.at.find((e) => e.a === r.a && e.b === r.b); r.t += dt;
+    if (q) { if (r.seen && dt > 0) r.go = [(q.x - r.x) / dt, (q.y - r.y) / dt]; r.x = q.x; r.y = q.y; if (!r.seen) { r.seen = true; r.cars = q.cars; this.caption(); } if (!r.blown && q.now > 1.9) { r.blown = true; sound.play('train'); } }
+    if (!view.riding) this.alight(true); else if (r.seen ? !q || q.left < 1.4 : r.t > 25) this.alight(false); else if (r.t > 90) this.alight(false);
+  }
+  /** It has come, or one has seen enough. hands: somebody moves the view already, so it stays where it is. */
+  private alight(hands: boolean): void {
+    const r = this.trip, { view } = this.p; if (!r) return; this.trip = null; this.off = this.clock; view.ride(null); on.remove('riding'); this.cab.show(false); if (r.speed !== this.speed && this.speed) this.setSpeed(r.speed); if (!r.end) { if (!hands) view.go({ turn: r.was }, 1.2); this.refresh(true); } else if (hands) this.show(r.end); else this.opening(r.was); this.fit();
+  }
+
   /** Signs on the land, for the names to keep clear of. */
   get boxes(): number[][] { return this.marks.boxes; }
 
@@ -115,7 +148,7 @@ export class Panels {
     document.querySelectorAll('#bar [data-tool]').forEach((e) => { if (e.getAttribute('data-tool') === tool) e.setAttribute('aria-current', 'true'); else e.removeAttribute('aria-current'); });
     this.signs(); this.flow(c); if (all) this.fit(); if (s.done && !p.seen.has('end')) p.seen.add('end');
   }
-  private go(q: Panel): Go { const { p } = this; return { on: (f) => q.on(() => { f(); p.sound.play('open'); this.refresh(); }), card: (c) => this.show(c), swap: (c) => { this.stack.pop(); this.show(c); }, plan: (l, gain, ends) => this.think(l, gain, ends), look: (pts, near) => this.look(pts, near, true), shut: () => this.shut(), order: (a) => this.order(a), again: p.again, tour: () => { this.stack = []; p.tour(); }, loud: p.sound.on, hush: p.hush, lands: p.crowd ? [] : LANDS.filter((l) => l !== p.land).map((l) => ({ n: l.n, name: l.name })), land: p.land.name }; }
+  private go(q: Panel): Go { const { p } = this; return { on: (f) => q.on(() => { f(); p.sound.play('open'); this.refresh(); }), card: (c) => this.show(c), swap: (c) => { this.stack.pop(); this.show(c); }, plan: (l, gain, ends) => this.think(l, gain, ends), look: (pts, near) => this.look(pts, near, true), shut: () => this.shut(), ride: () => this.ride(), order: (a) => this.order(a), again: p.again, tour: () => { this.stack = []; p.tour(); }, loud: p.sound.on, hush: p.hush, lands: p.crowd ? [] : LANDS.filter((l) => l !== p.land).map((l) => ({ n: l.n, name: l.name })), land: p.land.name }; }
 
   // ---------- the wanted list ----------
   /** In the shared world new people start with small things: what is too big for them yet comes last on their list, and gives way where there is something smaller. Whoever has no name here yet sees first what they can build themselves and still see finished. */
@@ -123,16 +156,21 @@ export class Panels {
   /** Makes sure that every way out that is shown can really be walked. */
   private ask(): void { const { s } = this.p.world; for (const w of this.list.filter((q) => q.offers.length).slice(0, 7)) for (const o of w.offers.slice(0, w.id === this.open ? 3 : 1)) { if (o.act.do === 'first') continue; const k = JSON.stringify(o.act), had = this.worked.get(k); if (had && s.hour - had.at < (this.p.crowd ? 0.1 : 2.5) && had.edges === s.edges.length) continue; if (!this.queue.some((a) => JSON.stringify(a) === k)) this.queue.push(o.act); } }
   private offers(w: Want): Offer[] { return w.offers.flatMap((o) => { const h = this.worked.get(JSON.stringify(o.act)); if (!h) return [o]; return h.done && !h.done.q.why ? [{ ...o, q: h.done.q }] : []; }); }
-  private picture(w: Want): string { return w.sort === 'water' ? small('well') : w.sort === 'way' || w.sort === 'worn' || w.sort === 'full' ? small('road') : w.sort === 'store' ? small('store') : w.sort === 'harbour' ? small('harbour') : w.sort === 'idea' ? sketch(w.id.slice(5)) : w.sort === 'big' ? engine() : icon(w.good || 'planks'); }
-  private act(a: Action): string { return a.do === 'site' ? icon(this.p.world.b.sites[a.i].good) : a.do === 'works' ? Cards.works(a.w) : a.do === 'found' ? small('village') : a.do === 'invent' ? sketch(a.id) : a.do === 'big' ? engine() : a.do === 'first' ? icon('planks') : small(a.do); }
+  private picture(w: Want): string { return w.sort === 'water' ? small('well') : w.sort === 'way' || w.sort === 'worn' || w.sort === 'full' ? small('road') : w.sort === 'store' ? small('store') : w.sort === 'harbour' ? small(this.p.world.s.port[w.n] > 1 ? 'cranes' : 'harbour') : w.sort === 'idea' ? sketch(w.id.slice(5)) : w.sort === 'big' ? engine() : w.sort === 'rail' ? small('rail') : icon(w.good || 'planks'); }
+  private act(a: Action): string { return a.do === 'site' ? icon(this.p.world.b.sites[a.i].good) : a.do === 'works' ? mill(a.w) : a.do === 'steam' ? mill(this.p.world.s.shops.find((q) => q.id === a.id)?.w ?? 'sawmill', true) : a.do === 'road' && a.to === 'rail' ? small('rail') : a.do === 'found' ? small('village') : a.do === 'invent' ? sketch(a.id) : a.do === 'big' ? engine() : a.do === 'first' ? icon('planks') : small(a.do); }
   private wanted(): string {
     const { p, list: all } = this, { say, world } = p, { on: hit } = this.wants, can = all.map((w) => ({ w, l: this.offers(w) })).filter((x) => x.l.length), now = can.find((x) => x.w.id === this.open) ?? can[0], rest = can.filter((x) => x !== now).slice(0, innerHeight > 1000 ? 5 : 4 - Math.max(1, now?.l.length ?? 1)), jobs = world.queue(); this.open = now?.w.id ?? '';
     const turn = hit(() => { this.unfolded = !this.unfolded; if (this.unfolded) this.shut(); this.refresh(true); }), title = now ? say.title(now.w) : jobs.length ? 'Everything is under way' : 'Nothing is missing', plea = p.crowd?.plea(), pull = `<button class="pull${plea ? ' asks' : ''}"${turn} aria-expanded="${this.unfolded}">${plea ? hand(true) : now ? hole(this.picture(now.w)) : crew(0)}<span><small>${plea ? plea.who : 'Wanted'}</small><b>${plea ? plea.what : safe(title)}</b></span>${sign('open')}</button>`;
-    const r = this.cards.ready(), big = jobs.find((j) => j.what === 'big'), goal = world.s.done || now?.w.sort === 'big' ? '' : `<h3>What it all leads to</h3><ul class="rows goal"><li>${fills('goal', engine, (r.goods + r.keys) / (r.all + r.ideas))}<button class="to"${hit(() => { this.show(big ? { k: 'job', id: big.id } : { k: 'goal' }); p.sound.play('open'); })}><b>The first engine works</b><small>${big ? say.state(big) : `${r.goods} of ${r.all} goods made, ${r.keys} of ${r.ideas} ideas known`}</small></button></li></ul>`;
+    const r = this.cards.ready(), big = jobs.find((j) => j.what === 'big'), goal = world.s.done ? this.next(now?.w) : now?.w.sort === 'big' ? '' : `<h3>What it all leads to</h3><ul class="rows goal"><li>${fills('goal', engine, (r.goods + r.keys) / (r.all + r.ideas))}<button class="to"${hit(() => { this.show(big ? { k: 'job', id: big.id } : { k: 'goal' }); p.sound.play('open'); })}><b>The first engine works</b><small>${big ? say.state(big) : `${r.goods} of ${r.all} goods made, ${r.keys} of ${r.ideas} ideas known`}</small></button></li></ul>`;
     if (!now) return `${pull}${this.asked()}<h2>Wanted</h2><p class="short">${title}</p><p>${jobs.length ? 'Nothing more can be done about what is missing until some of this is finished.' : 'Look at the goods, or found a new village.'}</p>${this.jobs(jobs.slice(0, 6))}${!p.crowd && this.speed === 1 && jobs.length ? `<div class="acts"><button class="do scrap"${hit(() => this.setSpeed(3))}>Let time run faster</button></div>` : ''}${goal}`;
     const { w, l } = now, coming = w.coming.map((id) => world.s.jobs.find((j) => j.id === id)).filter((j): j is Job => !!j);
     return `${pull}${this.asked()}<h2>Wanted</h2><p class="short">${safe(say.title(w))}</p>${this.cause(w)}<p>${safe(say.because(w))}</p><div class="ways">${l.map((o, i) => `<button class="way scrap ${'abc'[i % 3]}"${hit(() => this.take(o))}>${this.act(o.act)}<div>${((t) => `<span${t.length > 15 ? ' class="two"' : ''}><b>${safe(say.what(o.act, w.n))}</b><i>${t}</i></span>`)(o.act.do === 'first' ? 'At once' : say.long(o.q))}<small>${safe(p.crowd?.early(o.act) || (p.crowd && o.act.do === 'first' ? 'Your crews go there, and everything else waits a little.' : say.gives(o.act, o.q, o.gain)))}</small></div></button>`).join('')}</div>${coming.length ? `<h3>Already on its way</h3>${this.jobs(coming.slice(0, 2))}` : ''}`
       + `${rest.length ? `<h3>Also wanted</h3><ul class="rows">${rest.map((x) => { const [a, b] = say.brief(x.w, x.l[0]); return `<li>${x.w.sort === 'good' || x.w.sort === 'idea' ? hole(this.picture(x.w)) : this.picture(x.w)}<button class="to"${hit(() => { this.open = x.w.id; this.slow = 9; p.sound.play('open'); this.refresh(); this.wants.box.scrollTop = 0; })}><b>${safe(a)}</b><small>${p.crowd?.early(x.l[0].act) ? 'For people who have built more' : safe(b)}</small></button></li>`; }).join('')}</ul>` : ''}${goal}`;
+  }
+  /** What the second age leads to, as the last row of the list. */
+  private next(top?: Want): string {
+    const { world: w } = this.p, { s } = w; if (top?.id === 'rail') return ''; const l = s.train ? [] : this.cards.steps(), n = l.filter((x) => x.ok).length, all = s.train ? this.p.mind.stops() : [], at = s.train ? all.filter((v) => w.line(v).length > 1).length : 0;
+    return `<h3>What it all leads to</h3><ul class="rows goal"><li>${s.train ? fills('railway', () => sketch('railways'), at / Math.max(1, all.length)) : fills('first train', () => sketch('railways'), n / l.length)}<button class="to"${this.wants.on(() => { this.show({ k: 'goal' }); this.p.sound.play('open'); })}><b>${s.train ? 'Trains for everybody' : 'The first railway'}</b><small>${s.train ? `They stop at ${at} of ${all.length} places` : `${n} of ${l.length} steps done`}</small></button></li></ul>`;
   }
   /** What others would like to take away, and what one has asked for oneself. */
   private asked(): string { return this.p.crowd?.asks((o) => this.wants.on(() => this.order(o)), (a) => this.wants.on(() => { this.show(a.do === 'close' ? { k: 'shop', id: a.id } : a.do === 'shrink' ? { k: 'site', i: a.i } : { k: 'job', id: a.id }); this.p.sound.play('open'); })) ?? ''; }
@@ -140,8 +178,9 @@ export class Panels {
   /** What is missing, followed back to its cause, as a row of pictures. What is not there is a hole in the sheet. */
   private cause(w: Want): string {
     const { say } = this.p, cell = (pic: string, text: string) => `<span>${pic}${safe(text)}</span>`, rib = (tint: string) => `<i style="--tint:${tint}"></i>`, first = cell(Cards.town(), say.name(w.n)); let l = [first];
-    if (w.sort === 'good') for (const c of w.chain.slice(0, 3)) { const pic = c.w ? Cards.works(c.w) : icon(c.good); l.push(rib(TINT[c.good] ?? '#9ff0da'), cell(c.state === 'none' ? hole(pic) : pic, c.w ? works(c.w).name : up(siteOf(c.good)))); }
-    else if (w.sort === 'worn' || w.sort === 'full' || w.sort === 'first') l = []; else l.push(rib(w.sort === 'water' ? '#4cc6ca' : '#e9c07d'), cell(hole(this.picture(w)), { water: 'Clean water', way: 'Road', store: 'Storehouse', harbour: 'Harbour', idea: 'Idea', big: 'Engine works' }[w.sort as 'water'] ?? ''));
+    if (w.sort === 'good') for (const c of w.chain.slice(0, 3)) { const pic = c.w ? mill(c.w) : icon(c.good); l.push(rib(TINT[c.good] ?? '#9ff0da'), cell(c.state === 'none' ? hole(pic) : pic, c.w ? works(c.w).name : up(siteOf(c.good)))); }
+    else if (w.sort === 'rail') { const a = w.offers[0]?.act, q = a?.do === 'road' ? a.steps[0] : undefined, [x, y] = q && 'a' in q && 'v' in q.a && 'v' in q.b ? [q.a.v, q.b.v] : [-1, -1]; l = x < 0 ? [] : [cell(Cards.town(), say.name(x)), rib('#8fb7c9'), cell(hole(small('rail')), 'Railway'), rib('#8fb7c9'), cell(Cards.town(), say.name(y))]; }
+    else if (w.sort === 'worn' || w.sort === 'full' || w.sort === 'first' || w.sort === 'engine') l = []; else l.push(rib(w.sort === 'water' ? '#4cc6ca' : '#e9c07d'), cell(hole(this.picture(w)), { water: 'Clean water', way: 'Road', store: 'Storehouse', harbour: this.p.world.s.port[w.n] > 1 ? 'Steam cranes' : 'Harbour', idea: 'Idea', big: 'Engine works' }[w.sort as 'water'] ?? ''));
     return l.length ? `<div class="cause n${(l.length + 1) / 2}" aria-hidden="true">${l.join('')}</div>` : '';
   }
   private take(o: Offer): void { if (o.act.do === 'first') this.order(o.act, 'build'); else this.think([o.act], o.gain); }
@@ -165,7 +204,7 @@ export class Panels {
   /** Draws the plan on the land. */
   private draw(): void { this.marks.trace('plan', this.plan?.shape() ?? []); this.signs(); }
   private label(i: number): [pic: string, name: string, note: string] {
-    const { p } = this, c = this.plan!.choices[i], a = c.act, d = c.done, { b } = p.world; if (c.mode) { const n = { cheap: ['Least work', crew(0)], quick: ['Quickest trip', sight('wagon')], flat: ['Fewest hills', figure('mountain')] }[c.mode], st = d?.q.parts.stone, pl = d?.q.parts.planks; return [n[1], n[0], d ? `${Math.round(d.q.km ?? 0)} km${st ? `, ${st} stone` : pl ? `, ${pl} planks` : ''}` : 'No way through']; }
+    const { p } = this, c = this.plan!.choices[i], a = c.act, d = c.done, { b } = p.world; if (c.mode) { const n = { cheap: ['Least work', crew(0)], quick: ['Quickest trip', sight('wagon')], flat: ['Fewest hills', figure('mountain')] }[c.mode], st = d?.q.parts.stone, pl = d?.q.parts.planks, ra = d?.q.parts.rails; return [n[1], n[0], d ? `${Math.round(d.q.km ?? 0)} km${ra ? `, ${ra} rails` : st ? `, ${st} stone` : pl ? `, ${pl} planks` : ''}` : 'No way through']; }
     if (a.do === 'site') { const q = b.sites[a.i], v = Math.round(p.world.rate(a.i) * p.world.boost(q.good) * 10); return [icon(q.good, 'fig'), p.say.name(q.node), `${v} a year${q.far > 1.5 && !p.world.s.level[a.i] ? `, ${Math.round(q.far)} km` : ''}`]; }
     if (a.do === 'found') return [a.good ? icon(a.good, 'fig') : sight('houses'), a.good && this.plan!.choices.every((x) => x.act.do === 'found' && x.act.n === a.n) ? up(siteOf(a.good)) : 'New village', d?.q.km ? `${Math.round(d.q.km)} km of track` : 'By boat'];
     if (a.do === 'works') { const m = works(a.w), k = Object.keys(m.in).map((x) => [x, p.world.reach[a.n * G + GI[p.world.best(a.n, x) || opts(x)[0]]]] as const).sort((x, y) => x[1] - y[1])[0], v = Math.round(k[1] * 10); return [sight('houses'), p.say.name(a.n), v ? `${v} of 10 ${noun(k[0]).replace(' or timber', '')} arrive` : `No ${noun(k[0])} yet`]; }
@@ -173,8 +212,8 @@ export class Panels {
   }
   private sheet(): string {
     const { p } = this, { say, world } = p, plan = this.plan!, d = plan.done, { on: hit } = this.send, a = d?.act ?? plan.now.act, strip = plan.choices.length > 1 ? `<div class="strip" role="group" aria-label="${plan.ends ? 'Which way' : 'Where'}">${plan.choices.map((c, i) => { const [pic, name, note] = this.label(i); return `<button aria-pressed="${i === plan.i}"${hit(() => { plan.i = i; p.sound.play('open'); this.renew(); if (!plan.ends) this.look(plan.places(), 30); })}>${pic}<span class="scrap">${safe(name)}</span><small>${safe(note)}</small></button>`; }).join('')}</div>` : this.gang(d);
-    const kind = plan.ends ? `<div class="choose" role="group" aria-label="What to lay">${(['road', 'track'] as const).map((k) => `<button class="scrap" aria-pressed="${plan.to === k}"${hit(() => { plan.to = k; plan.renew(); this.renew(); })}>${k === 'road' ? 'A road' : 'Only a track'}</button>`).join('')}</div>` : '';
-    if (!d) return `<div class="job"><h2>${plan.ends ? 'No way through' : 'No room for it'}</h2><p>${plan.ends ? 'Water or mountains are in between. Try another end, or take a point away that it has to go through.' : 'The land has no place for it here.'}</p>${kind}</div>${strip}<div class="time"><b>Not here</b><button class="do scrap" disabled>Build</button></div>`;
+    const kind = plan.ends ? `<div class="choose" role="group" aria-label="What to lay">${plan.kinds.map((k) => `<button class="scrap" aria-pressed="${plan.to === k}"${hit(() => { plan.turn(k); p.sound.play('open'); this.renew(); })}>${{ track: 'Only a track', road: 'A road', rail: 'A railway' }[k]}</button>`).join('')}</div>` : '';
+    if (!d) return `<div class="job"><h2>${plan.ends ? 'No way through' : 'No room for it'}</h2><p>${plan.ends ? `Water or mountains are in between. Try another end${plan.over.length ? ', or take a point away that it has to go through' : ''}.` : 'The land has no place for it here.'}</p>${kind}</div>${strip}<div class="time"><b>Not here</b><button class="do scrap" disabled>Build</button></div>`;
     const { q } = d, bars = q.why || p.crowd?.bars(a) || '', cost = Object.entries(q.parts), shuts = plan.closes(), way = plan.ends || a.do === 'found' || (a.do === 'site' && d.fresh.length), hint = plan.ends ? (plan.over.length ? 'Drag a point to move it, tap it to take it away.' : 'Tap the land to send it through there.') : plan.moves ? 'Tap a street to put it there.' : '';
     return `<div class="job"><h2>${safe(say.what(a))}</h2>${kind}${cost.length ? `<p>It takes ${list(cost.map(([k, v]) => `<span class="cost">${icon(world.best(q.n, k) || opts(k)[0])}${amount(v, k)}</span>`))}. ${safe(say.brings(q))}</p>` : bars ? '' : '<p>It takes nothing but work.</p>'}${bars || this.no ? `<p class="no">${safe(bars || this.no)}.</p>` : `<p>${safe(say.gives(a, q, plan.gain))}</p>`}${shuts.length ? `<p class="no">To free hands, ${safe(list(shuts.map((k) => (k.startsWith('site:') ? `a ${siteOf(k.slice(5))}`.replace('a fishing', 'fishing').replace('a salt pans', 'salt pans') : `the ${k}`))))} at ${safe(say.name(q.n))} will close. ${shuts.length > 1 ? 'They have' : 'It has'} had next to nothing to do.</p>` : ''}${d.bridges && way ? `<p class="soft">With ${d.bridges === 1 ? 'a bridge' : `${word(d.bridges)} bridges`}.</p>` : ''}</div>${strip}<div class="time"><b>${bars ? 'Not now' : say.long(q)}</b><small>${bars ? hint : `${this.who(d)}${hint ? ` ${hint}` : ''}`}</small><button class="do scrap lit"${bars || this.sent ? ' disabled' : hit(() => this.build())}>${this.sent ? 'One moment' : a.do === 'invent' ? 'Work it out' : 'Build'}</button></div>`;
   }
@@ -205,13 +244,13 @@ export class Panels {
 
   // ---------- what lies over the land ----------
   private finished(j: Job): void {
-    const { p } = this, { say, world } = p, [name, at] = say.head(j), big = j.what === 'big', me = p.crowd?.me ?? 0, near = !!me && (j.by === me || !!j.team?.some((t) => t[0] === me)); if (big) return; const text = j.what === 'found' ? `${name} has been founded` : j.what === 'invent' ? `${j.name} is known now` : `${up(say.job(j))} ${j.what === 'site' && many(world.b.sites[j.i].good) ? 'is' : j.what === 'site' && ['fish', 'salt'].includes(world.b.sites[j.i].good) ? 'are' : 'is'} ready`;
-    this.done.push({ j, at: this.clock, label: text, html: `<span class="scrap lit">${this.cards.sketch(j)}<span><b>${safe(name)}</b><small>${j.what === 'found' ? 'founded' : 'finished'} in ${world.year()}</small></span></span>` }); if (this.done.length > 6) this.done.shift(); this.tell(p.crowd && j.by && j.by !== p.crowd.me ? `${text}, begun by ${p.crowd.name(j.by)}` : text, () => { const c: Card | null = j.what === 'found' ? { k: 'town', n: j.i } : j.what === 'works' ? { k: 'shop', id: j.id } : j.what === 'site' ? { k: 'site', i: j.i } : j.what === 'invent' ? { k: 'ideas' } : j.what === 'road' ? null : { k: 'town', n: j.n }; if (c && this.cards.alive(c)) this.show(c); this.look([this.cards.spot(j)], 45, true); }, near ? 1 : 0); if (near || !p.crowd || !j.by) p.sound.play(j.what === 'invent' ? 'idea' : 'done'); this.slow = 9; void at;
+    const { p } = this, { say, world } = p, [name, at] = say.head(j), big = j.what === 'big', me = p.crowd?.me ?? 0, near = !!me && (j.by === me || !!j.team?.some((t) => t[0] === me)); if (big) return; const text = j.what === 'found' ? `${name} has been founded` : j.what === 'invent' ? `${j.name} ${j.w === 'railways' ? 'are' : 'is'} known now` : `${up(say.job(j))} ${(j.what === 'works' && several(j.w)) || j.what === 'cranes' ? 'are' : j.what === 'site' && many(world.b.sites[j.i].good) ? 'is' : j.what === 'site' && ['fish', 'salt'].includes(world.b.sites[j.i].good) ? 'are' : 'is'} ready`;
+    this.done.push({ j, at: this.clock, label: text, html: `<span class="scrap lit">${this.cards.sketch(j)}<span><b>${safe(name)}</b><small>${j.what === 'found' ? 'founded' : 'finished'} in ${world.year()}</small></span></span>` }); if (this.done.length > 6) this.done.shift(); this.tell(p.crowd && j.by && j.by !== p.crowd.me ? `${text}, begun by ${p.crowd.name(j.by)}` : text, () => { const c: Card | null = j.what === 'found' ? { k: 'town', n: j.i } : j.what === 'works' ? { k: 'shop', id: j.id } : j.what === 'steam' ? { k: 'shop', id: j.i } : j.what === 'site' || j.what === 'pump' ? { k: 'site', i: j.i } : j.what === 'invent' ? { k: 'ideas' } : j.what === 'road' ? null : { k: 'town', n: j.n }; if (c && this.cards.alive(c)) this.show(c); this.look([this.cards.spot(j)], 45, true); }, near ? 1 : 0); if (near || !p.crowd || !j.by) p.sound.play(j.what === 'invent' ? 'idea' : 'done'); this.slow = 9; void at;
   }
   private signs(): void {
     const { p, plan } = this, { say, world, more } = p, l: Sign[] = [], top = this.stack[this.stack.length - 1], pins = plan ? [] : this.cards.pins(top, this.go(this.card)), calm = !!plan || pins.length > 0; this.done = this.done.filter((d) => this.clock - d.at < 9);
     // While one chooses a place, the signs of the building sites lie down: they would hang over it and catch the tap.
-    if (!calm) for (const j of world.s.jobs) { const [x, y] = this.cards.spot(j), [name] = say.head(j), go = j.crews > 0; l.push({ id: `job${j.id}`, x, y, rank: (go ? 50 : 40) + (j.first ? 5 : 0) + (j.what === 'big' ? 8 : 0), cls: go ? 'job' : 'job waits', html: `<span class="scrap b">${this.cards.sketch(j)}<span><b>${safe(name)}</b><small>${say.state(j)}</small></span></span>`, label: `${up(say.job(j))}: ${say.state(j)}`, act: () => this.show({ k: 'job', id: j.id }) }); }
+    if (!calm) for (const j of world.s.jobs) { const [x, y] = this.cards.spot(j), [name] = say.head(j), go = j.crews > 0 || say.fresh(j); l.push({ id: `job${j.id}`, x, y, rank: (go ? 50 : 40) + (j.first ? 5 : 0) + (j.what === 'big' ? 8 : 0), cls: go ? 'job' : 'job waits', html: `<span class="scrap b">${this.cards.sketch(j)}<span><b>${safe(name)}</b><small>${say.state(j)}</small></span></span>`, label: `${up(say.job(j))}: ${say.state(j)}`, act: () => this.show({ k: 'job', id: j.id }) }); }
     for (const d of this.done) { const [x, y] = this.cards.spot(d.j); l.push({ id: `done${d.j.id}`, x, y, rank: calm ? 20 : 90, cls: 'ready', html: d.html }); }
     l.push(...pins); if (p.crowd && !calm) l.push(...p.crowd.signs()); plan?.over.forEach(([x, y], i) => l.push({ id: `grip${i}`, x, y, rank: 200, cls: 'grip', html: '<span></span>', label: 'A point the road goes through', act: () => undefined }));
     if (plan?.ends) for (const [i, e] of plan.ends.entries()) { const q = plan.spot(e); if (q) l.push({ id: `tip${i}`, x: q[0], y: q[1], rank: 150, cls: 'tip', html: `<span class="scrap lit"><b>${safe('place' in e ? say.name(e.place) : 'site' in e ? up(siteOf(world.b.sites[e.site].good)) : '')}</b></span>` }); }
@@ -219,8 +258,8 @@ export class Panels {
   }
   /** The ways a good is on right now, while its card is open; or the stretch of road a card is about. */
   private flow(c: Card | undefined): void {
-    const { world, moves, traffic } = this.p, key = !c || this.plan ? '' : c.k === 'good' ? `${c.g} ${[...new Set(world.s.loads.filter((q) => q.g === GI[c.g]).flatMap((q) => q.via))].sort((a, b) => a - b).join()}` : c.k === 'way' ? `way ${c.e} ${world.s.edges[c.e].s1}` : ''; if (key === this.flows) return; this.flows = key; const t: Trace[] = [];
-    if (key && c?.k === 'good') for (const v of new Set(world.s.loads.filter((q) => q.g === GI[c.g]).flatMap((q) => q.via))) { const e = world.s.edges[v], pts = v < 0 ? traffic.lane(-1 - v) : moves.piece(e.line, e.s0, e.s1); if (pts && pts.length > 1) t.push({ pts: pts as Pt[], c: 'flow', tint: TINT[c.g] ?? '#9ff0da' }); } else if (key && c?.k === 'way') { const e = world.s.edges[c.e]; t.push({ pts: moves.piece(e.line, e.s0, e.s1), c: 'old' }); } this.marks.trace('flow', t);
+    const { world, moves, traffic } = this.p, key = !c || this.plan ? '' : c.k === 'good' ? `${c.g} ${[...new Set(world.s.loads.filter((q) => q.g === GI[c.g]).flatMap((q) => q.via))].sort((a, b) => a - b).join()}` : c.k === 'way' ? `way ${c.e} ${world.s.edges[c.e].s1}` : c.k === 'train' ? `train ${world.s.edges.length}` : ''; if (key === this.flows) return; this.flows = key; const t: Trace[] = [];
+    if (key && c?.k === 'good') for (const v of new Set(world.s.loads.filter((q) => q.g === GI[c.g]).flatMap((q) => q.via))) { const e = world.s.edges[v], pts = v < 0 ? traffic.lane(-1 - v) : moves.piece(e.line, e.s0, e.s1); if (pts && pts.length > 1) t.push({ pts: pts as Pt[], c: 'flow', tint: TINT[c.g] ?? '#9ff0da' }); } else if (key && c?.k === 'way') { const e = world.s.edges[c.e]; t.push({ pts: moves.piece(e.line, e.s0, e.s1), c: 'old' }); } else if (key) t.push({ pts: this.cards.first(), c: 'flow', tint: '#9ff0da' }); this.marks.trace('flow', t);
   }
   /** Goes to a place where somebody else is looking. */
   fly(x: number, y: number): void { this.look([[x, y]], 45, true); }
@@ -253,14 +292,18 @@ export class Panels {
     return null;
   }
   private tap(x: number, y: number): void {
+    if (this.trip || this.clock - this.off < 0.7) return; // that was to get off the train
     const { p, plan } = this, top = this.stack[this.stack.length - 1]; if (plan) { if (!plan.moves) return; if (plan.point(...this.ground(x, y))) { p.sound.play('open'); this.renew(); } else { p.sound.play('no'); this.tell(plan.ends ? 'No way goes through there' : 'There is no room for it there'); } return; }
-    const c = this.at(x, y, true); if (top?.k === 'roads' && c && (c.k === 'town' || c.k === 'site')) { const g: Goal = c.k === 'town' ? { place: c.n } : { site: c.i }; if (!top.a) this.go(this.card).swap({ k: 'roads', a: g }); else if (JSON.stringify(top.a) !== JSON.stringify(g)) this.think([{ do: 'road', to: 'road', steps: [] }], undefined, [top.a, g]); return; }
+    const c = this.at(x, y, true); if (top?.k === 'roads' && c && (c.k === 'town' || c.k === 'site')) {
+      const rail = !!top.rail && p.mind.tracks, n = c.k === 'town' ? c.n : rail ? p.world.b.sites[c.i].node : -1, g: Goal = n >= 0 ? { place: n } : { site: (c as { i: number }).i }, from = top.a && 'place' in top.a ? top.a.place : -1; if (rail && (!p.world.b.places[n].halt || !p.world.s.size[n] || (from >= 0 && from !== n && p.world.line(from, true).includes(n)))) { p.sound.play('no'); this.tell(from < 0 || !p.world.b.places[n].halt || !p.world.s.size[n] ? 'Trains do not stop there' : p.world.line(from).includes(n) ? 'Trains go there already' : 'A railway there is being laid'); return; }
+      if (!top.a) this.go(this.card).swap({ k: 'roads', a: g, ...(rail ? { rail: true as const } : {}) }); else if (JSON.stringify(top.a) !== JSON.stringify(g)) this.think([{ do: 'road', to: rail ? 'rail' : 'road', steps: [] }], undefined, [top.a, g]); return;
+    }
     if (c) { if (!toolOf(top)) this.stack = []; this.show(c); p.sound.play('open'); } else if (this.unfolded) { this.unfolded = false; this.refresh(true); } else if (top && !this.cards.pins(top, this.go(this.card)).length) { this.stack = []; this.refresh(true); }
   }
   private hovered = 0;
   private hover(x: number, y: number): void { if (this.clock - this.hovered < 0.05) return; this.hovered = this.clock; const { canvas } = this.p, c = this.plan ? (this.plan.moves ? 'crosshair' : '') : this.at(x, y, false) ? 'pointer' : ''; if (canvas.style.cursor !== c) canvas.style.cursor = c; }
   private key(e: KeyboardEvent): void {
-    if (e.ctrlKey || e.metaKey || e.altKey || on.contains('naming')) return; const t = e.target as Element, own = t.matches?.('button, a, input'); if (e.key === 'Escape') { if (this.plan) this.drop(); else if (this.stack.length) this.shut(); else if (this.unfolded) { this.unfolded = false; this.refresh(true); } } else if (own && (e.key === ' ' || e.key === 'Enter')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || on.contains('naming')) return; const t = e.target as Element, own = t.matches?.('button, a, input'); if (this.trip && (e.key === 'Escape' || (!own && (e.key === 'Enter' || /^[1-6]$/.test(e.key))))) { this.alight(false); return; } if (e.key === 'Escape') { if (this.plan) this.drop(); else if (this.stack.length) this.shut(); else if (this.unfolded) { this.unfolded = false; this.refresh(true); } } else if (own && (e.key === ' ' || e.key === 'Enter')) return;
     else if (e.key === ' ') { e.preventDefault(); if (!on.contains('no-clock')) this.setSpeed(this.speed ? 0 : this.before); } else if (e.key === 'Enter' && this.plan) this.build(); else if (/^[1-6]$/.test(e.key) && !e.repeat) this.toggle(TOOLS[Number(e.key) - 1][3]);
   }
 
@@ -283,5 +326,5 @@ export class Panels {
   /** How large the land is drawn at a point: the side of a square there, in points of the screen. */
   private grain(x: number, y: number): number { const { view } = this.p, o = this.marks.at(view, x, y), a = this.marks.at(view, x + 1, y), b = this.marks.at(view, x, y + 1); return o && a && b ? Math.sqrt(Math.abs((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]))) : 0; }
   /** Where the sheets are has changed: names, signs and the news keep clear of them. */
-  fit(): void { measure(); this.marks.walls = [...rooms]; this.perch(); }
+  fit(): void { if (this.trip) { const t = $('#top').getBoundingClientRect(), c = this.cab.el.getBoundingClientRect(); this.trip.free = [0, t.width > innerWidth - 10 ? t.bottom : 0, innerWidth, innerHeight - c.height]; } measure(); this.marks.walls = [...rooms]; this.perch(); }
 }

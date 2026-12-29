@@ -13,7 +13,7 @@ import { modelOf } from './place';
 import { spotOf } from './plots';
 import type { Stage } from './stage';
 import type { Mind, Offer } from './think';
-import { works, type Action, type Quote, type World } from './world';
+import { works, type Action, type Quote, type Way, type World } from './world';
 
 /** A move with everything filled in: the way it takes, the ground it stands on, what it costs. */
 export interface Worked { act: Action; q: Quote; fresh: Pt[][]; old: Pt[][]; bridges: number }
@@ -27,20 +27,28 @@ const same = (a: Action, b: Action): boolean => JSON.stringify(a) === JSON.strin
 const alike = (a: Choice, b: Choice): boolean => { const p = a.done, q = b.done; if (!p || !q) return !p && !q; const near = (x: number, y: number) => Math.abs(x - y) <= 0.02 * Math.max(x, y) + 0.05; return near(p.q.km ?? 0, q.q.km ?? 0) && near(p.q.h, q.q.h) && Object.keys(p.q.parts).every((k) => near(p.q.parts[k], q.q.parts[k] ?? 0)); };
 
 export class Plan {
-  choices: Choice[] = []; /** All ways of doing it; those that come out the same are shown once. */ private all: Choice[] = []; i = 0; /** Points a way is to go through. */ over: Pt[] = []; /** For a way between two things that are there: from where to where, and what it is to be. */ ends: [Goal, Goal] | null = null; to: 'track' | 'road' = 'road'; private stamp = -1;
+  choices: Choice[] = []; /** All ways of doing it; those that come out the same are shown once. */ private all: Choice[] = []; i = 0; /** Points a way is to go through. */ over: Pt[] = []; /** For a way between two things that are there: from where to where, and what it is to be. */ ends: [Goal, Goal] | null = null; to: Way = 'road'; /** What it was to be at first: what is promised about it holds only for that. */ private meant: Way = 'road'; private stamp = -1;
   /** acts: the move, and others to choose from. Without others the plan looks for some itself. */
-  constructor(private t: Tools, acts: Action[], readonly gain?: Offer['gain'], ends?: [Goal, Goal]) {
+  constructor(private t: Tools, acts: Action[], private hope?: Offer['gain'], ends?: [Goal, Goal]) {
     const [a] = acts, { mind, world } = t, { s, b } = world, others = (l: Action[]) => { this.choices = [a, ...l.filter((x) => !same(x, a))].slice(0, 3).map((act) => ({ act })); };
-    if (ends || (a.do === 'road' && a.steps.length === 1 && !('line' in a.steps[0]) && !a.steps[0].pts)) { const q = a.do === 'road' ? a.steps[0] : undefined; this.ends = ends ?? (q && 'a' in q && 'v' in q.a && 'v' in q.b ? [{ place: q.a.v }, { place: q.b.v }] : null); if (a.do === 'road') this.to = a.to; this.choices = MODES.map((mode) => ({ act: a, mode })); }
+    if (ends || (a.do === 'road' && a.steps.length === 1 && !('line' in a.steps[0]) && !a.steps[0].pts)) { const q = a.do === 'road' ? a.steps[0] : undefined; this.ends = ends ?? (q && 'a' in q && 'v' in q.a && 'v' in q.b ? [{ place: q.a.v }, { place: q.b.v }] : null); if (a.do === 'road') this.to = this.meant = a.to; this.choices = MODES.map((mode) => ({ act: a, mode })); }
     else if (acts.length > 1) others(acts.slice(1));
     else if (a.do === 'site') others(mind.digs(b.sites[a.i].good).map((x) => x.act));
     else if (a.do === 'works') others(mind.spots(a.w).map((x) => x.act));
     else if (a.do === 'found' && a.good) others(mind.digs(a.good).map((x) => x.act));
     else if (a.do === 'big') others(s.size.flatMap((z, n) => (z > 2 ? [{ do: 'big', n } as Action] : [])));
     else this.choices = [{ act: a }];
-    this.all = this.choices; this.renew();
+    this.all = this.choices; this.renew(); if (this.ends) this.best();
   }
+  /** Where nothing is left to do for the way that is shown first, the first one that can be laid is shown. */
+  private best(): void { if (!this.done?.q.why) return; const k = this.choices.findIndex((c) => c.done && !c.done.q.why); if (k >= 0) this.i = k; }
   get now(): Choice { return this.choices[this.i]; }
+  /** What it will be good for. */
+  get gain(): Offer['gain'] { return this.to === this.meant ? this.hope : undefined; }
+  /** What can be laid between the two: trains go only where people live, and not where they go already. */
+  get kinds(): Way[] { const { world: w, mind } = this.t, [a, b] = this.ends ?? [], halt = (e?: Goal) => !!e && 'place' in e && !!w.b.places[e.place].halt, rail = this.to === 'rail' || (mind.tracks && halt(a) && halt(b) && !w.line((a as { place: number }).place, true).includes((b as { place: number }).place)); return rail ? ['track', 'road', 'rail'] : ['track', 'road']; }
+  /** Makes it another kind of way. Points it was to go through count no more where trains run along other ground. */
+  turn(to: Way): void { if (to === this.to) return; if (to === 'rail' || this.to === 'rail') this.over = []; this.to = to; this.renew(); this.best(); }
   get done(): Worked | null { return this.now.done ?? null; }
   /** Works out every choice anew, because the land has changed or because a way is to go somewhere else. */
   renew(): void {
@@ -63,7 +71,7 @@ export class Plan {
     const q = stage.places.near(n, modelOf(a.do === 'works' ? { w: a.w } : { what: a.do }), x, y); if (!q) return false; const act = { ...a, n, x: q.x, y: q.y, th: q.th }, k = this.choices.findIndex((c) => 'n' in c.act && c.act.n === n && c !== this.now); if (n !== a.n && k >= 0) this.i = k; this.now.act = act; this.now.done = this.work(this.now); return true;
   }
   /** Where a way can go through that is wanted here. */
-  private snap(x: number, y: number): Pt | null { const g = this.t.finder.near([x, y]); return !g ? null : Array.isArray(g) ? g : this.spot(g); }
+  private snap(x: number, y: number): Pt | null { const g = this.t.finder.near([x, y], this.to === 'rail'); return !g ? null : Array.isArray(g) ? g : this.spot(g); }
   /** Points to go through, in the order one comes past them. */
   private sort(): void { if (this.over.length < 2 || !this.ends) return; const [a] = this.ends.map((e) => this.spot(e)); if (a) this.over.sort((p, q) => hypot(p[0] - a[0], p[1] - a[1]) - hypot(q[0] - a[0], q[1] - a[1])); }
   private before: Pt[] | null = null;
@@ -75,20 +83,20 @@ export class Plan {
   /** Takes a point away. */
   forget(k: number): void { this.over.splice(k, 1); this.renew(); }
   /** Where an end of a way is. */
-  spot(e: Goal): Pt | null { const { more, world } = this.t; if ('place' in e) { const t = more.lots.towns[e.place]; return t ? [t.cx, t.cy] : [world.b.places[e.place].x, world.b.places[e.place].y]; } if ('site' in e) return more.lots.plots[e.site].gate; return this.t.moves.piece(e.line, e.s, e.s + 0.1)[0] ?? null; }
+  spot(e: Goal): Pt | null { const { more, world } = this.t; if ('place' in e) { const t = more.lots.towns[e.place], h = this.to === 'rail' && world.b.places[e.place].halt; if (h) return [h.x, h.y]; return t ? [t.cx, t.cy] : [world.b.places[e.place].x, world.b.places[e.place].y]; } if ('site' in e) return more.lots.plots[e.site].gate; return this.t.moves.piece(e.line, e.s, e.s + 0.1)[0] ?? null; }
 
   /** What it looks like on the land. */
   shape(d = this.done): Trace[] {
     if (!d) return []; const { act: a } = d, { more, stage, world } = this.t, no = d.q.why ? ' no' : '', l: Trace[] = [...d.old.map((pts) => ({ pts, c: 'old' })), ...d.fresh.map((pts) => ({ pts, c: 'fresh' }))], area = (pts: Pt[], c = 'ground') => { l.push({ pts, c: c + no, shut: true }); };
     const plot = (m: string, at: { x: number; y: number; th: number }) => { const f = PLAN[m]; if (!f) return; const [w, z, ox, oz] = f; area([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => spotOf(at, ox + (u * w) / 2, oz + (v * z) / 2))); };
-    if ((a.do === 'works' || a.do === 'store' || a.do === 'big') && a.x !== undefined) plot(modelOf(a.do === 'works' ? { w: a.w } : { what: a.do }), { x: a.x, y: a.y!, th: a.th ?? 0 });
+    if ((a.do === 'works' || a.do === 'store' || a.do === 'big') && a.x !== undefined) plot(modelOf(a.do === 'works' ? { w: a.w } : { what: a.do }), { x: a.x, y: a.y!, th: a.th ?? 0 }); const shop = a.do === 'steam' ? world.s.shops.find((q) => q.id === a.id) : undefined; if (shop) plot(modelOf({ w: shop.w }), shop); if (a.do === 'pump') for (const h of more.lots.plots[a.i].pump?.things ?? []) plot(h.m, h);
     if (a.do === 'site') { const { parts } = more.lots.plots[a.i], p = parts[Math.min(parts.length - 1, world.s.level[a.i] + world.s.coming[a.i])]; for (const f of p?.fields ?? []) area(f.q, 'field'); for (const h of p?.things ?? []) if (PLAN[h.m] && !['cow', 'sheep', 'haystack', 'stump', 'skiff'].includes(h.m)) plot(h.m, h); for (const [x, y, r] of p?.fell ?? []) area(ring(x, y, r), 'field'); if (p && !p.fields.length && !p.fell.length) area(ring(more.lots.plots[a.i].x, more.lots.plots[a.i].y, 1.6), 'field'); }
-    if (a.do === 'found') { const t = more.lots.towns[a.n]; if (t) area(ring(t.cx, t.cy, 5)); } if (a.do === 'well') { const v = stage.villages[a.n]; if (v) area(ring(...stage.wellAt(v), 0.7)); } if (a.do === 'harbour') { const b = more.lots.towns[a.n]?.bay; if (b) area(ring(b.x + Math.cos(b.a), b.y + Math.sin(b.a), 1.8)); }
+    if (a.do === 'found') { const t = more.lots.towns[a.n]; if (t) area(ring(t.cx, t.cy, 5)); } if (a.do === 'well') { const v = stage.villages[a.n]; if (v) area(ring(...stage.wellAt(v), 0.7)); } if (a.do === 'harbour') { const b = more.lots.towns[a.n]?.bay; if (b) area(ring(b.x + Math.cos(b.a), b.y + Math.sin(b.a), 1.8)); } if (a.do === 'cranes') { const b = more.lots.towns[a.n]?.bay; if (b) plot('cranes', { x: b.x, y: b.y, th: -b.a }); }
     return l;
   }
   /** Everything that ought to be in sight while one thinks about it. */
   places(): Pt[] {
-    const p: Pt[] = this.shape().flatMap((t) => t.pts), a = this.done?.act ?? this.now.act, { lots } = this.t.more; for (const e of this.ends ?? []) { const q = this.spot(e); if (q) p.push(q); } const n = a.do === 'site' ? this.t.world.b.sites[a.i].node : 'n' in a && a.n !== undefined ? a.n : -1, t = n >= 0 && a.do !== 'road' ? lots.towns[n] : null; if (t) p.push([t.cx, t.cy]); return p;
+    const p: Pt[] = this.shape().flatMap((t) => t.pts), a = this.done?.act ?? this.now.act, { lots } = this.t.more; for (const e of this.ends ?? []) { const q = this.spot(e); if (q) p.push(q); } const n = a.do === 'site' || a.do === 'pump' ? this.t.world.b.sites[a.i].node : a.do === 'steam' ? this.t.world.s.shops.find((q) => q.id === a.id)?.n ?? -1 : 'n' in a && a.n !== undefined ? a.n : -1, t = n >= 0 && a.do !== 'road' ? lots.towns[n] : null; if (t) p.push([t.cx, t.cy]); return p;
   }
   /** Works and sites that will be closed to free the hands this needs: they have had next to nothing to do. */
   closes(): string[] {

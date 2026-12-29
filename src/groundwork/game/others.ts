@@ -16,7 +16,7 @@ import { type Action, type Job, works } from './world';
 interface Check { render(el: HTMLElement, o: object): string; reset(id: string): void; remove(id: string): void }
 const check = (): Check | undefined => (window as unknown as { turnstile?: Check }).turnstile;
 /** What starts something new; everything else in an order is about people, or takes something away. */
-const NEW = new Set(['well', 'store', 'harbour', 'big', 'works', 'site', 'found', 'invent', 'road']);
+const NEW = new Set(['well', 'store', 'harbour', 'big', 'works', 'site', 'found', 'invent', 'road', 'steam', 'pump', 'cranes']);
 /** One question for a name: of a person, or of a village. */
 interface Naming { title: string; text: string; had: string; yes: string; no: string; most: number; check: boolean; send(name: string, token?: string): Promise<string> }
 export interface Person { n: number; here: boolean; began: number; gave: number }
@@ -66,7 +66,7 @@ export class Others implements Hands {
   // ---------- what the others do ----------
   /** Tells what has happened while nobody was looking. since: the hour of the land when this page was last left. */
   greet(since?: number): void {
-    if (since === undefined) return; const l = this.w.s.built.filter((q) => q.hour > since), mine = l.filter((q) => q.by && q.by === this.me).length; if (!l.length) return; if (this.w.s.done > since) this.panels.finale();
+    if (since === undefined) return; const l = this.w.s.built.filter((q) => q.hour > since), mine = l.filter((q) => q.by && q.by === this.me).length; if (!l.length) return; if (this.w.s.done > since) this.panels.finale(); if (this.w.s.train > since) this.panels.opening();
     this.panels.tell(`While you were away ${l.length === 1 ? 'one thing was' : `${l.length} things were`} finished${mine === l.length ? (mine > 1 ? ', all of them yours' : ', and it is yours') : mine ? `, ${mine} of them yours` : ''}`, () => this.panels.toggle({ k: 'land' }), 2);
   }
   /** What is being asked and what one could still take back, in words: once it has gone nobody can tell any more what it was. */

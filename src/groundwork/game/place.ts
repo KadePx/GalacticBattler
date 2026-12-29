@@ -23,10 +23,10 @@ export class Places {
   town(n: number): Town | null { return this.more.lots.towns[n]; }
   /** The block of a village a point lies on, or -1. */
   block(t: Town, x: number, y: number): number { const [u, v] = toPlan(t, x, y), i = Math.round(u / BW), j = Math.round(v / BD); return t.blocks.findIndex((b) => b.i === i && b.j === j); }
-  /** Blocks something of the game stands on, or will. */
+  /** Blocks something of the game stands on, or will. What stands beside the streets is marked on the ground. */
   taken(n: number): Set<number> {
-    const out = new Set<number>(), t = this.town(n), { shops, stands, jobs } = this.world.s, has = (q: { x: number; y: number }) => { const b = this.block(t!, q.x, q.y); if (b >= 0) out.add(b); }; if (!t) return out;
-    for (const q of shops) if (q.n === n) has(q); for (const q of stands) if (q.n === n) has(q); for (const j of jobs) if (j.n === n && (j.what === 'works' || j.what === 'store' || j.what === 'big')) has(j); return out;
+    const out = new Set<number>(), t = this.town(n), { shops, stands, jobs } = this.world.s, has = (q: { x: number; y: number; th: number }, m: string) => { const b = this.block(t!, q.x, q.y); if (b >= 0) out.add(b); else { const f = footprint(m, q.x, q.y, q.th, 1); if (this.block(t!, f.x, f.y) < 0) this.ground.mark(f, 0.2); } }; if (!t) return out;
+    for (const q of shops) if (q.n === n) has(q, modelOf(q)); for (const q of stands) if (q.n === n) has(q, modelOf(q)); for (const j of jobs) if (j.n === n && (j.what === 'works' || j.what === 'store' || j.what === 'big')) has(j, modelOf(j)); return out;
   }
   /** The middle of a block, with a model's own middle on it. */
   private on(t: Town, b: number, m: string): Spot { const { i, j } = t.blocks[b], u = i * BW, v = j * BD, th = facing(t, u, v), [x, y] = toMap(t, u, v), [, , ox, oz] = PLAN[m], c = Math.cos(th), s = Math.sin(th); return { x: x - (c * ox + s * oz), y: y - (c * oz - s * ox), th, block: b }; }
