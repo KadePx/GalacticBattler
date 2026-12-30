@@ -7,6 +7,7 @@
 //   Moto Rally: a dashed track round the planet with a bike racing along it
 //   Mob Surge: two crowds, blue and red, swarming round in opposite directions
 //   Rotwave: green spores drifting off the surface
+//   Groundwork: a steam train that takes the planet's ring for its railway, and towns lit at night
 //   Hollow Lands, Commonworld, Goblin Hold: lights on the night side (town lamps, cities, campfires)
 // Drawn in three passes: 'back' (behind the planet), 'surface' (clipped to the disc, after the
 // shading) and 'front'.
@@ -177,6 +178,27 @@ export function drawDecor(g: CanvasRenderingContext2D, phase: Phase, p: Spot, t:
         g.fillText(L[i], p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr * 0.55);
       }
       g.restore(); g.globalAlpha = 1;
+      return;
+    }
+    case 'gk': {
+      if (phase === 'surface') { nightLights(g, p, t, 14, '#ffd98a', Math.max(2, r * 0.08), 0.12); return; }
+      const at = (a: number) => around(p, a, r * 1.75, 0.24, -0.35); // the ring of a world, see ring() in orrery.ts
+      const head = t * 0.0008, high = r * 0.2, cars = ['#e5553f', '#fff3e2', '#56d6bd', '#ffc861'];
+      for (let i = cars.length - 1; i >= 0; i--) {
+        const a = head - i * 0.2, m = at(a), back = at(a - 0.085), nose = at(a + 0.085);
+        if (!want(m.behind)) continue;
+        // upright between two points of the track, so that it narrows in a bend as if it turned away
+        const up = high * (1 + 0.12 * m.depth), wall = (x0: number, y0: number, x1: number, y1: number, h: number) => { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.lineTo(x1, y1 - h); g.lineTo(x0, y0 - h); g.closePath(); g.fill(); };
+        g.fillStyle = cars[i];
+        wall(back.x, back.y, nose.x, nose.y, up);
+        if (!i) { const c = at(a + 0.05); wall(c.x - r * 0.04, c.y, c.x + r * 0.04, c.y, up * 1.75); } // the chimney
+      }
+      for (let i = 0; i < 6; i++) { // each puff stays where the chimney let it go, rises and thins out
+        const every = 260, age = (t % every) + i * every, m = at(head - age * 0.0008);
+        if (!want(m.behind)) continue;
+        const life = age / (6 * every);
+        dot(g, m.x, m.y - r * (0.38 + life * 0.55), r * (0.06 + life * 0.13), '#f6f1ff', (1 - life) * 0.75);
+      }
       return;
     }
     case 'og': {

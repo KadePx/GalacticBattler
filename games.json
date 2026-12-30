@@ -253,12 +253,15 @@
       "src": ["src/groundwork"],
       "name": "Groundwork",
       "section": "worlds",
-      "status": "draft",
+      "status": "live",
+      "style": "gk",
+      "badge": "New",
       "thumb": "/thumbs/groundwork.jpg",
-      "short": "One land in cut paper, built up by everyone together.",
-      "desc": "A land in cut paper, as it was in 1800 and as it could be by 1890. Fly over it, come down into the streets, and watch the trains run.",
-      "tags": ["Draft", "Fly over", "Day and night"],
-      "changefreq": "monthly"
+      "short": "Build one land together, from well to city.",
+      "desc": "Build up one land in cut paper, together with everybody else. Dig the first well in 1800, lay roads, open mines, and bring on the railways and the first cities.",
+      "tags": ["World builder", "Trains", "Shared world"],
+      "note": "Phone or desktop",
+      "changefreq": "weekly"
     },
     {
       "slug": "groundwork/play",

@@ -10,6 +10,7 @@ export interface Planet { slug: string; name: string; thumb: string; style: stri
 const LOOK: Record<string, { color: string; font: (px: number) => string }> = {
   hl: { color: '#f2b36b', font: (px) => `700 ${px}px "Pixelify Sans", monospace` },
   cw: { color: '#b9c4ff', font: (px) => `${px * 1.1}px "IM Fell English", Georgia, serif` },
+  gk: { color: '#ff9e86', font: (px) => `800 ${px}px Figtree, sans-serif` },
   dy: { color: '#8ee3c8', font: (px) => `800 ${px}px "Bricolage Grotesque", sans-serif` },
   og: { color: '#8fdcff', font: (px) => `800 ${px}px Syne, sans-serif` },
   cp: { color: '#ff8fbf', font: (px) => `600 ${px * 1.05}px Fredoka, sans-serif` },
