@@ -61,8 +61,10 @@ export function meadow(fields: Field[]): Meadow {
 
 /** Which way is sideways at every point of a line. */
 const sides = (p: Pt[]): Pt[] => p.map((_, i) => { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], x = b[0] - a[0], y = b[1] - a[1], l = Math.hypot(x, y) || 1; return [-y / l, x / l]; });
-/** Railways and roads. A railway is a deck with skirts, a bank where it is low and arches where it is high; a road is a deck with skirts, and short bridges. */
-export function linework(rails: Rail[], roads: Road[]): Linework {
+/** What tells the arches of an aqueduct from those of a railway: how long a bay is, how wide its opening, and for two rows of them how far down the lower row begins and how far down the floor of the upper one lies. The shader knows the same numbers. */
+export const VIADUCT = { bay: BAY, r: 0.5, floor: 0, next: 0, canal: false }, CANAL = { bay: 0.8, r: 0.3, floor: 1, next: 1.12, canal: true };
+/** Railways and roads. A railway is a deck with skirts, a bank where it is low and arches where it is high; a road is a deck with skirts, and short bridges. An aqueduct is built like a railway, with water where the rails would lie. */
+export function linework(rails: Rail[], roads: Road[], { bay: BAY, r: ARC, floor: FLOOR, next: NEXT, canal } = VIADUCT): Linework {
   const P: number[] = [], N: number[] = [], S: number[] = [], K: number[] = [], I = new Map<string, number[]>();
   /** One corner: place, normal, how it widens, the height it hangs from, then its kind, how far along, how far across or down, and when it is laid. */
   const at = (x: number, y: number, z: number, n: number[], sx: number, sz: number, top: number, kind: number, s: number, c: number, t: number) => { P.push(wx(x), y, wz(z)); N.push(n[0], n[1], n[2]); S.push(sx, sz, top); K.push(kind, s, c, t); };
@@ -70,10 +72,13 @@ export function linework(rails: Rail[], roads: Road[]): Linework {
   const close = () => { const o = P.length / 3 - 4, k = Math.floor((P[o * 3] + W / 2) / PART) + ' ' + Math.floor((P[o * 3 + 2] + H / 2) / PART); let l = I.get(k); if (!l) I.set(k, (l = [])); l.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }, UP = [0, 1, 0];
 
   for (const p of rails) {
-    const n = p.length, side = sides(p), arches = new Set(p.arch), when = (s: number) => p.t0 + 0.42 * (s / p.total); if (p.ta) side[0] = [-p.ta[1], p.ta[0]]; if (p.tb) side[n - 1] = [-p.tb[1], p.tb[0]]; // lines that meet share one direction, so no gap opens between them
+    const n = p.length, side = sides(p), arches = new Set(p.arch), two = new Set(p.rows), hid = (s: number) => p.under?.some((w) => s > w.a && s < w.b), when = (s: number) => p.t0 + 0.42 * (s / p.total); if (p.ta) side[0] = [-p.ta[1], p.ta[0]]; if (p.tb) side[n - 1] = [-p.tb[1], p.tb[0]]; // lines that meet share one direction, so no gap opens between them
     const put = (j: number, y: number, sx: number, kind: number, c: number, top: number, nn: number[]) => at(p[j][0], y, p[j][1], nn, side[j][0] * sx, side[j][1] * sx, top, kind, p.len[j], c, when(p.len[j]));
     for (let b = 1; b < n; b++) {
-      const a = b - 1, ya = p.y[a], yb = p.y[b], za = ya - (p.over[a] ? 0.02 : 0), zb = yb - (p.over[b] ? 0.02 : 0); put(a, za, -1, 0, -1, za, UP); put(a, za, 1, 0, 1, za, UP); put(b, zb, -1, 0, -1, zb, UP); put(b, zb, 1, 0, 1, zb, UP); close();
+      const a = b - 1, ya = p.y[a], yb = p.y[b], za = ya - (p.over[a] ? 0.02 : 0), zb = yb - (p.over[b] ? 0.02 : 0); if (hid((p.len[a] + p.len[b]) / 2)) continue;
+      if (canal) { // water between two low walls
+        const l = [side[b][0], 0, side[b][1]], r = [-l[0], 0, -l[2]]; for (const [u, d, v, e, kind, nn] of [[-0.64, 0.05, 0.64, 0.05, 0.1, UP], [-1, 0, -0.64, 0, 0.45, UP], [0.64, 0, 1, 0, 0.45, UP], [-0.64, 0, -0.64, 0.07, 0.45, l], [0.64, 0.07, 0.64, 0, 0.45, r]] as [number, number, number, number, number, number[]][]) { for (const [j, y] of [[a, za], [b, zb]]) { put(j, y - d, u, kind, u, y, nn); put(j, y - e, v, kind, v, y, nn); } close(); }
+      } else { put(a, za, -1, 0, -1, za, UP); put(a, za, 1, 0, 1, za, UP); put(b, zb, -1, 0, -1, zb, UP); put(b, zb, 1, 0, 1, zb, UP); close(); }
       if (p.over[a] && p.over[b]) { put(a, ya, -1, 0.3, -1, ya, UP); put(a, ya, 1, 0.3, 1, ya, UP); put(b, yb, -1, 0.3, -1, yb, UP); put(b, yb, 1, 0.3, 1, yb, UP); close(); }
       for (const s of [-1, 1]) { const nn = [side[b][0] * s, 0, side[b][1] * s]; put(a, za, s, 1, 0, za, nn); put(a, za, s, 1, 1, za, nn); put(b, zb, s, 1, 0, zb, nn); put(b, zb, s, 1, 1, zb, nn); close(); }
     }
@@ -86,23 +91,26 @@ export function linework(rails: Rail[], roads: Road[]): Linework {
     }
     const wall = (q: Post, y: number, sx: number, c: number, nn: number[]) => at(q.x, y, q.z, nn, q.sx * sx, q.sz * sx, q.y, 2, q.s, c, when(q.s));
     for (let k = 0; k * BAY < p.total - 0.05; k++) {
-      const s0 = k * BAY, s1 = Math.min(p.total, s0 + BAY), gaps = p.spans.filter((w) => w.b > s0 + 0.01 && w.a < s1 - 0.01), Q = Array.from({ length: 7 }, (_, i) => spot(lerp(s0, s1, i / 6))); if (Math.max(...Q.map((q) => q.y - floor(q))) < 0.09) continue;
+      const s0 = k * BAY, s1 = Math.min(p.total, s0 + BAY), gaps = [...p.spans, ...(p.under ?? [])].filter((w) => w.b > s0 + 0.01 && w.a < s1 - 0.01), Q = Array.from({ length: 7 }, (_, i) => spot(lerp(s0, s1, i / 6))); if (Math.max(...Q.map((q) => q.y - floor(q))) < 0.09) continue;
       // each side of a wall finds its own ground, so it never comes out below a sheet's edge; a pier stands on the lowest ground anywhere under it, and what reaches into the land is hidden
-      const arch = arches.has(k), low = (q: Post, s: number) => ground(q.x + q.sx * 0.29 * s, q.z + q.sz * 0.29 * s), g0 = low(Q[0], 1), even = Q.every((q) => Math.abs(low(q, 1) - g0) < 0.01 && Math.abs(low(q, -1) - g0) < 0.01), V = arch || (even && !gaps.length) ? Q : Array.from({ length: 13 }, (_, i) => spot(lerp(s0, s1, i / 12))), M = V.length - 1, pier = (s: number) => Math.min(...[-0.11, 0, 0.11].map((d) => { const q = spot(clamp(s + d, 0, p.total)); return Math.min(low(q, -0.75), low(q, 0), low(q, 0.75)); })); // a corner may hang over an edge
+      const arch = arches.has(k), low = (q: Post, s: number) => ground(q.x + q.sx * 0.29 * s, q.z + q.sz * 0.29 * s), g0 = low(Q[0], 1), even = Q.every((q) => Math.abs(low(q, 1) - g0) < 0.01 && Math.abs(low(q, -1) - g0) < 0.01), V = arch || (even && !gaps.length && !canal) ? Q : Array.from({ length: 13 }, (_, i) => spot(lerp(s0, s1, i / 12))), M = V.length - 1, pier = (s: number) => Math.min(...[-0.11, 0, 0.11].map((d) => { const q = spot(clamp(s + d, 0, p.total)); return Math.min(low(q, -0.75), low(q, 0), low(q, 0.75)); })); // a corner may hang over an edge
       const feet = [-1, 1].map((s) => (arch ? [pier(s0), pier(s1)] : V.slice(1).map((b, i) => Math.min(low(V[i], s), low(b, s)))).map((v) => v - 0.04)), foot = (i: number, s: number) => { const f = feet[(s + 1) / 2]; return !arch ? f[i - 1] : i === 1 ? f[0] : i === M ? f[1] : Math.min(f[0], f[1]); };
-      for (let i = 1; i <= M; i++) for (const s of [-1, 1]) { const a = V[i - 1], b = V[i], f = arch ? 0 : 1, m = (a.s + b.s) / 2; if (gaps.some((w) => m > w.a && m < w.b)) continue; const y = foot(i, s), na = [a.sx * s, 0, a.sz * s], nb = [b.sx * s, 0, b.sz * s]; wall(a, a.y, s, f, na); wall(a, y, s, f, na); wall(b, b.y, s, f, nb); wall(b, y, s, f, nb); close(); }
+      for (let i = 1; i <= M; i++) for (const s of [-1, 1]) { const a = V[i - 1], b = V[i], f = !arch ? 1 : two.has(k) ? 0.25 : 0, m = (a.s + b.s) / 2; if (gaps.some((w) => m > w.a && m < w.b)) continue; const y = foot(i, s), na = [a.sx * s, 0, a.sz * s], nb = [b.sx * s, 0, b.sz * s]; wall(a, a.y, s, f, na); wall(a, y, s, f, na); wall(b, b.y, s, f, nb); wall(b, y, s, f, nb); close(); }
       if (!arch) continue;
-      const C = Array.from({ length: 11 }, (_, i) => { const a = Math.PI * (i / 10), x = -Math.cos(a) * 0.5; return { q: spot(s0 + 0.65 + x), h: 0.19 + 0.5 - Math.sin(a) * 0.5, x }; }), vault = (c: (typeof C)[0]) => [c.q.sz * c.x * 1.6, -0.6, -c.q.sx * c.x * 1.6];
+      for (const [crown, floors] of two.has(k) ? [[0.19, FLOOR], [NEXT + 0.05, 0]] : [[0.19, 0]]) {
+      const C = Array.from({ length: 11 }, (_, i) => { const a = Math.PI * (i / 10), x = -Math.cos(a) * ARC; return { q: spot(s0 + BAY / 2 + x), h: crown + ARC - Math.sin(a) * ARC, x }; }), vault = (c: (typeof C)[0]) => [c.q.sz * c.x * 1.6, -0.6, -c.q.sx * c.x * 1.6];
       for (let i = 1; i < 11; i++) { const a = C[i - 1], b = C[i], na = vault(a), nb = vault(b); wall(a.q, a.q.y, -1, 2 + a.h, na); wall(a.q, a.q.y, 1, 2 + a.h, na); wall(b.q, b.q.y, -1, 2 + b.h, nb); wall(b.q, b.q.y, 1, 2 + b.h, nb); close(); }
-      for (const e of [0, 10]) { const { q, h } = C[e], g = e ? -1 : 1, nn = [-q.sz * g, 0, q.sx * g], i = e ? M : 1; wall(q, q.y, -1, 2 + h, nn); wall(q, q.y, 1, 2 + h, nn); wall(q, foot(i, -1), -1, 1, nn); wall(q, foot(i, 1), 1, 1, nn); close(); }
+      for (const e of [0, 10]) { const { q, h } = C[e], g = e ? -1 : 1, nn = [-q.sz * g, 0, q.sx * g], i = e ? M : 1; wall(q, q.y, -1, 2 + h, nn); wall(q, q.y, 1, 2 + h, nn); if (floors) { wall(q, q.y, -1, 2 + floors, nn); wall(q, q.y, 1, 2 + floors, nn); } else { wall(q, foot(i, -1), -1, 1, nn); wall(q, foot(i, 1), 1, 1, nn); } close(); }
+      if (floors) { for (const { q } of [C[0], C[10]]) { wall(q, q.y, -1, 2 + floors, UP); wall(q, q.y, 1, 2 + floors, UP); } close(); }
+      }
     }
   }
-  for (const p of rails) p.spans.forEach((w, k) => { // over a river: the banks end in a wall, and a bowed iron girder stands on each side
+  for (const p of rails) { const spans = p.under?.length ? [...p.spans, ...p.under.map((w) => ({ ...w, iron: false }))].sort((a, b) => a.a - b.a) : p.spans; spans.forEach((w, k) => { // over a river: the banks end in a wall, and a bowed iron girder stands on each side
     const n = p.length, side = sides(p), spot = (s: number) => { const q = spotOn(p, s); return { ...q, sx: -q.ty, sz: q.tx }; }, t = (s: number) => p.t0 + 0.42 * (s / p.total);
-    for (const [s, g, end] of [[w.a, 1, p.spans[k - 1]?.b !== w.a], [w.b, -1, p.spans[k + 1]?.a !== w.b]] as [number, number, boolean][]) { const q = spot(s), f = ground(q.x, q.y); if (!end || q.h - f < 0.09) continue; const nn = [q.tx * g, 0, q.ty * g]; for (const y of [q.h, f - 0.25]) for (const e of [-1, 1]) at(q.x, y, q.y, nn, q.sx * e, q.sz * e, q.h, 2, s, 1, t(s)); close(); }
+    for (const [s, g, end] of [[w.a, 1, spans[k - 1]?.b !== w.a], [w.b, -1, spans[k + 1]?.a !== w.b]] as [number, number, boolean][]) { const q = spot(s), f = ground(q.x, q.y); if (!end || q.h - f < 0.09) continue; const nn = [q.tx * g, 0, q.ty * g]; for (const y of [q.h, f - 0.25]) for (const e of [-1, 1]) at(q.x, y, q.y, nn, q.sx * e, q.sz * e, q.h, 2, s, 1, t(s)); close(); }
     if (!w.iron) return; const half = (w.b - w.a) / 2, mid = w.a + half, m = Math.max(6, Math.ceil(half * 12)), rise = (s: number) => 0.09 + Math.min(0.36, half * 0.3) * (1 - ((s - mid) / half) ** 2);
     for (const e of [-1, 1]) for (let i = 1; i <= m; i++) { for (const s of [lerp(w.a, w.b, (i - 1) / m), lerp(w.a, w.b, i / m)]) { const q = spot(s), h = rise(s); for (const y of [-0.06, h]) at(q.x, q.h + y, q.y, [q.sx * e, 0, q.sz * e], q.sx * e * 1.13, q.sz * e * 1.13, h, -1, s - mid, y, t(s)); } close(); }
-  });
+  }); }
   roads.forEach((p, m) => {
     const n = p.length, when = (s: number) => (p.roll ? s / p.total : p.late || -(m % 5) * 0.3), side = sides(p), edge = [-1, 1].map((s) => p.map(([x, y], i) => Math.max(0, ground(x + side[i][0] * 0.19 * s, y + side[i][1] * 0.19 * s))));
     const put = (j: number, y: number, sx: number, kind: number, c: number, nn: number[], w?: Road['bridges'][0]) => at(p[j][0], y, p[j][1], nn, side[j][0] * sx, side[j][1] * sx, w ? w.h : p.gone[j], kind, w ? p.len[j] - w.s : p.len[j], c, when(p.len[j]));

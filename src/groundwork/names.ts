@@ -11,6 +11,8 @@ export class Names {
   private tag(t: Town, text: string): (typeof this.tags)[number] { const el = document.createElement('span'); el.textContent = text; this.box.append(el); return { t, el, x: wx(t.cx), y: Math.max(0, ground(t.cx, t.cy)), z: wz(t.cy), size: t.blocks.length, half: 0, shown: '' }; }
   /** One more village, founded while one plays. */
   add(t: Town, text: string): void { const q = this.tag(t, text); q.size = 0; q.half = q.el.offsetWidth / 2 + 5; this.tags.push(q); }
+  /** How big a place has become, from a hamlet (0) to a city (4): the bigger one keeps its name where two would touch, and a city's is written larger. */
+  rank(t: Town, now: number): void { const q = this.tags.find((x) => x.t === t), size = now * 100 + t.blocks.length; if (!q || q.size === size) return; q.size = size; q.el.classList.toggle('city', now > 3); q.half = q.el.offsetWidth / 2 + 5; this.tags.sort((a, b) => b.size - a.size); }
   /** People have found another name for a village. */
   rename(t: Town, text: string): void { const q = this.tags.find((x) => x.t === t); if (!q || q.el.textContent === text) return; q.el.textContent = text; q.half = q.el.offsetWidth / 2 + 5; }
   /** The letters may have changed width: the font has come, or the window has grown. */

@@ -20,8 +20,10 @@ export interface Rail extends Line {
   ta?: Pt; tb?: Pt;
   /** Ends with a buffer stop: 0 its start, 1 its end. */
   caps?: number[];
-  /** Bays that stand on an arch. */
-  arch: number[];
+  /** Bays that stand on an arch, and those of them that stand on two rows of arches. */
+  arch: number[]; rows?: number[];
+  /** Stretches where nothing of it is to be seen, because it passes under something. */
+  under?: { a: number; b: number }[];
   /** Where the line crosses low water, from and to along it: nothing stands under it there, and iron girders carry it, unless another line is in the way. */
   spans: { a: number; b: number; iron: boolean }[];
 }

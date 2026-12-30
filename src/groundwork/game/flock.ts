@@ -29,8 +29,8 @@ export class Flock {
   rise(q: Stood, sy: number): boolean { const b = this.S.houses[q.m].b, j = q.i * 4 + 1; if (Math.abs(b[j] - sy) < 0.006) return false; b[j] = sy; return true; }
 
   /** A light beside a door. */
-  light(x: number, y: number, gy: number, up: number, at: number, size = 0.85): number {
-    const k = this.lamps.findIndex((l) => l.from < this.clock()); if (k < 0) return -1; const [{ i }] = this.lamps.splice(k, 1), { position: P, aL, aO } = this.S.lamps; P.set([wx(x), gy, wz(y)], i * 3); aL.set([...linear('#ff9a3c').map((v) => v * 1.3), up], i * 4); aO.set([at, size], i * 2); this.sent(i, true); return i;
+  light(x: number, y: number, gy: number, up: number, at: number, size = 0.85, colour = '#ff9a3c', strong = 1.3): number {
+    const k = this.lamps.findIndex((l) => l.from < this.clock()); if (k < 0) return -1; const [{ i }] = this.lamps.splice(k, 1), { position: P, aL, aO } = this.S.lamps; P.set([wx(x), gy, wz(y)], i * 3); aL.set([...linear(colour).map((v) => v * strong), up], i * 4); aO.set([at, size], i * 2); this.sent(i, true); return i;
   }
   /** A light that somebody carries: moved every frame. x, y, z: in the picture; size 0 puts it out. */
   carry(i: number, x: number, y: number, z: number, up: number, size: number): void { if (i < 0) return; const { position: P, aL, aO } = this.S.lamps; P.set([x, y, z], i * 3); aL[i * 4 + 3] = up; aO[i * 2] = 0; aO[i * 2 + 1] = size; this.sent(i, true); }

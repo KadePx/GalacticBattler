@@ -6,6 +6,7 @@
 // size=1.4 makes them larger, high=0.5 squeezes them, smoke=0 lets no smoke rise. site=grainmill shows how that work is
 // built instead: pegged out, half grown between scaffolds, and nearly done.
 import { PLAN } from '../footprint';
+import { CITY } from '../game/citymodels';
 import { AXLE, CHIMNEYS, GAME_MODELS, GAME_PLAN, WAGONS, WHEELS } from '../game/models';
 import type { Paint } from '../gfx/props';
 import type { Picture } from '../gfx/render';
@@ -14,10 +15,12 @@ import { ground, H, ss, W, wx, wz } from '../paper';
 import type { Ready } from '../prepare';
 
 /** The rows of the sheet, as for a group photograph: the tall ones at the back, and shorter rows towards the front, where everything looks larger. A few old houses stand among them to compare sizes. */
-const ROWS = ['church engineworks storehouse brickworks forge woolmill grainmill hall', 'sawmill smithy saltery stockyard powdermill tarkiln cottage town', 'quarry claypit saltpans nitrepit sulphur fold cowshed', 'cokeovens blastfurnace rollingmill coppersmelter limepit pumphouse halt cranes', 'camp logpile stump haystack fishhut netrack jetty barn', 'cow tent pegs scaffold stack'];
+const ROWS = ['cathedral markethall bathhouse palmhouse', 'stepped guild mansard parade terraces khan galleries shophouses', 'waterworks gasworks glassworks cementworks sodaworks', 'cottonmill ragpaper soapworks school watercastle fountain springhouse outfall trench', 'church engineworks storehouse brickworks forge woolmill grainmill hall', 'sawmill smithy saltery stockyard powdermill tarkiln cottage town', 'quarry claypit saltpans nitrepit sulphur fold cowshed', 'cokeovens blastfurnace rollingmill coppersmelter limepit pumphouse halt cranes', 'camp logpile stump haystack fishhut netrack jetty barn sandpit bales', 'cow tent pegs scaffold stack'];
 /** Walls and roof of each, about as the game colours them. */
 const COLOURS: Record<string, [wall: string, roof: string]> = {
   sawmill: ['#f4dfc2', '#3f7d7c'], brickworks: ['#fbf3e4', '#c9443c'], forge: ['#e8dcc6', '#4a3f5e'], smithy: ['#fbf3e4', '#4a3f5e'], grainmill: ['#fff4e0', '#e9b949'], saltery: ['#dfe9e4', '#39708a'], stockyard: ['#f0c7a4', '#b63d45'], woolmill: ['#fbf3e4', '#8a4a6b'], powdermill: ['#f7e6b8', '#d9533f'], tarkiln: ['#f4dfc2', '#39505e'], rollingmill: ['#d3775c', '#3f7d7c'], pumphouse: ['#fbf3e4', '#3c3350'], halt: ['#fbf3e4', '#d9533f'], loco: ['#2f938b', '#d9503f'], coach: ['#d9533f', '#fff4e0'], van: ['#ea5a45', '#4a3f5e'], heaped: ['#7f9fa8', '#fff'], sacked: ['#ffd04f', '#fff'], casked: ['#4cc6ca', '#fff'], barred: ['#edc48f', '#fff'],
+  cementworks: ['#eef0ee', '#5f7f9c'], sodaworks: ['#fbf3e4', '#d9733f'], glassworks: ['#f4dfc2', '#2f938b'], soapworks: ['#fff4e0', '#e0738c'], cottonmill: ['#c9695a', '#3d4f7a'], ragpaper: ['#fbf3e4', '#3f7f9c'], waterworks: ['#c65f48', '#2f6f8a'], gasworks: ['#b9523f', '#3c3350'], school: ['#c9614c', '#e9b949'], watercastle: ['#fbf3e4', '#2f8f88'],
+  ...Object.fromEntries(Object.values(CITY).flatMap((c) => [...c.blocks, c.pride].map((m, i) => [m, [c.w[i % c.w.length], c.r[i % c.r.length]] as [string, string]]))),
   storehouse: ['#f7e6b8', '#c9443c'], engineworks: ['#c65f48', '#3c3350'], camp: ['#ffffff', '#4f8a5a'], cow: ['#a5583f', '#ffffff'], cowshed: ['#b8463c', '#d9533f'], barn: ['#b8463c', '#c9443c'], stack: ['#e9b949', '#ffffff'], tent: ['#e9b949', '#d9503f'], scaffold: ['#fff4e0', '#d9503f'], fishhut: ['#dfe9e4', '#2f938b'], cottage: ['#fbf3e4', '#d9533f'], church: ['#fbf3e4', '#c9443c'], town: ['#f0c7a4', '#3f7d7c'], hall: ['#f4dfc2', '#d9533f'], heap: ['#6d5a72', '#ffffff'],
 };
 

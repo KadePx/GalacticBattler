@@ -16,7 +16,7 @@ import { type Action, type Job, works } from './world';
 interface Check { render(el: HTMLElement, o: object): string; reset(id: string): void; remove(id: string): void }
 const check = (): Check | undefined => (window as unknown as { turnstile?: Check }).turnstile;
 /** What starts something new; everything else in an order is about people, or takes something away. */
-const NEW = new Set(['well', 'store', 'harbour', 'big', 'works', 'site', 'found', 'invent', 'road', 'steam', 'pump', 'cranes']);
+const NEW = new Set(['well', 'store', 'harbour', 'big', 'works', 'site', 'found', 'invent', 'road', 'steam', 'pump', 'cranes', 'water', 'sewers', 'gas', 'school']);
 /** One question for a name: of a person, or of a village. */
 interface Naming { title: string; text: string; had: string; yes: string; no: string; most: number; check: boolean; send(name: string, token?: string): Promise<string> }
 export interface Person { n: number; here: boolean; began: number; gave: number }
@@ -66,13 +66,13 @@ export class Others implements Hands {
   // ---------- what the others do ----------
   /** Tells what has happened while nobody was looking. since: the hour of the land when this page was last left. */
   greet(since?: number): void {
-    if (since === undefined) return; const l = this.w.s.built.filter((q) => q.hour > since), mine = l.filter((q) => q.by && q.by === this.me).length; if (!l.length) return; if (this.w.s.done > since) this.panels.finale(); if (this.w.s.train > since) this.panels.opening();
+    if (since === undefined) return; const l = this.w.s.built.filter((q) => q.hour > since), mine = l.filter((q) => q.by && q.by === this.me).length; if (this.w.s.done > since) this.panels.finale(); if (this.w.s.train > since) this.panels.opening(); if (this.w.s.cities[0]?.hour > since) this.panels.charter(); this.panels.risen(since); if (!l.length) return;
     this.panels.tell(`While you were away ${l.length === 1 ? 'one thing was' : `${l.length} things were`} finished${mine === l.length ? (mine > 1 ? ', all of them yours' : ', and it is yours') : mine ? `, ${mine} of them yours` : ''}`, () => this.panels.toggle({ k: 'land' }), 2);
   }
   /** What is being asked and what one could still take back, in words: once it has gone nobody can tell any more what it was. */
   private past = { asks: new Map<number, { by: number; of: number; text: string }>(), young: new Map<number, string>() };
   private recall(): void {
-    const { s, b } = this.w, { say, me } = this; this.past = { asks: new Map(s.asks.map((q) => [q.id, { by: q.by, of: q.of, text: this.tearing(q.act, q.of === me) }])), young: new Map(s.young.map((q) => { const shop = q.what === 'works' ? s.shops.find((x) => x.id === q.id) : undefined, it = shop ? works(shop.w).name.toLowerCase() : q.what === 'store' ? 'storehouse' : q.what === 'site' ? siteOf(b.sites[q.i].good) : q.what; return [q.id, q.what === 'road' ? 'a road' : `the ${it} at ${say.name(q.what === 'site' ? b.sites[q.i].node : q.n)}`]; })) };
+    const { s, b } = this.w, { say, me } = this; this.past = { asks: new Map(s.asks.map((q) => [q.id, { by: q.by, of: q.of, text: this.tearing(q.act, q.of === me) }])), young: new Map(s.young.map((q) => { const shop = q.what === 'works' ? s.shops.find((x) => x.id === q.id) : undefined, it = shop ? works(shop.w).name.toLowerCase() : q.what === 'site' ? siteOf(b.sites[q.i].good) : { store: 'storehouse', cranes: 'steam cranes', water: q.i ? 'aqueduct' : 'waterworks', gas: 'gasworks' }[q.what as 'gas'] ?? q.what; return [q.id, q.what === 'road' ? 'a road' : `the ${it} at ${say.name(q.what === 'site' ? b.sites[q.i].node : q.n)}`]; })) };
   }
   /** An order has reached the land. */
   hear(e: Entry, no: string): void {

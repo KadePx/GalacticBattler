@@ -76,9 +76,10 @@ void main() {
 
 // ---------- buildings, trains, ships ----------
 export const HOUSE_V = PROP + /* glsl */ `
-in vec4 color, aD, iA, iB, iC, iD; uniform vec4 uHouse; uniform float uAxle; out vec3 vN, vW, vL; out vec4 vD; flat out vec3 vC, vS; flat out float vT, vK;
+in vec4 color, aD, iA, iB, iC, iD; uniform vec4 uHouse; uniform float uAxle; out vec3 vN, vW, vL; out vec4 vD; flat out vec3 vC, vS; flat out vec2 vE; flat out float vT, vK;
 void main() {
-  float g = (iB.z <= 0. ? 1. : smoothstep(iB.z - .05, iB.z, uNow)) * (1. - smoothstep(iB.w, iB.w + .03, uNow)), f = smoothstep(iC.w - .05, iC.w, uHouse.y), s = iA.w * f * uHouse.x * mix(.5, 1., g) * pop(iA.y * uVy, iD.w); if (iC.w > .02 && iC.w < .045) s *= mix(1., .8, clamp((uHouse.x - 1.) / 5.4, 0., 1.));
+  // from far away houses are drawn larger, and fewer of them; a whole block of a city (its size is below zero) grows less than they do
+  float g = (iB.z <= 0. ? 1. : smoothstep(iB.z - .05, iB.z, uNow)) * (1. - smoothstep(iB.w, iB.w + .03, uNow)), f = smoothstep(iC.w - .05, iC.w, uHouse.y), s = (iA.w < 0. ? -iA.w * mix(1., uHouse.x, .42) : iA.w * uHouse.x) * f * mix(.5, 1., g) * pop(iA.y * uVy, iD.w); if (iC.w > .02 && iC.w < .045) s *= mix(1., .8, clamp((uHouse.x - 1.) / 5.4, 0., 1.));
   if (s * g < .003) { gl_Position = vec4(2., 2., 2., 1.); return; }
   float kt = floor(color.a * 255. + .5), kind = floor(kt / 16.), tint = kt - kind * 16.; vec3 p = position, n = normal;
   #ifdef MILL
@@ -88,14 +89,14 @@ void main() {
   if (kind > 3.5) { float a = sin(uTime * 7. + iD.w * 40.) * .7; p.y += abs(p.x) * a; }
   #endif
   p.y *= iB.y * g * (1. + .4 * sin(g * 3.1416)); vL = p; if (iB.z < 0.) { float a = -2. - iB.z, c = cos(a), q = sin(a); mat2 m = mat2(c, q, -q, c); p.xy = m * p.xy; n.xy = m * n.xy; } float c = cos(iB.x), q = sin(iB.x); mat2 m = mat2(c, -q, q, c); p.xz = m * p.xz; n.xz = m * n.xz;
-  vec3 b = vec3(iA.x, iA.y * uVy, iA.z); vW = b + p * s; vN = normalize(n); vD = aD * vec4(1.); vC = li(color.rgb) * (tint > 1.5 ? li(iD.rgb) : tint > .5 ? li(iC.rgb) : vec3(1.)); vS = vec3(iD.w, g, s); vK = kind;
+  vec3 b = vec3(iA.x, iA.y * uVy, iA.z); vW = b + p * s; vN = normalize(n); vD = aD; vE = vec2(aD.w + aD.y, aD.x + aD.z); /* both halves of a face end at its upper edge, so this counts the same windows for both */ vC = li(color.rgb) * (tint > 1.5 ? li(iD.rgb) : tint > .5 ? li(iC.rgb) : vec3(1.)); vS = vec3(iD.w, g, s); vK = kind;
   #ifndef DEPTH
   vT = uHouse.w > .5 ? terrain(b) : 1.;
   #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.);
 }`;
 export const HOUSE_F = PROP + /* glsl */ `
-in vec3 vN, vW, vL; in vec4 vD; flat in vec3 vC, vS; flat in float vT, vK; layout(location=0) out vec4 o;
+in vec3 vN, vW, vL; in vec4 vD; flat in vec3 vC, vS; flat in vec2 vE; flat in float vT, vK; layout(location=0) out vec4 o;
 void main() {
   #ifdef DEPTH
   o = vec4(1.);
@@ -104,14 +105,14 @@ void main() {
   vec3 N = normalize(vN) * (gl_FrontFacing ? 1. : -1.), a = vC, em = vec3(0.); float px = length(vW - uCam) * uPxA / vS.z, m = min(min(vD.x, vD.y), min(vD.z, vD.w)), sky = 1.;
   a *= grainAt(vW, px * vS.z);
   if (vK > .5 && vK < 1.5) { // walls: windows on a grid that fits the face
-    vec2 sz = vec2(vD.w + vD.y, vD.x + vD.z), n = max(vec2(1.), floor(sz / vec2(.19, .29) + .2)), q = vec2(vD.w, vD.x) / sz * n, id = floor(q), f = (fract(q) - .5) * sz / n; float rnd = h1(id * 7.3 + vS.x * 91. + floor(N.xz * 3. + .5) * 5.1), door = step(id.y, .5) * step(abs(id.x - floor(n.x * .5)), .5) * step(.35, sz.x);
-    vec2 hs = mix(vec2(.042, .068), vec2(.052, .1), door), c0 = vec2(0., mix(.012, -sz.y / n.y * .5 + .1, door)); vec2 d = abs(f - c0) - hs; float e = max(d.x, d.y), w = clamp(-e / px + .5, 0., 1.), fr = clamp(-(e - .016) / px + .5, 0., 1.) * step(.205, sz.y) * step(.15, sz.x); w *= step(.205, sz.y) * step(.15, sz.x);
+    float pw = px / max(.22, abs(dot(N, normalize(vW - uCam)))); vec2 sz = vec2(vD.w + vD.y, vD.x + vD.z), n = max(vec2(1.), floor(vE / vec2(.19, .29) + .2)), q = vec2(vD.w, vD.x) / sz * n, id = floor(q), f = (fract(q) - .5) * sz / n; float rnd = h1(id * 7.3 + vS.x * 91. + floor(N.xz * 3. + .5) * 5.1), door = step(id.y, .5) * step(abs(id.x - floor(n.x * .5)), .5) * step(.35, sz.x);
+    vec2 hs = mix(vec2(.042, .068), vec2(.052, .1), door), c0 = vec2(0., mix(.012, -sz.y / n.y * .5 + .1, door)); vec2 d = abs(f - c0) - hs; float e = max(d.x, d.y), w = clamp(-e / pw + .5, 0., 1.), fr = clamp(-(e - .016) / pw + .5, 0., 1.) * step(.205, sz.y) * step(.15, sz.x); w *= step(.205, sz.y) * step(.15, sz.x);
     a = mix(a, CORE, fr * .75); vec3 glass = mix(vec3(.05, .13, .17), li(vec3(.72, .28, .2)), door * .85); a = mix(a, glass, w); float on = smoothstep(.0, .35, uNight) * step(mix(.55, .22, uGrow), rnd) * (1. - door * .75); em = vec3(1., .5, .15) * w * on * (2.2 + rnd * 2.2); em += vec3(1., .42, .12) * on * .11 * exp(-max(e, 0.) * 34.) * step(.16, sz.x) * (1. - w);
     a *= 1. - .16 * smoothstep(.1, 0., vD.z); sky *= .8 + .2 * smoothstep(0., .3, vD.x);
   } else if (vK > 1.5 && vK < 2.5) { float r = .052, q = fract(vD.x / r), aa = smoothstep(r * .5, r * .16, px); a *= 1. - .17 * aa * smoothstep(.35, .0, q); N = normalize(N + vec3(0., .12, 0.) * aa * (q - .5)); a = mix(a, a * 1.12 + .02, smoothstep(.02 + px, .02, vD.z)); }
   else if (vK > 2.5 && vK < 3.5) em = vec3(1., .56, .2) * uNight * 3.;
   else if (vK > 6.5) { vec2 g = vec2(vL.x + vL.z, vL.y) / vec2(.34, .17); g.x += .5 * mod(floor(g.y), 2.); vec2 e = (.5 - abs(fract(g) - .5)) * vec2(.34, .17); float k = smoothstep(.1, .035, px); a *= 1. - k * (.2 * clamp((.009 - min(e.x, e.y)) / px + .5, 0., 1.) + .1 * (h1(floor(g) + 9.) - .3)); a = mix(a, CORE, .5 * (1. - smoothstep(.02, .02 + px, m))); }
-  else if (vK > 5.5) { vec2 g = vec2(vL.x + vL.z, vL.y) / vec2(.13, .15), e = (.5 - abs(fract(g) - .5)) * vec2(.13, .15); float bar = clamp((.012 - min(e.x, e.y)) / px + .5, 0., 1.) * smoothstep(.09, .03, px); a = mix(a * (.8 + .35 * h1(floor(g) + 3.)), CORE, bar * .8); em = vec3(1., .52, .17) * uNight * (.55 + .35 * h1(floor(g) + 1.)) * (1. - bar * .85); }
+  else if (vK > 5.5) { bool fits = max(vE.x, vE.y) < 8.5; vec2 n = max(vec2(1.), floor(vE / vec2(.13, .15) + .5)), c = fits ? vec2(vD.w + vD.y, vD.x + vD.z) / n : vec2(.13, .15), g = (fits ? vec2(vD.w, vD.x) : vec2(vL.x + vL.z, vL.y)) / c, e = (.5 - abs(fract(g) - .5)) * c; float bar = clamp((.012 - min(e.x, e.y)) / px + .5, 0., 1.) * smoothstep(.09, .03, px); a = mix(a * (.8 + .35 * h1(floor(g) + 3.)), CORE, bar * .8); em = vec3(1., .52, .17) * uNight * (.55 + .35 * h1(floor(g) + 1.)) * (1. - bar * .85); }
   if (vK < 4.5) a = mix(a, CORE, .42 * mix(1., .3, smoothstep(.02, .1, px)) * (1. - smoothstep(.009, .009 + px, m)));
   float thru = vK > 4.5 ? .5 : .15; vec3 c = lit(a, N, vW, vT, sky, thru) + em * vS.y;
   #ifdef GLOW
@@ -143,10 +144,11 @@ void main() {
     else if (vK < 1.5) { float t = fract(q.x / .56), k = smoothstep(.5, .2, px); a *= mix(1., mix(.86, 1.1, clamp((abs(t - .5) - .25) / (px / .56) + .5, 0., 1.)), k); float f = 40.; N = normalize(N + vec3(vA.x, 0., vA.y) * cos(q.x * f) * .35 * smoothstep(.1, .03, px)); }
     else if (vK < 2.5) { vec2 g = fract(q / .24) - .5; float r = length(g) * .24, k = smoothstep(.2, .07, px); a = mix(mix(a * .42, li(vec3(.45, .3, .24)), .45), a * 1.12, mix(.62, clamp((.095 - r) / px + .5, 0., 1.), k)); N = normalize(N + vec3(vA.x * g.x - vA.y * g.y, 0., vA.y * g.x + vA.x * g.y) * 2. * k * step(r, .08)); }
     else if (vK < 3.5) { float t = vn(q * 1.6); a *= .94 + .12 * t; }
+    else if (vK > 5.5) { vec2 s = vec2(.3, .2), c = floor(q / s), g = (q / s - c - .5) * s; float r = length(g * vec2(.85, 1.)), k = smoothstep(.18, .06, px), n = vn(c * 3.7 + 1.3), w; vec2 d = g - (vec2(n, fract(n * 7.)) - .5) * .06; w = min(min(length(d - vec2(.04, .03)), length(d + vec2(.05, .01))), min(length(d - vec2(-.005, -.05)), length(d - vec2(-.03, .055)))); a = mix(mix(a * .82, vec3(.78, .82, .72), .36), mix(li(vec3(.68, .47, .34)), a * mix(.8, 1.12, n), clamp((.098 - r) / px + .5, 0., 1.)), k); a = mix(a, vec3(.94, .95, .9), clamp((.024 - w) / px + .5, 0., 1.) * k); N = normalize(N + vec3(vA.x * g.x - vA.y * g.y, 0., vA.y * g.x + vA.x * g.y) * 5. * k * step(r, .095)); } // cotton: rows of bushes with white tufts
     else if (vK > 4.5) { float t = vn(vW.xz * 9.); a *= .82 + .36 * t; N = normalize(N + vec3(t - .5, 0., vn(vW.zx * 9. + 7.) - .5) * .7 * smoothstep(.1, .03, px)); }
     else { vec3 V = normalize(uCam - vW), h = normalize(uSun + V); a = li(vec3(.36, .67, .66)); vec2 g = vec2(fract(q.x / .2), fract(q.y / .13)) - .5; float k = smoothstep(.16, .05, px); a = mix(a, li(vec3(.5, .74, .36)), mix(.5, clamp((.042 - length(g * vec2(.2, .13) * vec2(1., .8))) / px + .5, 0., 1.), k)); sp = uSunC * vT * pow(max(dot(N, h), 0.), 40.) * .35; }
   }
-  a = mix(a, CORE, .4 * (1. - smoothstep(.02, .02 + px, m)) * step(.5, N.y)); if (N.y < .5) a = mix(a, CORE, vK > 4.5 ? .1 : .35);
+  a = mix(a, CORE, .4 * (1. - smoothstep(.02, .02 + px, m)) * step(.5, N.y)); if (N.y < .5) a = mix(a, CORE, vK > 4.5 && vK < 5.5 ? .1 : .35);
   o = vec4(haze(lit(a, N, vW, vT, N.y > .5 ? 1. : .7, .2) + sp, vW), 1.);
   #endif
 }`;
@@ -154,7 +156,11 @@ void main() {
 // ---------- railway ----------
 export const RAIL_V = PROP + /* glsl */ `
 in vec3 aS; in vec4 aK; uniform float uWide, uFar; uniform vec3 uWay; out vec3 vW, vN; out vec3 vQ; flat out float vK; out float vT; out float vG;
-void main() { vG = aS.z; vec3 p = vec3(position.x, position.y * uVy, position.z); float hw = aK.x < .5 ? .26 * uWide : aK.x < 1.5 ? mix(.258 * uWide, .286 * max(1., uWide * .8), aK.z) : .282 * max(1., uWide * .8); if (aK.x > 2.5) { float q = length(p - uCam) * uPxA; hw = max(uWay.x, q * (uFar > 0. ? uFar : .7)) * smoothstep(uWay.y, uWay.z, q); if (hw < .001) { gl_Position = vec4(2., 2., 2., 1.); return; } } p.xz += aS.xy * hw; if (aK.x > .5 && aK.x < 1.5) p.y += mix(.011, -.07, aK.z); if (aK.x > 1.5 && aK.x < 2.5 && aK.z < 1.5 && position.y > aS.z - .001) p.y -= .05; if (aK.x < .5) p.y += aK.x > .2 ? .022 : .012; if (aK.x > 1.5 && aK.x < 2.5 && aK.z > 1.5) p.y = aS.z * uVy - (aK.z - 2.); if (aK.x > 2.5) p.y += .03 + aK.w * -.01; float over = p.y - aS.z * uVy; vW = p; vN = normal; vQ = vec3(aK.y, aK.x > 1.5 && aK.x < 2.5 ? aS.z * uVy - p.y - .05 : aK.x > 4.5 ? over : aK.z, max(aK.w, 0.)); if (aK.x > 4.5) vG = aK.z; vK = aK.x < 1.5 || aK.x > 2.5 ? aK.x : aK.z > 1.5 ? 2.4 : aK.z > .5 ? 2.3 : 2.;
+void main() { vG = aS.z; vec3 p = vec3(position.x, position.y * uVy, position.z); float hw = aK.x < .5 ? .26 * uWide : aK.x < 1.5 ? mix(.258 * uWide, .286 * max(1., uWide * .8), aK.z) : .282 * max(1., uWide * .8); 
+  #ifdef CANAL
+  hw *= .58;
+  #endif
+  if (aK.x > 2.5) { float q = length(p - uCam) * uPxA; hw = max(uWay.x, q * (uFar > 0. ? uFar : .7)) * smoothstep(uWay.y, uWay.z, q); if (hw < .001) { gl_Position = vec4(2., 2., 2., 1.); return; } } p.xz += aS.xy * hw; if (aK.x > .5 && aK.x < 1.5) p.y += mix(.011, -.07, aK.z); if (aK.x > 1.5 && aK.x < 2.5 && aK.z < 1.5 && position.y > aS.z - .001) p.y -= .05; if (aK.x < .5) p.y += aK.x > .2 ? .022 : .012; if (aK.x > 1.5 && aK.x < 2.5 && aK.z > 1.5) p.y = aS.z * uVy - (aK.z - 2.); if (aK.x > 2.5) p.y += .03 + aK.w * -.01; float over = p.y - aS.z * uVy; vW = p; vN = normal; vQ = vec3(aK.y, aK.x > 1.5 && aK.x < 2.5 ? aS.z * uVy - p.y - .05 : aK.x > 4.5 ? over : aK.z, max(aK.w, 0.)); if (aK.x > 4.5) vG = aK.z; vK = aK.x < 1.5 || aK.x > 2.5 ? aK.x : aK.z > 1.5 ? 2.4 : aK.z > .5 ? 2.3 : aK.z > .1 ? 2.1 : 2.;
   #ifndef DEPTH
   vT = terrain(p);
   #endif
@@ -165,25 +171,49 @@ void main() { vG = aS.z; vec3 p = vec3(position.x, position.y * uVy, position.z)
   }`;
 export const RAIL_F = PROP + /* glsl */ `
 in vec3 vW, vN, vQ; flat in float vK; in float vT, vG; uniform float uWide, uFar; layout(location=0) out vec4 o;
+// how long a bay of arches is and how wide its opening; an aqueduct may stand on two rows of them: where the band between them begins, and how high it is
+#ifdef CANAL
+const float BY = .8, AR = .3, B0 = .81, B1 = .12;
+#else
+const float BY = 1.3, AR = .5;
+#endif
 float dash(float s, float px) { return clamp((.27 - abs(fract(s) - .5)) / px + .5, 0., 1.); }
 void main() {
   if (vQ.z > uNow || (vK > 2.5 && (uOpen < 1.12 + .26 * min(abs(vQ.x) / 70., 1.) || (vK < 4.5 && vG <= uNow)))) discard; // streets take over where a town grows over a road
   if (vK < -.5) { float w = max(.013, length(vW - uCam) * uPxA * .55), k = .2, f = fract(vQ.x / k), h = max(vG, .01), v = min(f, 1. - f) * k, d = abs(vQ.y - h * (vQ.x < 0. ? f : 1. - f)) / sqrt(1. + h * h / (k * k)); if (vQ.y > .035 && vQ.y < vG - max(.04, w * 2.2) && v > w && d > w * .8) discard; } // a girder: two chords, posts and ties
   if (vK > .2 && vK < .4 && abs(abs(vQ.y) * .26 - .115) > .02) discard; float ar = 9.; if (vK > 4.5) { vec2 q = vec2(vQ.x / vG, (vQ.y + .17) / .3); ar = (length(q) - 1.) * .3; if (ar < 0.) discard; }
-  float x = mod(vQ.x, 1.3) - .65; if (vK > 1.5 && vK < 2.2) { float r = .5; if (abs(x) < r && vQ.y > .14 + r - sqrt(r * r - x * x)) discard; }
+  float x = mod(vQ.x, BY) - BY * .5, y = vQ.y - .14, bd = 0.;
+  #ifdef CANAL
+  if (vK > 2.05 && vK < 2.2 && y > B0) { bd = step(y, B0 + B1); y -= B0 + B1; }
+  #endif
+  if (vK > 1.5 && vK < 2.2 && abs(x) < AR && y > AR - sqrt(AR * AR - x * x)) discard;
   #ifdef DEPTH
   o = vec4(1.);
   #else
   if (vK > .9 && vK < 4.5 && buried(vW)) discard;
   float px = length(vW - uCam) * uPxA; vec3 N = normalize(vN), a, sp = vec3(0.);
   if (vK < -.5) a = mix(li(vec3(.78, .27, .22)), CORE, .22 * smoothstep(vG - .012, vG - .008, vQ.y) * smoothstep(.05, .02, px));
+  #ifdef CANAL
+  else if (vK > .4 && vK < .5) a = li(vec3(.97, .93, .86));
+  else if (vK < .5) { float ac = abs(vQ.y) / .64, sh = smoothstep(.62, 1., ac); // the water runs down to the town in long thin streaks
+    a = mix(li(vec3(.24, .63, .70)), li(vec3(.13, .40, .50)), sh * .8); float row = floor((vQ.y / .64 + 1.) * 2.5), f = fract(vQ.x * (.5 + .13 * mod(row * 3., 4.)) - uTime * (.32 + .05 * row) + h1(vec2(row, 5.3))), w = fwidth(vQ.x) * .7; float run = smoothstep(.0, .16, f) * smoothstep(.5, .2, f) * smoothstep(.5, .06, w) * (1. - sh);
+    if (vK > .05) a = mix(li(vec3(.86, .80, .71)), li(vec3(.70, .62, .55)), sh); else { a = mix(a, vec3(.80, .97, .95), .55 * run); sp = uSunC * vec3(.06, .09, .1) * run * vT; }
+    if (uFar > 0.) a = mix(a, vK > .05 ? li(vec3(.93, .87, .78)) : li(vec3(.27, .68, .76)), smoothstep(.02, .07, px)); }
+  #else
   else if (vK < .5) { float ac = abs(vQ.y) * .26, k = smoothstep(.13, .045, px); a = li(vec3(.83, .77, .72)); float t = abs(fract(vQ.x / .2) - .5) * .2; a = mix(a, li(vec3(.55, .36, .3)), clamp((.036 - t) / px + .5, 0., 1.) * step(ac, .19)); float r = clamp((.013 - abs(ac - .115)) / px + .5, 0., 1.); a = mix(a, vec3(.09, .08, .11), clamp((.03 - abs(ac - .12)) / px + .5, 0., 1.) * .5); a = mix(a, vec3(.5, .52, .56), r); sp = uSunC * r * .12 * vT;
     float e = clamp((abs(vQ.y) - .72) * 8., 0., 1.); vec3 fr = mix(li(vec3(.3,.17,.26)), li(vec3(.86,.76,.68)), e * .5);
     if (uFar > 0.) { float l = log2(px * 10.), b = exp2(floor(l)); fr = mix(li(vec3(.27,.14,.24)), li(vec3(.98,.93,.85)), mix(dash(vQ.x / b, px / b), dash(vQ.x / b * .5, px / b * .5), fract(l)) * clamp((.56 - abs(vQ.y)) * 5., 0., 1.)); } // on a map a railway is a dark line with light dashes
     a = mix(fr, a, k); }
+  #endif
   else if (vK > 4.5) { a = li(vec3(.95, .87, .76)); a = mix(a, CORE, .6 * (1. - smoothstep(.014, .014 + px, ar))); a *= 1. - .12 * smoothstep(.1, .04, px) * step(.5, fract(atan(vQ.y + .17, vQ.x) * 5.)) * step(ar, .075); }
   else if (vK > 2.5) { a = mix(li(vec3(.93, .82, .63)), li(vec3(.97, .92, .82)), uGrow); a = vK > 3.5 ? mix(a, CORE, .35) : mix(a, CORE, .5 * smoothstep(.78, .86, abs(vQ.y)) * smoothstep(.12, .05, px)); }
-  else { a = li(vec3(.95, .87, .76)); a = mix(a, li(vec3(.88, .62, .48)), .25); float e = abs(abs(x) - .5); if (vK < 2.35) a = mix(a, CORE, .5 * (1. - smoothstep(.012, .012 + px, vK < 2.2 ? min(e, abs(length(vec2(x, max(0., .64 - vQ.y))) - .5)) : abs(x) > .6 ? .65 - abs(x) : 9.))); else a *= vec3(.84, .8, .82); }
+  else { a = li(vec3(.95, .87, .76)); float e = abs(abs(x) - AR);
+    #ifdef CANAL
+    a = mix(a, li(vec3(.97, .94, .88)), .5 + .5 * bd); if (bd < .5) { float c = vQ.y / .115, r = fract(c); a *= 1. - .16 * smoothstep(.07, .02, px) * max(clamp((.05 - min(r, 1. - r)) / (px * 9.) + .5, 0., 1.), clamp((.011 - abs(fract(vQ.x / .2 + .5 * mod(floor(c), 2.)) - .5) * .2) / px + .5, 0., 1.)); } // rows of cut stone
+    #else
+    a = mix(a, li(vec3(.88, .62, .48)), .25);
+    #endif
+    if (vK < 2.35) a = mix(a, CORE, .5 * (1. - smoothstep(.012, .012 + px, vK < 2.2 ? min(e, abs(length(vec2(x, max(0., AR - y))) - AR)) : abs(x) > BY * .5 - .05 ? BY * .5 - abs(x) : 9.))); else a *= vec3(.84, .8, .82); }
   a *= grainAt(vW, px); o = vec4(haze(lit(a, N * (vK > 4.5 && !gl_FrontFacing ? -1. : 1.), vW, vT, vK < .5 || (vK > 2.5 && vK < 3.5) ? 1. : .8, .3) + sp, vW), 1.);
   #endif
 }`;

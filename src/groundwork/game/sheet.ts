@@ -17,7 +17,7 @@ export class Panel {
   on = (f: () => void): string => ` data-a="${this.acts.push(f) - 1}"`;
   /** Writes it. Gives whether anything is different now. */
   write(make: () => string): boolean {
-    if (this.held) return false; this.acts = []; const html = make(); if (html === this.html) return false; this.html = html; this.try.innerHTML = html; const next = this.box.cloneNode(false) as HTMLElement; next.append(this.try.content); match(this.box, next); return true;
+    if (this.held) return false; this.acts = []; const html = make(); if (html === this.html) return false; this.html = html; this.try.innerHTML = html.replace(/\bfilled(?=\d)/g, `${this.el.id}-`); /* the same picture on two sheets: each has a clip of its own, or it shows whole while the other sheet is away */ const next = this.box.cloneNode(false) as HTMLElement; next.append(this.try.content); match(this.box, next); return true;
   }
   show(on: boolean): void { if (this.el.hidden === !on) return; this.el.hidden = !on; if (on) this.box.scrollTop = 0; }
   get open(): boolean { return !this.el.hidden; }

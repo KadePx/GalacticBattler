@@ -80,9 +80,9 @@ export function pave(px: U8, t: Town, later = false): Rect {
   }
   return r;
 }
-/** Paves a block ahead of its time: it counts among those that are there from the start. */
-export function paveBlock(px: U8, t: Town, q: { i: number; j: number }, [cx, cy]: [number, number]): Rect {
-  const S = PS, w = W * S, r = round(cx, cy, 5); for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) { const k = (y * w + x) * 4; if (px[k + 1] !== t.k + 1) continue; const [u, v] = toPlan(t, (x + 0.5) / S - 0.5, (y + 0.5) / S - 0.5); px[k + 3] = Math.min(px[k + 3], byte(Math.min(3, box(u - q.i * BW, v - q.j * BD, BW / 2 + 0.38, BD / 2 + 0.38, 0.5) + 0.12))); } return r;
+/** Paves the streets round one block: from now on it counts among those that are there from the start. far: how far they still have to spread. */
+export function paveBlock(px: U8, t: Town, q: { i: number; j: number }, [cx, cy]: [number, number], far = 0): Rect {
+  const S = PS, w = W * S, r = round(cx, cy, 5); for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) { const k = (y * w + x) * 4; if (px[k + 1] !== t.k + 1) continue; const [u, v] = toPlan(t, (x + 0.5) / S - 0.5, (y + 0.5) / S - 0.5); px[k + 3] = Math.min(px[k + 3], byte(Math.min(3, box(u - q.i * BW, v - q.j * BD, BW / 2 + 0.38, BD / 2 + 0.38, 0.5) + 0.12 + far))); } return r;
 }
 const DARK = ['rock', 'heap', 'mill', 'pier', 'stop', 'sheep', 'quay', 'crossing', 'stall', 'well', 'skiff'];
 /** How much lamplight falls on every spot, in 1800 and in 1890. */

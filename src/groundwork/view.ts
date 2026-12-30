@@ -61,10 +61,12 @@ export class View {
 
   /** How high the ground is, in world coordinates. */
   private ground(x: number, z: number): number { return Math.max(0, Yc(Math.max(0, read(F, FW, FH, x + W / 2 + MG, z + H / 2 + MG)))) * this.vy; }
+  /** How high the paper may reach at the most, right under the eye: the sheets of a level end up to two thirds of it above the smooth ground. */
+  private paper(x: number, z: number): number { return Yc(Math.max(0, read(F, FW, FH, x + W / 2 - 0.5 + MG, z + H / 2 - 0.5 + MG) + 0.67)) * this.vy; }
   /** How much less the view has to lean, starting at `from`, so that no hill rises to the line of sight at the places `along` it. room: how far above the ground it has to be there. */
   private hidden(from: number, along: number[], room: number): number {
     const { at, eye: d, lean: t } = this, x = at.x - W / 2, z = at.y - H / 2, sx = Math.sin(at.turn) * d, sz = Math.cos(at.turn) * d; let b = from;
-    while (t - b > 0.12 && along.some((f) => { const s = Math.sin(t - b) * f; return this.lift + Math.cos(t - b) * d * f < this.ground(x + sx * s, z + sz * s) + d * room * f; })) b += 0.02; return b;
+    while (t - b > 0.12 && along.some((f) => { const s = Math.sin(t - b) * f, X = x + sx * s, Z = z + sz * s; return this.lift + Math.cos(t - b) * d * f < Math.max(this.ground(X, Z) + d * room * f, f === 1 ? this.paper(X, Z) + Math.min(d, 15) * room : 0); })) b += 0.02; return b;
   }
   get lean(): number { return lerp(0.62, 1.02, ss(0.1, 0.9, this.at.k)) + this.at.tilt; }
   /** Puts the camera where the view says. */

@@ -1,16 +1,21 @@
 // What grew or lay on the land before anybody built there, found by where it stands: trees, fields, and small
 // things like rocks and sheep. All of it makes way for roads, houses and fields.
 import type { Tools } from '../gfx/props';
+import type { Foot } from '../footprint';
 import type { Shapes } from '../gfx/shapes';
 import { H, hypot, toPlan, W } from '../paper';
 import type { Pt, Road, Town } from '../types';
 
 const C = 4, cw = W / C + 1, ch = H / C + 1, SMALL = ['sheep', 'rock', 'stump', 'haystack', 'cow'];
 const sq = (x: number, y: number): number => Math.min(ch - 1, Math.max(0, Math.floor(y / C))) * cw + Math.min(cw - 1, Math.max(0, Math.floor(x / C)));
-/** Something in the way: a tree (patch and number), a field, or a copy of a small model. s: where along a road. */
+/** Something in the way: a tree (patch and number), a field, a copy of a small model, or a house. s: where along a road. */
 export interface Bar { s: number; kind: number; a: number; b: number }
 
+/** A house outside the streets of a village, for as long as it is there. */
+export interface Home { foot: Foot; there: boolean; go: () => void }
+
 export class Wild {
+  readonly homes: Home[] = [];
   private from: Uint32Array; private ids: Uint32Array; private fields = new Map<number, number[]>();
   /** when: the moment things go. changed: called after some have; trees: whether trees were among them. */
   constructor(private S: Shapes, private tools: Tools, private when: () => number, private changed: (trees: boolean) => void) {
@@ -35,8 +40,9 @@ export class Wild {
   along(r: Road, wide = 0.5): Bar[] {
     const seen = new Set<number>(), out: Bar[] = [], cells = new Set<number>(); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     const near = (s: number, kind: number, a: number, b: number) => { const k = kind * 4e9 + a * 65536 + b; if (!seen.has(k)) { seen.add(k); out.push({ s, kind, a, b }); } }, small = SMALL.map((m) => { const c = this.S.houses[m], l: [number, number, number][] = []; if (c) for (let i = 0; i < c.n; i++) { const x = c.a[i * 4] + W / 2 - 0.5, y = c.a[i * 4 + 2] + H / 2 - 0.5; if (x > x0 - 1 && x < x1 + 1 && y > y0 - 1 && y < y1 + 1) l.push([x, y, i]); } return l; });
+    const homes = this.homes.map(({ foot: f }, k): [number, number, number, number] => [f.x, f.y, wide * 0.9 + Math.min(f.w, f.d), k]).filter(([x, y, , k]) => this.homes[k].there && x > x0 - 1 && x < x1 + 1 && y > y0 - 1 && y < y1 + 1);
     for (let i = 0; i < r.length; i++) {
-      const [x, y] = r[i], s = r.len[i]; this.trees(x, y, wide, (a, b, w, t) => { if (hypot(a - x, b - y) < wide) near(s, 0, w, t); }); small.forEach((l, m) => { for (const [a, b, k] of l) if (hypot(a - x, b - y) < wide * 0.9) near(s, 2, m, k); });
+      const [x, y] = r[i], s = r.len[i]; for (const [a, b, e, k] of homes) if (hypot(a - x, b - y) < e) near(s, 3, k, 0); this.trees(x, y, wide, (a, b, w, t) => { if (hypot(a - x, b - y) < wide) near(s, 0, w, t); }); small.forEach((l, m) => { for (const [a, b, k] of l) if (hypot(a - x, b - y) < wide * 0.9) near(s, 2, m, k); });
       const c = sq(x, y); if (cells.has(c * 8 + (i % 4))) continue; cells.add(c * 8 + (i % 4)); for (const d of [0, 1, -1, cw, -cw, cw + 1, cw - 1, 1 - cw, -1 - cw]) for (const f of this.fields.get(c + d) ?? []) { const q = this.corners(f); if (within(q, x, y, 0.12)) near(s, 1, f, 0); }
     }
     return out.sort((a, b) => a.s - b.s);
@@ -44,7 +50,7 @@ export class Wild {
   private corners(f: number): Pt[] { const P = this.S.fields.position, j = f * 60; return [0, 1, 2, 3].map((c): Pt => [P[j + c * 3] + W / 2 - 0.5, P[j + c * 3 + 2] + H / 2 - 0.5]); }
   /** Takes away what a road has reached. */
   clear(b: Bar): void {
-    const t = this.when(); if (b.kind === 0) { if (this.fell(b.a, b.b)) this.changed(true); return; }
+    if (b.kind === 3) { this.homes[b.a].go(); return; } const t = this.when(); if (b.kind === 0) { if (this.fell(b.a, b.b)) this.changed(true); return; }
     if (b.kind === 2) { const c = this.S.houses[SMALL[b.a]], j = b.b * 4 + 3; if (c.b[j] > t) { c.b[j] = t; this.changed(false); } return; } this.field(b.a);
   }
   /** One of the land's own fields goes. */

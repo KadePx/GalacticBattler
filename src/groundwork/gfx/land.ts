@@ -56,7 +56,7 @@ export const climates = (): { pal: THREE.Vector3[]; rank: number[] } => ({ pal: 
 // AFAR leaves out what cannot be seen from high up: streets, flowers, foam near by, the banks of rivers. That version is built many times quicker, so the page can begin with it.
 export const LAND = /* glsl */ `
 in vec3 vDir; layout(location=0) out vec4 oC;
-uniform sampler2D uStart, uB0, uB1, uI0, uI1, uWet, uP; uniform vec3 uPal[19]; uniform float uRank[19]; uniform mat4 uVP; uniform vec3 uSky0, uSkyM, uSky1; uniform vec2 uTurn; uniform vec3 uRose; uniform vec4 uTA[TOWNS], uTB[TOWNS]; uniform sampler2D uBl; uniform float uFine, uPeak; uniform sampler2D uTop;
+uniform sampler2D uStart, uB0, uB1, uI0, uI1, uWet, uP; uniform vec3 uPal[19]; uniform float uRank[19]; uniform mat4 uVP; uniform vec3 uSky0, uSkyM, uSky1; uniform vec2 uTurn; uniform vec3 uRose; uniform vec4 uTA[TOWNS]; uniform sampler2D uBl; uniform float uFine, uPeak; uniform sampler2D uTop;
 const vec3 SEA[8] = vec3[8](${['#86d2c4', '#49b2b0', '#2b98a3', '#1d8092', '#166c82', '#125b72', '#104d64', '#0e4157'].map(lin).join(',')});
 const vec3 SAND = ${lin('#f7e6c4')}, CORE = ${lin('#fff8ea')}, YARD = ${lin('#f6e3c3')}, YARD0 = ${lin('#ecd09a')}, RIV = ${lin('#3a98a2')}, FOAM = ${lin('#eefbf5')};
 void pick(vec2 p, out int a, out int b, out float d) {
@@ -86,17 +86,17 @@ float surf(vec2 p, float off, float px) { float r = 0.;
 // a town lies on a sheet of its own. x: how much of this pixel it covers, y: which town, z: distance to its edge
 float aux3(float t) { return (t * 255. - 128.) / 127.; }
 vec3 paved(int i, vec2 p, float px) {
-  int t = int(texelFetch(uAux, clamp(ivec2((p + MAP * .5) * 2.), ivec2(0), ivec2(MAP * 2.) - 1), 0).g * 255. + .5) - 1; vec4 x = textureLod(uAux, muv(p), 0.); float g = smoothstep(.04, .9, uTC[max(t, 0)].x), pl = mix(aux3(x.a), aux3(x.b), g) * 3., on = clamp(-pl / px + .5, 0., 1.);
-  return t < 0 || i < 1 || abs(float(i) - uTB[t].z) > uTB[t].w + .5 ? vec3(0., 0., 9.) : vec3(on, float(t), pl); }
+  int t = int(texelFetch(uAux, clamp(ivec2((p + MAP * .5) * 2.), ivec2(0), ivec2(MAP * 2.) - 1), 0).g * 255. + .5) - 1; vec4 x = textureLod(uAux, muv(p), 0.); float g = smoothstep(.04, .9, uTB[max(t, 0)].w), pl = mix(aux3(x.a), aux3(x.b), g) * 3., on = clamp(-pl / px + .5, 0., 1.);
+  return t < 0 || i < 1 || abs(float(i) - floor(uTB[t].z)) > fract(uTB[t].z) * 16. + .5 ? vec3(0., 0., 9.) : vec3(on, float(t), pl); }
 // a point in the town's own street plan, and the distance to the edge of the block it is in
 const vec2 BL = vec2(3.7, 2.7);
 vec2 plan(int t, vec2 p) { vec2 d = p - uTA[t].xy, r = vec2(dot(d, uTA[t].zw), dot(d, vec2(-uTA[t].w, uTA[t].z))), q = r; for (int n = 0; n < 4; n++) q = r - vec2(.55 * sin(q.y * .4 + uTB[t].x), .5 * sin(q.x * .36 + uTB[t].y)); return q; }
-float isle(int t, vec2 q, out float kind) { vec2 b = floor(q / BL + .5), e = abs(q - b * BL) - BL * .5 + .53; kind = texelFetch(uBl, ivec2(int(b.y) * 16 + int(b.x) + 136, t), 0).r * 255.; if (kind < .5 || kind > 2.5 + uTC[t].x * 200.) { kind = 0.; return 9.; } return length(max(e, 0.)) + min(max(e.x, e.y), 0.) - .16; }
+float isle(int t, vec2 q, out float kind) { vec2 b = floor(q / BL + .5), e = abs(q - b * BL) - BL * .5 + .53; kind = texelFetch(uBl, ivec2(int(b.y) * 16 + int(b.x) + 136, t), 0).r * 255.; if (kind < .5 || kind > 2.5 + uTB[t].w * 200.) { kind = 0.; return 9.; } return length(max(e, 0.)) + min(max(e.x, e.y), 0.) - .16; }
 #ifdef AFAR
-vec3 streets(vec3 soil, int t, vec2 p, float px, vec2 dir) { return mix(YARD0, YARD, smoothstep(0., .5, uTC[t].y)) * .97; }
+vec3 streets(vec3 soil, int t, vec2 p, float px, vec2 dir) { return mix(YARD0, YARD, smoothstep(0., .5, uTB[t].w)) * .97; }
 #else
 vec3 streets(vec3 soil, int t, vec2 p, float px, vec2 dir) {
-  vec2 q = plan(t, p), f = abs(q - floor(q / BL + .5) * BL); float st = min(BL.x * .5 - f.x, BL.y * .5 - f.y), kind, k2, is = isle(t, q, kind), near = smoothstep(.14, .05, px); vec3 way = mix(YARD0, YARD, smoothstep(0., .5, uTC[t].y)), c = way * mix(1., .93, near * smoothstep(.02, .0, st - .27));
+  vec2 q = plan(t, p), f = abs(q - floor(q / BL + .5) * BL); float st = min(BL.x * .5 - f.x, BL.y * .5 - f.y), kind, k2, is = isle(t, q, kind), near = smoothstep(.14, .05, px); vec3 way = mix(YARD0, YARD, smoothstep(0., .5, uTB[t].w)), c = way * mix(1., .93, near * smoothstep(.02, .0, st - .27));
   c *= 1. - .3 * near * clamp((.014 - abs(st - .27)) / px + .5, 0., 1.); if (px < .035) { vec2 b = q / vec2(.13, .075); b.x += .5 * mod(floor(b.y), 2.); vec2 e = (.5 - abs(fract(b) - .5)) * vec2(.13, .075); c *= 1. - .13 * smoothstep(.035, .012, px) * (1. - smoothstep(.002, .008 + px, min(e.x, e.y))); }
   #ifndef FAST
   c *= mix(vec3(1.), vec3(.55, .58, .66), smoothstep(.03 + px, -.03 - px, isle(t, plan(t, p + dir * .085), k2)) * smoothstep(-px, px, is));

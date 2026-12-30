@@ -6,7 +6,7 @@ import { cleanByName, placeName } from '../../commonworld/shared/text';
 import type { Commons, Order } from '../game/commons';
 import { LANDS } from '../lands';
 import { setWater, toll, wet } from '../game/terrain';
-import { IDEAS, MAKERS, type End, type Step } from '../game/world';
+import { housed, IDEAS, MAKERS, type End, type Step } from '../game/world';
 import { fieldAt, H, setField, W } from '../paper';
 import type { Pt } from '../types';
 import type { Ground } from './ground';
@@ -37,10 +37,11 @@ export class Judge {
       case 'shrink': return int(a.i, b.sites.length) ? { do: 'shrink', i: a.i } : ODD;
       case 'steam': return id < 0 ? ODD : { do: 'steam', id };
       case 'pump': return int(a.i, b.sites.length) ? { do: 'pump', i: a.i } : ODD;
-      case 'well': case 'harbour': case 'cranes': return n < 0 ? ODD : { do: a.do, n };
+      case 'well': case 'harbour': case 'cranes': case 'sewers': return n < 0 ? ODD : { do: a.do, n };
+      case 'water': { if (a.hill === true) return n < 0 ? ODD : { do: 'water', n, hill: true }; const at = this.spot(n, a); return typeof at === 'string' ? at : { do: 'water', n, ...at }; }
       case 'invent': return n < 0 || !IDEAS.some((v) => v.id === a.id) ? ODD : { do: 'invent', id: a.id as string, n };
       case 'works': { const at = this.spot(n, a); return !MAKERS.some((v) => v.id === a.w) ? ODD : typeof at === 'string' ? at : { do: 'works', w: a.w as string, n, ...at }; }
-      case 'store': case 'big': { const at = this.spot(n, a); return typeof at === 'string' ? at : { do: a.do, n, ...at }; }
+      case 'store': case 'big': case 'gas': case 'school': { const at = this.spot(n, a); return typeof at === 'string' ? at : { do: a.do, n, ...at }; }
       case 'site': { if (!int(a.i, b.sites.length)) return ODD; if (s.door[a.i] >= 0 || s.level[a.i] + s.coming[a.i] > 0) return { do: 'site', i: a.i }; const steps = this.steps(a.steps); return !steps || !this.leads(steps, { site: a.i }) || !this.joined(steps) ? LATE : { do: 'site', i: a.i, steps }; }
       case 'found': {
         if (n < 0 || !Array.isArray(a.steps)) return ODD; const steps = a.steps.length ? this.steps(a.steps) : [], i = b.sites.findIndex((q) => q.node === n && q.good === a.good), then = i < 0 ? null : this.steps(a.then), name = placeName(a.name); if (!steps || (steps.length && (!this.leads(steps, { v: n }) || !this.joined(steps))) || (i >= 0 && (!then || !this.leads(then, { site: i }) || !this.joined(then, n)))) return LATE;
@@ -56,7 +57,7 @@ export class Judge {
   private spot(n: number, a: Raw): { x: number; y: number; th: number } | string {
     if (n < 0 || !fin(a.x) || !fin(a.y) || !fin(a.th) || Math.abs(a.th) > 10) return ODD; const x = cut(a.x, 1000), y = cut(a.y, 1000), at: Pt = [x, y], { shops, stands, jobs } = this.w.s;
     if (!this.g.squares[n].some((q) => far(q, at) < TOWN) || wet(x, y) < 0.8 || fieldAt(x, y) < 0.5) return ODD; const near = (q: { x: number; y: number }) => far([q.x, q.y], at) < APART;
-    return shops.some(near) || stands.some(near) || jobs.some((j) => (j.what === 'works' || j.what === 'store' || j.what === 'big') && near(j)) ? 'Somebody is building there already' : { x, y, th: cut(a.th, 1e4) };
+    return shops.some(near) || stands.some(near) || jobs.some((j) => housed(j) && near(j)) ? 'Somebody is building there already' : { x, y, th: cut(a.th, 1e4) };
   }
 
   // ---------- ways ----------

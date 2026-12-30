@@ -3,11 +3,11 @@
 // One step is a minute on the clock on the wall, and an hour of the rules is an hour.
 import { carry } from './carry';
 import type { Board } from './net';
-import type { Parts } from './rules';
+import { CIVIC, type Parts } from './rules';
 import { GI, G, opts, POOL, SLICE, World, type Action, type Built, type End, type Job, type Kind, type Quote, type State, type Step, type Turn, type What } from './world';
 
 /** Goes up whenever the rules change, so that an old page never goes on with a new world. */
-export const RULES = 2;
+export const RULES = 3;
 /** With this number the keeper ends a line because somebody has the land open in too many windows. */
 export const CROWDED = 4001;
 /** In minutes: how long somebody's crews stay after a visit, how long others may object, how long one can take something back, how long a village can be given another name. */
@@ -117,7 +117,7 @@ export class Commons extends World {
     if (a.do === 'pick') return !a.id || s.jobs.some((j) => j.id === a.id) ? '' : 'It is finished';
     if (a.do === 'close' || a.do === 'shrink' || a.do === 'stop') return !this.there(a) ? 'It is gone already' : a.do === 'close' && s.shops.some((q) => q.id === a.id && q.first) ? 'The first engine works belongs to everybody, and it stays' : this.whose(a) === who ? '' : little(p, TRUST.tear) || (s.asks.some((q) => alike(q.act, a)) ? 'Somebody has asked for that already' : s.asks.filter((q) => q.by === who).length >= ASKS ? 'The others have not answered yet what you asked before' : '');
     if (a.do === 'yes' || a.do === 'no') { const q = s.asks.find((x) => x.id === a.id); return !q ? 'That is settled already' : a.do === 'yes' ? (q.of === who ? '' : 'Only whoever built it can agree') : q.by === who || q.of === who ? '' : little(p, TRUST.tear); }
-    if (a.do === 'undo') { const q = s.young.find((x) => x.id === a.id); return !q || s.tick - q.at >= REGRET ? 'It has stood too long to be taken back' : q.by !== who ? 'Only whoever began it can take it back' : (q.what === 'works' && !s.shops.some((x) => x.id === q.id)) || (q.what === 'steam' && !s.shops.some((x) => x.id === q.i)) ? 'It is gone already' : q.what === 'steam' && this.wheels(q.n) < 1 ? 'Another works uses the stream by now' : q.what === 'harbour' && (s.port[q.n] > 2 || s.jobs.some((j) => j.what === 'cranes' && j.n === q.n)) ? 'Steam cranes belong to it by now' : q.what === 'road' && !this.loose(q) ? 'Others need it by now' : ''; }
+    if (a.do === 'undo') { const q = s.young.find((x) => x.id === a.id); return !q || s.tick - q.at >= REGRET ? 'It has stood too long to be taken back' : q.by !== who ? 'Only whoever began it can take it back' : (q.what === 'works' && !s.shops.some((x) => x.id === q.id)) || (q.what === 'steam' && !s.shops.some((x) => x.id === q.i)) ? 'It is gone already' : q.what === 'steam' && this.wheels(q.n) < 1 ? 'Another works uses the stream by now' : q.what === 'harbour' && (s.port[q.n] > 2 || s.jobs.some((j) => j.what === 'cranes' && j.n === q.n)) ? 'Steam cranes belong to it by now' : CITY.has(q.what) && s.grow[q.n] ? 'The town is growing with it already' : q.what === 'road' && !this.loose(q) ? 'Others need it by now' : ''; }
     if (a.do === 'name') { const q = s.built.find((x) => x.what === 'found' && x.i === a.n), j = s.jobs.find((x) => x.what === 'found' && x.i === a.n); return (q ?? j)?.by !== who ? 'Whoever founded a village names it' : q && s.hour - q.hour > NAMING / 60 ? 'People have got used to its name' : ''; }
     return this.sound(a) || this.trust(who, a) || this.quote(a).why;
   }
@@ -161,11 +161,13 @@ export class Commons extends World {
   /** As if it had never been: whoever began it gets the goods back into the village's store. */
   private undo(id: number): void {
     const { s } = this, q = s.young.find((x) => x.id === id)!; s.young = s.young.filter((x) => x !== q); s.built = s.built.filter((x) => x.id !== id); for (const k in q.parts) s.stock[q.n * G + GI[opts(k)[0]]] += q.parts[k]; if (s.who[q.by]) s.who[q.by].done--;
-    if (q.what === 'well') s.well[q.n] = 0; else if (q.what === 'store') { s.store[q.n] = 0; s.stands = s.stands.filter((x) => x.what !== 'store' || x.n !== q.n); } else if (q.what === 'harbour') s.port[q.n] = 1; else if (q.what === 'cranes') s.port[q.n] = 2; else if (q.what === 'site') this.shrink(q.i); else if (q.what === 'works') this.tear({ do: 'close', id }); else if (q.what === 'pump') s.pump[q.i] = 0; else if (q.what === 'steam') delete s.shops.find((x) => x.id === q.i)?.steam; else this.back(q); this.stale = true;
+    if (q.what === 'well') s.well[q.n] = 0; else if (q.what === 'store') { s.store[q.n] = 0; s.stands = s.stands.filter((x) => x.what !== 'store' || x.n !== q.n); } else if (q.what === 'harbour') s.port[q.n] = 1; else if (q.what === 'cranes') s.port[q.n] = 2; else if (q.what === 'site') this.shrink(q.i); else if (q.what === 'works') this.tear({ do: 'close', id }); else if (q.what === 'pump') s.pump[q.i] = 0; else if (q.what === 'steam') delete s.shops.find((x) => x.id === q.i)?.steam; else if (CITY.has(q.what)) { const c = q.what as 'water' | 'sewers' | 'gas' | 'school'; s.civic[q.n] &= ~(CIVIC[c] | (c === 'water' ? CIVIC.pumped : c === 'gas' ? CIVIC.lit : 0)); s.stands = s.stands.filter((x) => x.what !== q.what || x.n !== q.n); } else this.back(q); this.stale = true;
   }
   /** Where a way joins a road that can still be taken back, both halves can be. */
   protected override cut(line: number, at: number): number { const { s } = this, i = this.on(line, at), n = s.edges.length, v = super.cut(line, at); if (s.edges.length > n) for (const q of s.young) { const o = q.was.find((x) => x[0] === i); if (o) q.was.push([n, o[1], o[2]]); } return v; }
 }
+/** What only a town builds, for everybody in it. */
+const CITY = new Set<What>(['water', 'sewers', 'gas', 'school']);
 /** What somebody hears who has not built enough yet for what they want. */
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const little = (p: { done: number }, need: number): string => (p.done < need ? `This is for people who have built a little: finish ${COUNT[need - p.done]} more thing${need - p.done === 1 ? '' : 's'} first` : '');

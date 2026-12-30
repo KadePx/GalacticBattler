@@ -184,7 +184,8 @@ export const WORKS: Works[] = [
 
 /** What people live on. any: one of these will do, and `kinds` of them are asked for at once. */
 /** basic: comes before everything else. The rest waits until the projects have theirs. */
-export interface Need { basic?: true; id: string; name: string; any: string[]; size: number; age: number; per: number; kinds?: number[]; only?: Climate[]; note?: string }
+/** idea: nobody asks for it before this has been invented; lacking it, people are only half as content, not miserable. where: only a place that has this asks for it. */
+export interface Need { basic?: true; id: string; name: string; any: string[]; size: number; age: number; per: number; kinds?: number[]; only?: Climate[]; idea?: string; where?: Civic; note?: string }
 /** Loads an hour for one unit of need, by size: village, small town, town, city, great city. */
 export const SIZES = [
   { name: 'Village', eats: 0.4, hands: 6, needs: '' }, { name: 'Small town', eats: 0.8, hands: 10, needs: '' }, { name: 'Town', eats: 1.6, hands: 16, needs: '' },
@@ -194,12 +195,14 @@ export const NEEDS: Need[] = [
   { id: 'food', basic: true, name: 'Food', any: ['flour', 'saltfish', 'meat', 'tins'], size: 1, age: 1, per: 1, kinds: [1, 1, 2, 3, 3], note: 'A town wants two kinds, a city three' },
   { id: 'warmth', basic: true, name: 'Warmth', any: ['coal', 'timber'], size: 1, age: 1, per: 0.6, note: 'Half as much again in the cold north, a third in the south' },
   { id: 'woolcloth', basic: true, name: 'Warm cloth', any: ['woollens', 'clothes'], size: 1, age: 1, per: 0.2, only: ['cold'] },
-  { id: 'coolcloth', name: 'Light cloth', any: ['cottons', 'clothes'], size: 2, age: 2, per: 0.2, only: ['hot', 'dry'] },
+  { id: 'coolcloth', name: 'Light cloth', any: ['cottons', 'clothes'], size: 3, age: 2, per: 0.2, only: ['hot', 'dry'], idea: 'sodainv' },
   { id: 'cloth', name: 'Cloth', any: ['woollens', 'cottons', 'clothes'], size: 2, age: 1, per: 0.2, only: ['mild'] },
   { id: 'tools', name: 'Tools', any: ['tools'], size: 2, age: 1, per: 0.06 },
-  { id: 'soap', name: 'Soap', any: ['soap'], size: 3, age: 2, per: 0.1 },
+  { id: 'soap', name: 'Soap', any: ['soap'], size: 3, age: 2, per: 0.1, idea: 'sodainv' },
   { id: 'comforts', name: 'Comforts', any: ['tea', 'sugar', 'fruit', 'ice'], size: 3, age: 2, per: 0.2, kinds: [0, 0, 1, 2, 3], note: 'Tea, sugar, fruit, or ice in the hot south' },
-  { id: 'paper', name: 'Paper', any: ['paper'], size: 3, age: 2, per: 0.08 },
+  { id: 'paper', name: 'Paper', any: ['paper'], size: 3, age: 2, per: 0.08, idea: 'sodainv' },
+  { id: 'pumping', basic: true, name: 'Coal for the pumps', any: ['coal'], size: 3, age: 2, per: 0.15, where: 'pumped', note: 'Where the water is pumped up by steam' },
+  { id: 'gaslight', basic: true, name: 'Coal for the street lamps', any: ['coal'], size: 3, age: 2, per: 0.15, where: 'gas', note: 'Where a gasworks makes the light' },
   { id: 'fever', basic: true, name: 'Fever medicine', any: ['medicine'], size: 2, age: 2, per: 0.05, only: ['hot'] },
   { id: 'medicine', basic: true, name: 'Medicine', any: ['medicine'], size: 4, age: 3, per: 0.05 },
   { id: 'clothes', name: 'Clothes', any: ['clothes'], size: 4, age: 3, per: 0.12 },
@@ -214,7 +217,7 @@ export const NEEDS: Need[] = [
 export const GROWTH: { to: number; parts: Parts; hours: number; first: string[] }[] = [
   { to: 2, parts: { planks: 50, stone: 40, tools: 8 }, hours: 24, first: ['a well', 'a road or harbour'] },
   { to: 3, parts: { bricks: 160, planks: 80, tools: 16, leather: 8 }, hours: 48, first: ['a storehouse'] },
-  { to: 4, parts: { bricks: 340, glass: 65, cement: 100, iron: 50 }, hours: 96, first: ['waterworks and sewers', 'street light', 'a school'] },
+  { to: 4, parts: { bricks: 340, glass: 65, cement: 100, iron: 50 }, hours: 96, first: ['running water', 'sewers', 'street light', 'a school'] },
   { to: 5, parts: { bricks: 500, steel: 210, glass: 130, cement: 210 }, hours: 192, first: ['trams', 'a hospital', 'current'] },
 ];
 
@@ -243,8 +246,11 @@ export const BUILD: Build[] = [
   { id: 'steamworks', name: 'Works with a steam engine', age: 2, h: 18, parts: { bricks: 50, iron: 16, engines: 1, leather: 4 }, kind: 'works' },
   { id: 'bigkiln', name: 'Furnace or big kiln', age: 2, h: 14, parts: { bricks: 65, stone: 25, tools: 5 }, kind: 'works' },
   { id: 'tosteam', name: 'Steam engine for an old works', age: 2, h: 5, parts: { engines: 1, bricks: 20, leather: 3 }, kind: 'works' },
-  { id: 'waterworks', name: 'Waterworks', age: 2, h: 12, parts: { iron: 50, engines: 2, bricks: 50, cement: 25 }, kind: 'town' },
+  { id: 'waterworks', name: 'Waterworks', age: 2, h: 12, parts: { iron: 50, engines: 2, bricks: 50, cement: 25 }, kind: 'town', note: 'Steam pumps the water up a tower, and wants coal for it' },
+  { id: 'springwater', name: 'Waterworks fed from the hills', age: 2, h: 8, parts: { bricks: 50, stone: 20, cement: 20 }, kind: 'town', note: 'Comes by an aqueduct, and needs no engine and no coal' },
+  { id: 'aqueduct', name: 'Aqueduct', age: 2, h: 4, per: '10 km', parts: { bricks: 45, stone: 35, cement: 8 }, kind: 'link' },
   { id: 'sewers', name: 'Sewers', age: 2, h: 10, parts: { bricks: 100, cement: 50 }, kind: 'town' },
+  { id: 'gasworks', name: 'Gasworks', age: 2, h: 8, parts: { bricks: 60, iron: 30, glass: 12 }, kind: 'town', note: 'Street light. A town with coke ovens has gas already' },
   { id: 'school', name: 'School', age: 2, h: 5, parts: { bricks: 50, glass: 16, paper: 25 }, kind: 'town' },
   { id: 'deepmine', name: 'Steam pump for a mine', age: 2, h: 6, parts: { engines: 1, planks: 20, bricks: 10 }, kind: 'land', note: 'Half as much again, and brings a tired mine back' },
   { id: 'cranes', name: 'Steam cranes', age: 2, h: 8, parts: { engines: 1, iron: 20, planks: 30, stone: 30 }, kind: 'link', note: 'Three times as many ships at a harbour' },
@@ -281,10 +287,10 @@ export const INVENT: Invention[] = [
   { id: 'fourfield', name: 'Crop rotation', age: 1, key: false, h: 15, days: 1, parts: { grain: 25, tools: 8 }, opens: ['Farms give half as much again'] },
   { id: 'blasting', name: 'Blasting', age: 1, key: true, h: 20, days: 1, parts: { nitrates: 10, sulphur: 5, timber: 5 }, opens: ['Powder mill', 'Mountain road'] },
   { id: 'steamengine', name: 'The steam engine', age: 1, key: true, h: 40, days: 1.5, parts: { iron: 30, coal: 30, leather: 6, bricks: 15 }, opens: ['The first engine works'] },
-  { id: 'cokeiron', name: 'Iron with coke', age: 2, key: true, h: 60, days: 1, parts: { coal: 60, ironore: 40, limestone: 20 }, opens: ['Coke ovens', 'Blast furnace'] },
+  { id: 'cokeiron', name: 'Iron with coke', age: 2, key: true, h: 60, days: 1, parts: { coal: 60, ironore: 40, limestone: 20 }, opens: ['Coke ovens', 'Blast furnace', 'Gasworks'] },
   { id: 'railways', name: 'Railways', age: 2, key: true, h: 100, days: 1.5, parts: { iron: 80, engines: 2, stone: 40 }, opens: ['Rolling mill', 'Railway'] },
-  { id: 'cementinv', name: 'Cement', age: 2, key: true, h: 50, days: 1, parts: { limestone: 40, clay: 20, coal: 20 }, opens: ['Cement works', 'Sewers', 'Steam harbour'] },
-  { id: 'sodainv', name: 'Soda from salt', age: 2, key: false, h: 50, days: 1, parts: { salt: 40, limestone: 15, coal: 15 }, opens: ['Soda works', 'Glassworks', 'Soapworks'] },
+  { id: 'cementinv', name: 'Cement', age: 2, key: true, h: 50, days: 1, parts: { limestone: 40, clay: 20, coal: 20 }, opens: ['Cement works', 'Waterworks', 'Sewers', 'Steam harbour'] },
+  { id: 'sodainv', name: 'Soda from salt', age: 2, key: true, h: 50, days: 1, parts: { salt: 40, limestone: 15, coal: 15 }, opens: ['Soda works', 'Glassworks', 'Soapworks', 'Cotton mill', 'Paper mill'] },
   { id: 'telegraphy', name: 'The telegraph', age: 2, key: false, h: 60, days: 1, parts: { copper: 12, glass: 6, paper: 10 }, opens: ['Telegraph'] },
   { id: 'feverbark', name: 'A cure for fever', age: 2, key: false, h: 40, days: 1, parts: { bark: 12, soda: 6 }, opens: ['Apothecary', 'Fever station'] },
   { id: 'converter', name: 'Cheap steel', age: 3, key: true, h: 150, days: 2, parts: { iron: 120, coke: 50, limestone: 30 }, opens: ['Steelworks', 'Steel rails'] },
@@ -316,12 +322,21 @@ export const DRIVES = { fire: 1, wheel: 1, steam: 2, current: 3 } as const;
 /** Batches an hour at speed 1. */
 export const RATE = 2;
 /** What of the second age is in the game so far. Whatever comes next is put at the end of its list, never in between: saved lands count their goods in this order. */
-export const SOFAR = { goods: ['limestone', 'copperore', 'coke', 'copper', 'engines', 'rails'], works: ['cokeovens', 'blastfurnace', 'rollingmill', 'engineworks', 'coppersmelter'], inventions: ['cokeiron', 'railways'] };
+export const SOFAR = {
+  goods: ['limestone', 'copperore', 'coke', 'copper', 'engines', 'rails', 'sand', 'cotton', 'tallow', 'cement', 'soda', 'glass', 'soap', 'cottons', 'paper'],
+  works: ['cokeovens', 'blastfurnace', 'rollingmill', 'engineworks', 'coppersmelter', 'cementworks', 'sodaworks', 'glassworks', 'soapworks', 'cottonmill', 'ragpaper'], inventions: ['cokeiron', 'railways', 'cementinv', 'sodainv'],
+};
+/** What is dug and grown since when. Each part of the game looks for ground after everything the parts before it brought along, so on a land that is being played nothing has to move. */
+export const GROUNDS = [['limestone', 'copperore'], ['sand', 'cotton']];
+/** What a town builds for everybody, each with its own bit in one number. pumped: steam lifts the water. lit: the gas lamps burn, because there is coal for them. */
+export const CIVIC = { water: 1, sewers: 2, gas: 4, school: 8, pumped: 16, lit: 32 } as const; export type Civic = keyof typeof CIVIC;
+/** Hands that clean water from the tap keeps on their feet, and as many the sewers; how much faster works run where the streets are lit, and crews work where there is a school. */
+export const HEALTH = 2, LIGHT = 0.1, SCHOOLED = 0.25;
 /** What kind of building a works needs. */
 export const builtAs = (w: Works, steam = w.drive === 'steam'): string => w.built ?? (w.age === 1 ? (w.drive === 'wheel' ? (steam ? 'steamworks' : 'wheelworks') : 'kilnworks') : w.age === 2 ? (steam ? 'steamworks' : w.drive === 'wheel' ? 'wheelworks' : 'bigkiln') : w.fam === 'metal' ? 'steelplant' : 'factory');
 /** Who gets a scarce thing first. Basics: what towns and building sites live on. The world can put one invention or project first. */
 export const ORDER = ['basics', 'works, and the one project put first', 'what makes more of a short thing', 'projects in line', 'comforts', 'new houses', 'extras'] as const;
-/** Smoking works a place puts up with, and how much of its contentment every further one costs. Electric motors end the smoke. */
+/** Smoking works a place puts up with, and how much of its contentment every further one costs. Running water and sewers make up for one more each; electric motors end the smoke. */
 export const SMOKE = { fine: 2, each: 0.15 } as const;
 /** So many villages can be founded besides those that are on the land from the start. The drawing has no room for more. */
 export const NEWCOMERS = 22;

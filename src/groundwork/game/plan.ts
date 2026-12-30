@@ -9,11 +9,11 @@ import type { Hands } from './hands';
 import type { Trace } from './marks';
 import type { Moves } from './moves';
 import type { Others } from './others';
-import { modelOf } from './place';
+import { lookOf, modelOf } from './place';
 import { spotOf } from './plots';
 import type { Stage } from './stage';
 import type { Mind, Offer } from './think';
-import { works, type Action, type Quote, type Way, type World } from './world';
+import { house, works, type Action, type Quote, type Way, type World } from './world';
 
 /** A move with everything filled in: the way it takes, the ground it stands on, what it costs. */
 export interface Worked { act: Action; q: Quote; fresh: Pt[][]; old: Pt[][]; bridges: number }
@@ -37,6 +37,7 @@ export class Plan {
     else if (a.do === 'works') others(mind.spots(a.w).map((x) => x.act));
     else if (a.do === 'found' && a.good) others(mind.digs(a.good).map((x) => x.act));
     else if (a.do === 'big') others(s.size.flatMap((z, n) => (z > 2 ? [{ do: 'big', n } as Action] : [])));
+    else if (a.do === 'water') others(a.hill ? [{ do: 'water', n: a.n }] : b.places[a.n].spring ? [{ do: 'water', n: a.n, hill: true }] : []);
     else this.choices = [{ act: a }];
     this.all = this.choices; this.renew(); if (this.ends) this.best();
   }
@@ -63,12 +64,12 @@ export class Plan {
     const act = moves.dress(c.act, c.mode ?? 'cheap', this.over); return act && { act, q: world.quote(act), fresh: moves.fresh.map((l) => [...l]), old: moves.old.map((l) => [...l]), bridges: moves.bridges };
   }
   /** Whether a tap on the land can move it. */
-  get moves(): boolean { const a = this.now.act; return !!this.ends || a.do === 'works' || a.do === 'store' || a.do === 'big'; }
+  get moves(): boolean { return !!this.ends || !!house(this.now.act); }
   /** The player points somewhere: a way goes through there, a building stands there. Gives false where that cannot be. */
   point(x: number, y: number): boolean {
     if (this.ends) { const q = this.snap(x, y), was = this.over; if (!q) return false; this.over = [...was, q].slice(-3); this.sort(); this.renew(); if (this.choices.some((c) => c.done)) return true; this.over = was; this.renew(); return false; }
-    const { stage, world } = this.t, a = this.now.act; if (a.do !== 'works' && a.do !== 'store' && a.do !== 'big') return false; let n = a.n, d = 1e9; this.t.more.lots.towns.forEach((t, i) => { if (!t || !world.s.size[i]) return; const e = hypot(t.cx - x, t.cy - y) / (t.reach + 4); if (e < d) { d = e; n = i; } }); if (d > 1.7) return false;
-    const q = stage.places.near(n, modelOf(a.do === 'works' ? { w: a.w } : { what: a.do }), x, y); if (!q) return false; const act = { ...a, n, x: q.x, y: q.y, th: q.th }, k = this.choices.findIndex((c) => 'n' in c.act && c.act.n === n && c !== this.now); if (n !== a.n && k >= 0) this.i = k; this.now.act = act; this.now.done = this.work(this.now); return true;
+    const { stage, world } = this.t, a = house(this.now.act); if (!a) return false; let n = a.n, d = 1e9; this.t.more.lots.towns.forEach((t, i) => { if (!t || !world.s.size[i]) return; const e = hypot(t.cx - x, t.cy - y) / (t.reach + 4); if (e < d) { d = e; n = i; } }); if (d > 1.7) return false;
+    const q = stage.places.near(n, lookOf(a), x, y); if (!q) return false; const act = { ...a, n, x: q.x, y: q.y, th: q.th }, k = this.choices.findIndex((c) => 'n' in c.act && c.act.n === n && c !== this.now); if (n !== a.n && k >= 0) this.i = k; this.now.act = act; this.now.done = this.work(this.now); return true;
   }
   /** Where a way can go through that is wanted here. */
   private snap(x: number, y: number): Pt | null { const g = this.t.finder.near([x, y], this.to === 'rail'); return !g ? null : Array.isArray(g) ? g : this.spot(g); }
@@ -89,7 +90,7 @@ export class Plan {
   shape(d = this.done): Trace[] {
     if (!d) return []; const { act: a } = d, { more, stage, world } = this.t, no = d.q.why ? ' no' : '', l: Trace[] = [...d.old.map((pts) => ({ pts, c: 'old' })), ...d.fresh.map((pts) => ({ pts, c: 'fresh' }))], area = (pts: Pt[], c = 'ground') => { l.push({ pts, c: c + no, shut: true }); };
     const plot = (m: string, at: { x: number; y: number; th: number }) => { const f = PLAN[m]; if (!f) return; const [w, z, ox, oz] = f; area([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => spotOf(at, ox + (u * w) / 2, oz + (v * z) / 2))); };
-    if ((a.do === 'works' || a.do === 'store' || a.do === 'big') && a.x !== undefined) plot(modelOf(a.do === 'works' ? { w: a.w } : { what: a.do }), { x: a.x, y: a.y!, th: a.th ?? 0 }); const shop = a.do === 'steam' ? world.s.shops.find((q) => q.id === a.id) : undefined; if (shop) plot(modelOf({ w: shop.w }), shop); if (a.do === 'pump') for (const h of more.lots.plots[a.i].pump?.things ?? []) plot(h.m, h);
+    const h = house(a); if (h && h.x !== undefined) plot(lookOf(h), { x: h.x, y: h.y!, th: h.th ?? 0 }); if (a.do === 'water' && a.hill) { const pts = world.b.places[a.n].spring?.pts ?? []; if (pts.length) { l.push({ pts, c: 'flow', tint: '#5fd0e6' }); area(ring(...pts[0], 1)); area(ring(...pts[pts.length - 1], 1.1)); } } if (a.do === 'sewers') for (const pts of stage.places.mains(a.n)) l.push({ pts, c: 'fresh' }); const shop = a.do === 'steam' ? world.s.shops.find((q) => q.id === a.id) : undefined; if (shop) plot(modelOf({ w: shop.w }), shop); if (a.do === 'pump') for (const h of more.lots.plots[a.i].pump?.things ?? []) plot(h.m, h);
     if (a.do === 'site') { const { parts } = more.lots.plots[a.i], p = parts[Math.min(parts.length - 1, world.s.level[a.i] + world.s.coming[a.i])]; for (const f of p?.fields ?? []) area(f.q, 'field'); for (const h of p?.things ?? []) if (PLAN[h.m] && !['cow', 'sheep', 'haystack', 'stump', 'skiff'].includes(h.m)) plot(h.m, h); for (const [x, y, r] of p?.fell ?? []) area(ring(x, y, r), 'field'); if (p && !p.fields.length && !p.fell.length) area(ring(more.lots.plots[a.i].x, more.lots.plots[a.i].y, 1.6), 'field'); }
     if (a.do === 'found') { const t = more.lots.towns[a.n]; if (t) area(ring(t.cx, t.cy, 5)); } if (a.do === 'well') { const v = stage.villages[a.n]; if (v) area(ring(...stage.wellAt(v), 0.7)); } if (a.do === 'harbour') { const b = more.lots.towns[a.n]?.bay; if (b) area(ring(b.x + Math.cos(b.a), b.y + Math.sin(b.a), 1.8)); } if (a.do === 'cranes') { const b = more.lots.towns[a.n]?.bay; if (b) plot('cranes', { x: b.x, y: b.y, th: -b.a }); }
     return l;
